@@ -198,8 +198,18 @@ def _decode(data: bytes, res: ReadResult) -> str:
 
 # ---------- text formats ----------
 
+_HTML = re.compile(r"^\s*(<!doctype html|<html|<\?xml[^>]*>\s*<html)", re.I)
+
+
 def _read_text(text: str, res: ReadResult):
     stripped = text.lstrip()
+    if _HTML.match(stripped[:200]):
+        # Servers often answer with a login or bot-check page saved under the data file's name.
+        res.format = res.guess("format", "html", 1.0, None, "starts like a web page")
+        has_table = "<table" in text.lower()
+        res.error = ("HTML page with a <table>; HTML tables are not supported yet" if has_table
+                     else "this is a web page, not a data file (often a login or bot-check page)")
+        return
     if stripped[:1] in "{[":
         try:
             _read_json(json.loads(text), res)
