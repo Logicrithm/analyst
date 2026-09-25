@@ -54,5 +54,6 @@
   "target_candidates": [],
   "flags": [
     "bom"
-  ]
+  ],
+  "split": "dev"
 }

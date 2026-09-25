@@ -1,0 +1,58 @@
+{
+  "name": "25_compressed.csv.gz",
+  "trap": "A gzip-compressed CSV. It must be unzipped before anything can be detected.",
+  "format": "delimited",
+  "compression": "gzip",
+  "encoding": "utf-8",
+  "dialect": {
+    "delimiter": ",",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 40,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "week_start",
+      "storage": "date",
+      "semantic": "date",
+      "date_format": "%Y-%m-%d"
+    },
+    {
+      "name": "sku",
+      "storage": "string",
+      "semantic": "id"
+    },
+    {
+      "name": "units",
+      "storage": "integer",
+      "semantic": "count"
+    },
+    {
+      "name": "revenue",
+      "storage": "float",
+      "semantic": "currency"
+    }
+  ],
+  "grain": "one row per product per week",
+  "key": [
+    "week_start",
+    "sku"
+  ],
+  "kind": "panel",
+  "frequency": "W-MON",
+  "layout": "tidy",
+  "target_candidates": [
+    "units"
+  ],
+  "flags": [
+    "compressed"
+  ],
+  "split": "dev"
+}

@@ -1,0 +1,53 @@
+{
+  "name": "23_quoted_newlines.csv",
+  "trap": "Addresses contain line breaks and commas inside quotes, and remarks contain escaped quotes. Counting lines gives the wrong row count.",
+  "format": "delimited",
+  "encoding": "utf-8",
+  "dialect": {
+    "delimiter": ",",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 30,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "cust_id",
+      "storage": "string",
+      "semantic": "id"
+    },
+    {
+      "name": "address",
+      "storage": "string",
+      "semantic": "text",
+      "note": "multi-line; personal data in a real file"
+    },
+    {
+      "name": "pincode",
+      "storage": "integer",
+      "semantic": "geo"
+    },
+    {
+      "name": "remark",
+      "storage": "string",
+      "semantic": "text"
+    }
+  ],
+  "grain": "one row per customer",
+  "key": [
+    "cust_id"
+  ],
+  "kind": "cross_sectional",
+  "layout": "tidy",
+  "target_candidates": [],
+  "flags": [
+    "multiline_fields"
+  ],
+  "split": "dev"
+}

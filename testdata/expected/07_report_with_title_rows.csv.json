@@ -50,5 +50,6 @@
     "metadata_lines",
     "totals_row",
     "footer_notes"
-  ]
+  ],
+  "split": "dev"
 }

@@ -29,6 +29,10 @@ python -m venv .venv
 
 ## Test data
 
-`testdata/` holds 21 small files, each hiding one known trap, with the correct
-answer for each in `testdata/expected/`. See [testdata/CASES.md](testdata/CASES.md).
-Rebuild them with `python testdata/build_cases.py`.
+`testdata/` holds 32 generated files, each hiding a known trap, plus 2 real
+datasets already on this machine (Titanic, and a 630,000-row irrigation file).
+The correct answers are in `testdata/expected/` and `testdata/expected_real/`.
+See [testdata/CASES.md](testdata/CASES.md). Rebuild with `python testdata/build_cases.py`.
+
+Three kinds of case: **dev** (build against it), **holdout** (don't look until
+the end of Part 1) and **real** (the final exam).

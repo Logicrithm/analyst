@@ -48,5 +48,6 @@
   "target_candidates": [],
   "flags": [
     "nested_fields"
-  ]
+  ],
+  "split": "dev"
 }

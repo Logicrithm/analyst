@@ -60,5 +60,6 @@
   "flags": [
     "decimal_comma",
     "thousands_separator"
-  ]
+  ],
+  "split": "dev"
 }

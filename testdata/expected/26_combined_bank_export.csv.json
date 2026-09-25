@@ -1,0 +1,62 @@
+{
+  "name": "26_combined_bank_export.csv",
+  "trap": "Several traps at once, as in a real bank export: Windows-1252, title lines, ';' separator, decimal comma, thousands dot, a Summe (total) row and a note.",
+  "format": "delimited",
+  "encoding": "cp1252",
+  "dialect": {
+    "delimiter": ";",
+    "quotechar": "\"",
+    "decimal": ",",
+    "thousands": "."
+  },
+  "table": {
+    "header_row": 3,
+    "n_rows": 45,
+    "footer_lines": 2,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "buchungsdatum",
+      "storage": "date",
+      "semantic": "date",
+      "date_format": "%d.%m.%Y",
+      "note": "German: booking date"
+    },
+    {
+      "name": "verwendungszweck",
+      "storage": "string",
+      "semantic": "text",
+      "note": "German: payment description"
+    },
+    {
+      "name": "betrag",
+      "storage": "float",
+      "semantic": "currency",
+      "unit": "EUR",
+      "note": "German: amount; negative = money out"
+    },
+    {
+      "name": "waehrung",
+      "storage": "string",
+      "semantic": "nominal",
+      "note": "German: currency; one value only"
+    }
+  ],
+  "grain": "one row per bank transaction",
+  "key": [],
+  "key_note": "no transaction id; date + description + amount is not guaranteed unique",
+  "kind": "transactional",
+  "layout": "tidy",
+  "target_candidates": [],
+  "flags": [
+    "non_utf8_encoding",
+    "metadata_lines",
+    "decimal_comma",
+    "thousands_separator",
+    "totals_row",
+    "footer_notes"
+  ],
+  "split": "holdout"
+}

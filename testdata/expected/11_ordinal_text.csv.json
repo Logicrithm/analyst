@@ -78,5 +78,6 @@
   ],
   "flags": [
     "confirm_ordinal_order"
-  ]
+  ],
+  "split": "dev"
 }

@@ -1,0 +1,53 @@
+{
+  "name": "32_duplicate_rows.csv",
+  "trap": "4 rows are exact copies of other rows (a double export). order_id is the key only once they're removed.",
+  "format": "delimited",
+  "encoding": "utf-8",
+  "dialect": {
+    "delimiter": ",",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 64,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "order_id",
+      "storage": "string",
+      "semantic": "id"
+    },
+    {
+      "name": "city",
+      "storage": "string",
+      "semantic": "geo"
+    },
+    {
+      "name": "items",
+      "storage": "integer",
+      "semantic": "count"
+    },
+    {
+      "name": "amount",
+      "storage": "float",
+      "semantic": "currency"
+    }
+  ],
+  "duplicate_rows": 4,
+  "grain": "one row per order (after removing exact duplicates)",
+  "key": [
+    "order_id"
+  ],
+  "kind": "transactional",
+  "layout": "tidy",
+  "target_candidates": [],
+  "flags": [
+    "duplicate_rows"
+  ],
+  "split": "dev"
+}

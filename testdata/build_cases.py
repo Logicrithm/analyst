@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import gzip
 import io
 import json
 import random
@@ -724,14 +725,314 @@ def api_response_json(rng):
     }
 
 
+@case
+def messy_headers(rng):
+    name = "22_messy_headers.csv"
+    header = ["", " Cust Name ", "Amt (Rs.)", "Date", "Date", "शहर"]
+    rows = [header]
+    for i in range(40):
+        ordered = rand_date(rng, dt.date(2025, 1, 1), 300)
+        rows.append([i, f"{rng.choice(FIRST)} {rng.choice(LAST)}", f"{rng.uniform(150, 20000):.2f}",
+                     ordered.isoformat(), (ordered + dt.timedelta(days=rng.randint(1, 9))).isoformat(), rng.choice(CITIES)])
+    write_bytes(name, delimited_text(rows).encode("utf-8"))
+    return {
+        "name": name, "trap": "Messy headers: a blank header over a leftover row index, spaces around a name, two columns both called 'Date', and a Hindi header.",
+        "format": "delimited", "encoding": "utf-8", "dialect": dialect(), "table": table(40),
+        "columns": [
+            col("Unnamed: 0", "integer", "id", raw_header="", note="leftover row index from an earlier export; drop it"),
+            col(" Cust Name ", "string", "pii_name", raw_header=" Cust Name "),
+            col("Amt (Rs.)", "float", "currency", raw_header="Amt (Rs.)", unit="INR"),
+            col("Date", "date", "date", raw_header="Date", date_format="%Y-%m-%d", note="order date"),
+            col("Date.1", "date", "date", raw_header="Date", date_format="%Y-%m-%d",
+                note="a second, different date under the same header (delivery date); only the person can say which is which"),
+            col("शहर", "string", "geo", raw_header="शहर", note="Hindi for 'city'"),
+        ],
+        "grain": "one row per order", "key": [],
+        "key_note": "no natural key; the leftover index is unique but meaningless",
+        "kind": "transactional", "layout": "tidy",
+        "target_candidates": [], "flags": ["messy_headers", "duplicate_headers", "leftover_index", "pii_present"],
+    }
+
+
+@case
+def quoted_newlines(rng):
+    name = "23_quoted_newlines.csv"
+    streets = ["12, MG Road", "Flat 4B, Lake View Apts", "Plot 77, Sector 5", "House 9, Gandhi Nagar"]
+    landmarks = ["Near Metro Station", "Opp. City Hospital", "Behind Post Office", ""]
+    remarks = ['Said "call after 6"', "Prefers WhatsApp", 'Wrote "urgent" on the form', "None"]
+    rows = [["cust_id", "address", "pincode", "remark"]]
+    for i in range(30):
+        lm = rng.choice(landmarks)
+        address = "\n".join(p for p in (rng.choice(streets), lm, rng.choice(CITIES)) if p)
+        rows.append([f"K{i + 1:03d}", address, rng.choice([110001, 400001, 560034, 751024]), rng.choice(remarks)])
+    write_bytes(name, delimited_text(rows).encode("utf-8"))
+    return {
+        "name": name, "trap": "Addresses contain line breaks and commas inside quotes, and remarks contain escaped quotes. Counting lines gives the wrong row count.",
+        "format": "delimited", "encoding": "utf-8", "dialect": dialect(), "table": table(30),
+        "columns": [
+            col("cust_id", "string", "id"),
+            col("address", "string", "text", note="multi-line; personal data in a real file"),
+            col("pincode", "integer", "geo"),
+            col("remark", "string", "text"),
+        ],
+        "grain": "one row per customer", "key": ["cust_id"], "kind": "cross_sectional", "layout": "tidy",
+        "target_candidates": [], "flags": ["multiline_fields"],
+    }
+
+
+@case
+def pipe_trailing_delimiter(rng):
+    name = "24_pipe_trailing_delimiter.txt"
+    districts = ["Khordha", "Cuttack", "Ranchi", "Dhanbad", "Gaya", "Patna"]
+    lines = ["school_code|district|students_appeared|pass_pct|"]
+    for i in range(36):
+        lines.append(f"SC{2101 + i}|{rng.choice(districts)}|{rng.randint(40, 400)}|{rng.uniform(55, 99.5):.1f}|")
+    write_bytes(name, ("\n".join(lines) + "\n").encode("utf-8"))
+    return {
+        "name": name, "trap": "Pipe-separated, and every line ends with an extra '|', which creates a fake empty last column.",
+        "format": "delimited", "encoding": "utf-8", "dialect": dialect(delimiter="|"),
+        "table": {**table(36), "empty_columns": ["Unnamed: 4"]},
+        "columns": [
+            col("school_code", "string", "id"),
+            col("district", "string", "geo"),
+            col("students_appeared", "integer", "count"),
+            col("pass_pct", "float", "percentage"),
+        ],
+        "grain": "one row per school", "key": ["school_code"], "kind": "cross_sectional", "layout": "tidy",
+        "target_candidates": [], "flags": ["trailing_delimiter"],
+    }
+
+
+@case
+def gzip_csv(rng):
+    name = "25_compressed.csv.gz"
+    rows = [["week_start", "sku", "units", "revenue"]]
+    start = dt.date(2025, 1, 6)
+    for w in range(10):
+        for sku in ("SKU-A", "SKU-B", "SKU-C", "SKU-D"):
+            units = rng.randint(0, 300)
+            rows.append([(start + dt.timedelta(weeks=w)).isoformat(), sku, units, f"{units * rng.uniform(90, 110):.2f}"])
+    write_bytes(name, gzip.compress(delimited_text(rows).encode("utf-8"), mtime=0))
+    return {
+        "name": name, "trap": "A gzip-compressed CSV. It must be unzipped before anything can be detected.",
+        "format": "delimited", "compression": "gzip", "encoding": "utf-8", "dialect": dialect(), "table": table(40),
+        "columns": [
+            col("week_start", "date", "date", date_format="%Y-%m-%d"),
+            col("sku", "string", "id"),
+            col("units", "integer", "count"),
+            col("revenue", "float", "currency"),
+        ],
+        "grain": "one row per product per week", "key": ["week_start", "sku"],
+        "kind": "panel", "frequency": "W-MON", "layout": "tidy",
+        "target_candidates": ["units"], "flags": ["compressed"],
+    }
+
+
+@case
+def combined_european_bank(rng):
+    name = "26_combined_bank_export.csv"
+    descs = ["Überweisung Miete", "Café Müller", "Gehalt", "Lastschrift Strom", "Kartenzahlung Bäckerei",
+             "Rückerstattung", "Geldautomat", "Versicherung Prämie"]
+    rows = []
+    for i in range(45):
+        amount = rng.choice([-1, -1, -1, 1]) * rng.uniform(3, 3500)
+        d = dt.date(2025, rng.randint(1, 12), 13 + rng.randint(0, 15) if i == 0 else rng.randint(1, 28))
+        rows.append([d.strftime("%d.%m.%Y"), rng.choice(descs), eu_number(amount), "EUR"])
+    total = sum(float(r[2].replace(".", "").replace(",", ".")) for r in rows)
+    head = ["Kontoauszug – Girokonto", "Zeitraum: 01.01.2025 – 31.12.2025", ""]
+    body = delimited_text([["buchungsdatum", "verwendungszweck", "betrag", "waehrung"]] + rows, delimiter=";")
+    foot = [f"Summe;;{eu_number(total)};EUR", "Alle Beträge in € (Euro)."]
+    text = "\n".join(head) + "\n" + body + "\n".join(foot) + "\n"
+    write_bytes(name, text.encode("cp1252"))
+    return {
+        "name": name, "trap": "Several traps at once, as in a real bank export: Windows-1252, title lines, ';' separator, decimal comma, thousands dot, a Summe (total) row and a note.",
+        "format": "delimited", "encoding": "cp1252", "dialect": dialect(delimiter=";", decimal=",", thousands="."),
+        "table": table(45, header_row=3, footer_lines=2),
+        "columns": [
+            col("buchungsdatum", "date", "date", date_format="%d.%m.%Y", note="German: booking date"),
+            col("verwendungszweck", "string", "text", note="German: payment description"),
+            col("betrag", "float", "currency", unit="EUR", note="German: amount; negative = money out"),
+            col("waehrung", "string", "nominal", note="German: currency; one value only"),
+        ],
+        "grain": "one row per bank transaction", "key": [],
+        "key_note": "no transaction id; date + description + amount is not guaranteed unique",
+        "kind": "transactional", "layout": "tidy", "target_candidates": [],
+        "flags": ["non_utf8_encoding", "metadata_lines", "decimal_comma", "thousands_separator", "totals_row", "footer_notes"],
+        "split": "holdout",
+    }
+
+
+LATE_ROWS = 30_000
+LATE_AFTER = 20_480  # DuckDB's default sniffing sample; the surprises come after it
+
+
+@case
+def late_surprises(rng):
+    name = "27_late_surprises.csv"
+    merchants = ["Big Bazaar", "DMart", "Reliance Fresh", "More Supermarket", "Spencers"]
+    rows = [["txn_id", "city", "merchant", "amount"]]
+    pending_rows = sorted(rng.sample(range(LATE_AFTER + 2000, LATE_ROWS), 6))
+    accent_rows = sorted(rng.sample(range(LATE_AFTER + 4000, LATE_ROWS), 4))
+    for i in range(LATE_ROWS):
+        merchant = "Café Coffee Day" if i in accent_rows else rng.choice(merchants)
+        amount = "pending" if i in pending_rows else f"{rng.uniform(10, 9000):.2f}"
+        rows.append([f"X{i + 1:06d}", rng.choice(CITIES), merchant, amount])
+    write_bytes(name, delimited_text(rows).encode("cp1252"))
+    return {
+        "name": name, "trap": f"{LATE_ROWS:,} rows. Everything looks clean in the first {LATE_AFTER:,} rows; after that, 'pending' appears in the number column and 'é' appears in Windows-1252. Tools that only read the top get both wrong.",
+        "format": "delimited", "encoding": "cp1252", "dialect": dialect(), "table": table(LATE_ROWS),
+        "columns": [
+            col("txn_id", "string", "id"),
+            col("city", "string", "geo"),
+            col("merchant", "string", "nominal"),
+            col("amount", "float", "currency", missing_tokens=["pending"], note="'pending' appears only deep in the file"),
+        ],
+        "late_rows": {"first_non_ascii_row": accent_rows[0] + 1, "first_type_break_row": pending_rows[0] + 1},
+        "grain": "one row per transaction", "key": ["txn_id"], "kind": "transactional", "layout": "tidy",
+        "target_candidates": [], "flags": ["non_utf8_encoding", "late_non_ascii", "late_type_break"],
+    }
+
+
+@case
+def lookalikes(rng):
+    name = "28_lookalikes.csv"
+    rows = [["account_id", "region_code", "balance", "children", "bytes_transferred"]]
+    minus99_row = 17
+    for i in range(60):
+        balance = -99.0 if i == minus99_row else rng.uniform(-5000, 50000)
+        rows.append([f"AC{i + 1:04d}", rng.choice(["NA", "NA", "EU", "APAC", "LATAM", "MEA"]), f"{balance:.2f}",
+                     rng.randint(0, 5), rng.randint(6_000_000_000, 9_999_999_999)])
+    write_bytes(name, delimited_text(rows).encode("utf-8"))
+    return {
+        "name": name, "trap": "Look-alikes that are NOT problems: 'NA' means North America, one real -99.00 balance, a 0-5 count that isn't a rating, and 10-digit numbers that aren't phone numbers.",
+        "format": "delimited", "encoding": "utf-8", "dialect": dialect(), "table": table(60),
+        "columns": [
+            col("account_id", "string", "id"),
+            col("region_code", "string", "geo", note="'NA' = North America, not missing"),
+            col("balance", "float", "currency", note="negative values are real; -99.00 appears once and is real"),
+            col("children", "integer", "count", note="0-5 but a count, not a rating"),
+            col("bytes_transferred", "integer", "measure", note="10 digits starting 6-9, like an Indian mobile, but it's a measure"),
+        ],
+        "grain": "one row per account", "key": ["account_id"], "kind": "cross_sectional", "layout": "tidy",
+        "target_candidates": [], "flags": [],
+        "must_not_flag": ["missing_sentinel", "pii_present", "confirm_ordinal_order"],
+        "split": "holdout",
+    }
+
+
+@case
+def mixed_formats(rng):
+    name = "29_mixed_formats.csv"
+    rows = [["record_id", "entry_date", "price", "discount"]]
+    for i in range(45):
+        d = dt.date(2025, rng.randint(1, 12), rng.randint(13, 28) if i < 3 else rng.randint(1, 28))
+        date_str = [d.isoformat(), d.strftime("%d/%m/%Y"), f"{d.day} {d.strftime('%b %Y')}"][i % 3]
+        p = rng.randint(80, 4000)
+        price = [f"₹{inr_group(p)}", f"Rs. {p}", str(p), f"{inr_group(p)}.50"][i % 4]
+        pct = rng.choice([5, 10, 12, 15, 20])
+        discount = f"{pct}%" if i % 2 else f"{pct / 100:.2f}"
+        rows.append([f"M{i + 1:03d}", date_str, price, discount])
+    write_bytes(name, delimited_text(rows).encode("utf-8"))
+    return {
+        "name": name, "trap": "Each column mixes formats: dates as 2025-03-14 / 14/03/2025 / 14 Mar 2025; prices as ₹1,200 / Rs. 1200 / 1200; discounts as 12% and 0.12.",
+        "format": "delimited", "encoding": "utf-8", "dialect": dialect(), "table": table(45),
+        "columns": [
+            col("record_id", "string", "id"),
+            col("entry_date", "string", "date", note="3 formats; slashes are day-first"),
+            col("price", "string", "currency", unit="INR", note="symbols and grouping vary per row"),
+            col("discount", "string", "percentage", note="'12%' and '0.12' mean the same thing"),
+        ],
+        "grain": "one row per record", "key": ["record_id"], "kind": "cross_sectional", "layout": "tidy",
+        "target_candidates": [], "flags": ["mixed_formats"],
+    }
+
+
+@case
+def excel_text_numbers(rng):
+    name = "30_excel_text_numbers.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Sheet1"
+    ws.append(["item", "qty", "unit_price", "bill_date"])
+    items = ["Rice 5kg", "Atta 10kg", "Toor Dal 1kg", "Sugar 1kg", "Tea 500g", "Oil 1L", "Salt 1kg"]
+    for i in range(25):
+        d = rand_date(rng, dt.date(2025, 6, 1), 90)
+        ws.append([rng.choice(items), str(rng.randint(1, 20)), f"{rng.uniform(20, 900):.2f}", d.strftime("%d/%m/%Y")])
+    ws.append(["Total", "=SUM(B2:B26)", None, None])
+    wb.save(FILES / name)
+    return {
+        "name": name, "trap": "Numbers and dates are stored as text cells (Excel's green-triangle warning), and the Total row is a formula with no saved value.",
+        "format": "xlsx", "encoding": None, "dialect": None, "table": {**table(25, sheet="Sheet1"), "footer_lines": 1},
+        "columns": [
+            col("item", "string", "nominal"),
+            col("qty", "string", "count", note="stored as text"),
+            col("unit_price", "string", "currency", note="stored as text"),
+            col("bill_date", "string", "date", date_format="%d/%m/%Y", note="stored as text, day-first"),
+        ],
+        "grain": "one row per bill line", "key": [], "key_note": "no id; lines can repeat",
+        "kind": "transactional", "layout": "tidy",
+        "target_candidates": [], "flags": ["numbers_as_text", "totals_row"],
+    }
+
+
+@case
+def two_tables(rng):
+    name = "31_two_tables.csv"
+    orders = []
+    for i in range(30):
+        orders.append([f"OD{7001 + i}", rand_date(rng, dt.date(2025, 7, 1), 60).isoformat(), f"{rng.uniform(99, 7999):.2f}"])
+    summary = [["metric", "value"], ["total_orders", len(orders)], ["total_revenue", f"{sum(float(o[2]) for o in orders):.2f}"]]
+    text = delimited_text(summary) + "\n" + delimited_text([["order_id", "order_date", "amount"]] + orders)
+    write_bytes(name, text.encode("utf-8"))
+    return {
+        "name": name, "trap": "Two different tables in one file: a 2-row summary on top, a blank line, then the real order table with its own header.",
+        "format": "delimited", "encoding": "utf-8", "dialect": dialect(), "table": table(30, header_row=4),
+        "columns": [
+            col("order_id", "string", "id"),
+            col("order_date", "date", "date", date_format="%Y-%m-%d"),
+            col("amount", "float", "currency"),
+        ],
+        "other_tables": [{"header_row": 0, "n_rows": 2, "role": "summary of the main table"}],
+        "grain": "one row per order", "key": ["order_id"], "kind": "transactional", "layout": "tidy",
+        "target_candidates": [], "flags": ["multiple_tables"], "split": "holdout",
+    }
+
+
+@case
+def duplicate_rows(rng):
+    name = "32_duplicate_rows.csv"
+    rows = []
+    for i in range(60):
+        rows.append([f"ORD-{i + 1:04d}", rng.choice(CITIES), rng.randint(1, 12), f"{rng.uniform(50, 5000):.2f}"])
+    for src, pos in zip(rng.sample(range(60), 4), sorted(rng.sample(range(1, 64), 4))):
+        rows.insert(pos, list(rows[src]))
+    write_bytes(name, delimited_text([["order_id", "city", "items", "amount"]] + rows).encode("utf-8"))
+    return {
+        "name": name, "trap": "4 rows are exact copies of other rows (a double export). order_id is the key only once they're removed.",
+        "format": "delimited", "encoding": "utf-8", "dialect": dialect(), "table": table(64),
+        "columns": [
+            col("order_id", "string", "id"),
+            col("city", "string", "geo"),
+            col("items", "integer", "count"),
+            col("amount", "float", "currency"),
+        ],
+        "duplicate_rows": 4,
+        "grain": "one row per order (after removing exact duplicates)", "key": ["order_id"],
+        "kind": "transactional", "layout": "tidy", "target_candidates": [], "flags": ["duplicate_rows"],
+    }
+
+
 # ---------- build ----------
 
 def write_cases_md(expected):
     out = ["# Stage 0 test cases", "",
-           "Generated by `build_cases.py`. Each file hides one trap. The correct answers are in `expected/`.", "",
-           "| File | Trap | Flags Stage 0 should raise |", "|---|---|---|"]
+           "Generated by `build_cases.py`. Each file hides a known trap; the correct answers are in `expected/`.",
+           "Real files are listed in `expected_real/` and read from where they already are on this machine.", "",
+           "**dev** cases are for building and tuning. **holdout** cases are not looked at while building;",
+           "they are run once, at the end of Part 1, to check we didn't just fit the dev cases.", "",
+           "| File | Use | Trap | Flags Stage 0 should raise |", "|---|---|---|---|"]
     for e in expected:
-        out.append(f"| `{e['name']}` | {e['trap']} | {', '.join(e['flags']) or '—'} |")
+        out.append(f"| `{e['name']}` | {e['split']} | {e['trap']} | {', '.join(e['flags']) or '—'} |")
     (FILES.parent / "CASES.md").write_text("\n".join(out) + "\n", encoding="utf-8")
 
 
@@ -741,6 +1042,7 @@ def main():
     expected = []
     for i, build in enumerate(CASES):
         exp = build(random.Random(SEED + i))
+        exp.setdefault("split", "dev")
         (EXPECTED / f"{exp['name']}.json").write_text(json.dumps(exp, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         expected.append(exp)
     write_cases_md(expected)
