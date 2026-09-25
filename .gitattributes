@@ -1,0 +1,2 @@
+# Test files are byte-exact fixtures: line endings and encodings are part of the traps.
+testdata/files/** -text
