@@ -19,12 +19,25 @@ The design for Part 1 comes from [docs/research/stage0-pre-analysis-research.md]
 code measures, the AI only names and ranks (and code can overrule it), and the
 person is asked only what the data can't show.
 
+## Reading a file (Part 1, Step 2)
+
+```python
+from analyst.read import read_file
+res = read_file("data.csv")
+res.format, res.encoding, res.dialect, res.table, res.flags   # what it found
+res.guesses                                                   # every decision, with confidence and evidence
+res.frame                                                     # the table, all cells as text
+```
+
+Scores: `python tools/grade.py --suite dev|pollock|wrangling` (see DONE.md).
+
 ## Setup
 
 ```bash
 python -m venv .venv
 .venv/Scripts/python -m pip install -r requirements.txt
 .venv/Scripts/python -m pytest
+.venv/Scripts/python tools/fetch_benchmarks.py   # public benchmarks into external/
 ```
 
 ## Test data

@@ -935,7 +935,7 @@ def mixed_formats(rng):
     write_bytes(name, delimited_text(rows).encode("utf-8"))
     return {
         "name": name, "trap": "Each column mixes formats: dates as 2025-03-14 / 14/03/2025 / 14 Mar 2025; prices as ₹1,200 / Rs. 1200 / 1200; discounts as 12% and 0.12.",
-        "format": "delimited", "encoding": "utf-8", "dialect": dialect(), "table": table(45),
+        "format": "delimited", "encoding": "utf-8", "dialect": dialect(thousands=","), "table": table(45),
         "columns": [
             col("record_id", "string", "id"),
             col("entry_date", "string", "date", note="3 formats; slashes are day-first"),
@@ -943,7 +943,7 @@ def mixed_formats(rng):
             col("discount", "string", "percentage", note="'12%' and '0.12' mean the same thing"),
         ],
         "grain": "one row per record", "key": ["record_id"], "kind": "cross_sectional", "layout": "tidy",
-        "target_candidates": [], "flags": ["mixed_formats"],
+        "target_candidates": [], "flags": ["mixed_formats", "thousands_separator"],
     }
 
 

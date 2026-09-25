@@ -1,0 +1,54 @@
+{
+  "dev": {
+    "no_error": 1.0,
+    "format": 1.0,
+    "compression": 1.0,
+    "encoding": 1.0,
+    "delimiter": 1.0,
+    "quotechar": 1.0,
+    "decimal": 1.0,
+    "thousands": 1.0,
+    "header_row": 1.0,
+    "footer_lines": 1.0,
+    "n_rows": 1.0,
+    "columns": 1.0,
+    "flags": 1.0,
+    "no_false_alarm": 1.0,
+    "sheet": 1.0,
+    "record_path": 1.0
+  },
+  "pollock": {
+    "no_error": 1.0,
+    "encoding": 1.0,
+    "delimiter": 1.0,
+    "quotechar": 1.0,
+    "escapechar": 1.0,
+    "preamble_lines": 0.9983,
+    "has_header": 0.9983,
+    "footer_lines": 1.0,
+    "n_columns": 1.0
+  },
+  "pollock-check": {
+    "no_error": 1.0,
+    "encoding": 1.0,
+    "delimiter": 0.9991,
+    "quotechar": 1.0,
+    "escapechar": 0.9973,
+    "preamble_lines": 0.9991,
+    "has_header": 1.0,
+    "footer_lines": 1.0,
+    "n_columns": 0.9982
+  },
+  "wrangling": {
+    "no_error": 1.0,
+    "delimiter": 0.9924,
+    "full_dialect": 0.9924,
+    "quotechar": 1.0
+  },
+  "wrangling-check": {
+    "no_error": 1.0,
+    "delimiter": 0.9929,
+    "full_dialect": 0.9929,
+    "quotechar": 1.0
+  }
+}

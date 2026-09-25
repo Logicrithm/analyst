@@ -13,13 +13,19 @@ Written before building. Each box is checked by a test or by something you can s
 - [x] The generator is deterministic: re-running gives identical files
 
 ## How we test (from Step 2 on)
-- `grade.py` runs Stage 0 on every case and compares each answer with the answer key, field by field
-- It prints a scorecard per step (e.g. "encoding 30/32") and fails if any score drops below the last one
+- `tools/grade.py` runs Stage 0 on every case and compares each answer with the answer key, field by field
+- It prints a scorecard and fails if any score drops below `results/baseline.json`
 - Run it after every change. Dev scores guide the work; holdout and real run only at the end of Part 1
+- Public benchmarks (`tools/fetch_benchmarks.py`) are split in half by file hash: the build half shows
+  every miss; the `-check` half shows scores only, so we can't tune to it
 
 ## Step 2 — read any file
-- [ ] Every dev file loads with the right format, encoding, delimiter, decimal mark and header row
-- [ ] Nothing is guessed silently: every guess records its confidence and runner-up
+- [x] Every dev file loads with the right format, encoding, delimiter, decimal mark and header row (100%)
+- [x] Nothing is guessed silently: every guess records its confidence, runner-up and evidence
+- [x] Bad input (empty, binary garbage, unclosed quotes, broken zip) never crashes the reader
+- [x] Pollock (researcher answer keys): 99.7-100% per field on the half never looked at
+- [x] Real hand-labelled CSVs: 99.3% full dialect on the half never looked at (283 files)
+- Known misses left on purpose: a 2-line broken file, and a log file that is barely a table
 
 ## Step 3 — understand the columns
 - [ ] Storage type correct for every column in every test file

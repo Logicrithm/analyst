@@ -7,7 +7,7 @@
     "delimiter": ",",
     "quotechar": "\"",
     "decimal": ".",
-    "thousands": null
+    "thousands": ","
   },
   "table": {
     "header_row": 0,
@@ -50,7 +50,8 @@
   "layout": "tidy",
   "target_candidates": [],
   "flags": [
-    "mixed_formats"
+    "mixed_formats",
+    "thousands_separator"
   ],
   "split": "dev"
 }
