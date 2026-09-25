@@ -49,12 +49,19 @@ FLAGS = {
     "bom", "non_utf8_encoding", "late_non_ascii", "compressed", "decimal_comma", "thousands_separator",
     "indian_grouping", "metadata_lines", "totals_row", "footer_notes", "multiple_sheets", "multiple_tables",
     "single_column", "nested_fields", "multiline_fields", "trailing_delimiter",
-    "messy_headers", "duplicate_headers", "leftover_index",
+    "messy_headers", "duplicate_headers", "leftover_index", "ragged_rows",
     # the columns
     "missing_sentinel", "late_type_break", "leading_zeros", "numeric_coded_category", "confirm_ordinal_order",
     "ambiguous_date_format", "mixed_formats", "numbers_as_text", "pii_present",
     # the whole table
     "irregular_time_gaps", "wide_layout", "duplicate_rows", "ambiguous_target", "leakage_suspect",
+}
+# The flags Step 2 (reading the file) is responsible for; later steps own the rest.
+STEP2_FLAGS = {
+    "bom", "non_utf8_encoding", "late_non_ascii", "compressed", "decimal_comma", "thousands_separator",
+    "indian_grouping", "metadata_lines", "totals_row", "footer_notes", "multiple_sheets", "multiple_tables",
+    "single_column", "nested_fields", "multiline_fields", "trailing_delimiter",
+    "messy_headers", "duplicate_headers", "leftover_index", "ragged_rows",
 }
 
 
