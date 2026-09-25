@@ -44,6 +44,15 @@ def test_bad_input_never_crashes(tmp_path, content):
     assert res.path == str(f)
 
 
+def test_web_page_saved_as_xlsx_is_recognised(tmp_path):
+    """Real case: RBI's server returned a bot-check page under an .xlsx name."""
+    f = tmp_path / "table.xlsx"
+    f.write_bytes(b'<!DOCTYPE html>\r\n<html><head><script>window["bobcmn"]="..."</script></head></html>')
+    res = read_file(f)
+    assert res.format == "html"
+    assert "not a data file" in res.error
+
+
 def test_result_is_json_serialisable():
     import json
 

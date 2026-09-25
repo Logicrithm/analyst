@@ -11,6 +11,10 @@
    download a fixed random sample and keep a file only if its MD5 matches the
    file that was labelled. Dead links and changed files are skipped.
    https://github.com/alan-turing-institute/CSV_Wrangling
+
+Not fetched: RBI's Handbook tables (real Indian Excel files) sit behind a bot
+check that returns an HTML page instead of the file. Download those in a
+browser and put them in external/manual/.
 """
 from __future__ import annotations
 
