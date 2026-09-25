@@ -1,0 +1,59 @@
+{
+  "name": "12_ambiguous_dates.csv",
+  "trap": "Every date has day <= 12, so 03-04-2025 could be 3 April or 4 March. The data can't decide; the person must.",
+  "format": "delimited",
+  "encoding": "utf-8",
+  "dialect": {
+    "delimiter": ",",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 60,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "txn_id",
+      "storage": "string",
+      "semantic": "id"
+    },
+    {
+      "name": "txn_date",
+      "storage": "date",
+      "semantic": "date",
+      "date_format": "%d-%m-%Y",
+      "note": "true order is known only from the source"
+    },
+    {
+      "name": "merchant",
+      "storage": "string",
+      "semantic": "nominal"
+    },
+    {
+      "name": "amount",
+      "storage": "float",
+      "semantic": "currency",
+      "unit": "INR"
+    },
+    {
+      "name": "payment_mode",
+      "storage": "string",
+      "semantic": "nominal"
+    }
+  ],
+  "grain": "one row per transaction",
+  "key": [
+    "txn_id"
+  ],
+  "kind": "transactional",
+  "layout": "tidy",
+  "target_candidates": [],
+  "flags": [
+    "ambiguous_date_format"
+  ]
+}

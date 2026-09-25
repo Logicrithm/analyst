@@ -1,0 +1,59 @@
+{
+  "name": "15_daily_timeseries_gaps.csv",
+  "trap": "A daily series with 5 days silently missing. Nothing marks the gaps; they show only when you check the calendar.",
+  "format": "delimited",
+  "encoding": "utf-8",
+  "dialect": {
+    "delimiter": ",",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 85,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "date",
+      "storage": "date",
+      "semantic": "date",
+      "date_format": "%Y-%m-%d"
+    },
+    {
+      "name": "aqi",
+      "storage": "integer",
+      "semantic": "measure",
+      "note": "air quality index"
+    },
+    {
+      "name": "pm25",
+      "storage": "float",
+      "semantic": "measure",
+      "unit": "µg/m³"
+    }
+  ],
+  "grain": "one row per day",
+  "key": [
+    "date"
+  ],
+  "kind": "time_series",
+  "frequency": "D",
+  "missing_periods": [
+    "2025-01-08",
+    "2025-01-15",
+    "2025-02-24",
+    "2025-03-11",
+    "2025-03-25"
+  ],
+  "layout": "tidy",
+  "target_candidates": [
+    "aqi"
+  ],
+  "flags": [
+    "irregular_time_gaps"
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "name": "17_pii_customers.csv",
+  "trap": "Personal data: names, emails, mobiles in 3 formats, Aadhaar with spaces, and PAN. All values are made up.",
+  "format": "delimited",
+  "encoding": "utf-8",
+  "dialect": {
+    "delimiter": ",",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 40,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "cust_id",
+      "storage": "string",
+      "semantic": "id"
+    },
+    {
+      "name": "full_name",
+      "storage": "string",
+      "semantic": "pii_name"
+    },
+    {
+      "name": "email",
+      "storage": "string",
+      "semantic": "pii_email"
+    },
+    {
+      "name": "mobile",
+      "storage": "string",
+      "semantic": "pii_phone",
+      "note": "3 formats: '+91 98765 43210', '9876543210', '+91-9876543210'"
+    },
+    {
+      "name": "aadhaar",
+      "storage": "string",
+      "semantic": "pii_aadhaar",
+      "note": "12 digits in groups of 4; checksum-valid but random"
+    },
+    {
+      "name": "pan",
+      "storage": "string",
+      "semantic": "pii_pan"
+    },
+    {
+      "name": "city",
+      "storage": "string",
+      "semantic": "geo"
+    }
+  ],
+  "grain": "one row per customer",
+  "key": [
+    "cust_id"
+  ],
+  "kind": "cross_sectional",
+  "layout": "tidy",
+  "target_candidates": [],
+  "flags": [
+    "pii_present"
+  ],
+  "synthetic": true
+}

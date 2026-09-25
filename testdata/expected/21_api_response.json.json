@@ -1,0 +1,52 @@
+{
+  "name": "21_api_response.json",
+  "trap": "The table sits inside the JSON under 'data'; units live separately under 'meta.units'.",
+  "format": "json",
+  "encoding": "utf-8",
+  "dialect": null,
+  "table": {
+    "header_row": null,
+    "n_rows": 48,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": [
+      "data"
+    ]
+  },
+  "columns": [
+    {
+      "name": "station_id",
+      "storage": "string",
+      "semantic": "id"
+    },
+    {
+      "name": "reading_time",
+      "storage": "datetime",
+      "semantic": "datetime",
+      "date_format": "%Y-%m-%dT%H:%M:%S"
+    },
+    {
+      "name": "temp_c",
+      "storage": "float",
+      "semantic": "measure",
+      "unit": "°C"
+    },
+    {
+      "name": "humidity_pct",
+      "storage": "integer",
+      "semantic": "percentage"
+    }
+  ],
+  "grain": "one row per station per hour",
+  "key": [
+    "station_id",
+    "reading_time"
+  ],
+  "kind": "panel",
+  "frequency": "h",
+  "layout": "tidy",
+  "target_candidates": [],
+  "flags": [
+    "nested_fields"
+  ]
+}

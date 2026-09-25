@@ -1,0 +1,74 @@
+{
+  "name": "14_panel_store_month.csv",
+  "trap": "None in the file itself. Tests structure: the key is two columns (store + month), and city belongs to the store.",
+  "format": "delimited",
+  "encoding": "utf-8",
+  "dialect": {
+    "delimiter": ",",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 96,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "store_id",
+      "storage": "string",
+      "semantic": "id"
+    },
+    {
+      "name": "city",
+      "storage": "string",
+      "semantic": "geo"
+    },
+    {
+      "name": "month",
+      "storage": "date",
+      "semantic": "date",
+      "date_format": "%Y-%m"
+    },
+    {
+      "name": "sales",
+      "storage": "float",
+      "semantic": "currency",
+      "unit": "INR"
+    },
+    {
+      "name": "footfall",
+      "storage": "integer",
+      "semantic": "count"
+    },
+    {
+      "name": "promo_active",
+      "storage": "integer",
+      "semantic": "boolean",
+      "note": "0/1 flag"
+    }
+  ],
+  "grain": "one row per store per month",
+  "key": [
+    "store_id",
+    "month"
+  ],
+  "functional_dependencies": [
+    {
+      "from": [
+        "store_id"
+      ],
+      "to": "city"
+    }
+  ],
+  "kind": "panel",
+  "frequency": "MS",
+  "layout": "tidy",
+  "target_candidates": [
+    "sales"
+  ],
+  "flags": []
+}

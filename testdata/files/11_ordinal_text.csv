@@ -1,0 +1,51 @@
+response_id,department,satisfaction,education,issue_priority,comment
+R001,Sales,Very Dissatisfied,12th,High,Commute is tiring
+R002,HR,Satisfied,PhD,Medium,Appraisal process is unclear
+R003,Sales,Neutral,Graduate,Medium,"Good team, long hours"
+R004,Finance,Very Dissatisfied,Postgraduate,Low,Appraisal process is unclear
+R005,Finance,Very Dissatisfied,12th,Low,Appraisal process is unclear
+R006,Engineering,Neutral,Postgraduate,Low,"Need more training, especially on tools"
+R007,HR,Very Satisfied,PhD,Low,Commute is tiring
+R008,Sales,Satisfied,PhD,High,Appraisal process is unclear
+R009,Sales,Very Satisfied,Graduate,Medium,"Too many meetings, not enough focus time"
+R010,Finance,Very Satisfied,Postgraduate,Medium,"Need more training, especially on tools"
+R011,HR,Neutral,12th,Medium,"Too many meetings, not enough focus time"
+R012,Engineering,Satisfied,Graduate,Low,Happy with my manager
+R013,Finance,Dissatisfied,Postgraduate,Low,"Good team, long hours"
+R014,HR,Dissatisfied,Graduate,High,Nothing to add
+R015,Finance,Very Satisfied,Graduate,High,Appraisal process is unclear
+R016,Finance,Very Dissatisfied,10th,Low,Canteen food could be better
+R017,Finance,Very Satisfied,Graduate,Medium,Canteen food could be better
+R018,HR,Neutral,Postgraduate,Medium,Canteen food could be better
+R019,Sales,Dissatisfied,Graduate,Medium,Nothing to add
+R020,Engineering,Neutral,10th,Medium,Happy with my manager
+R021,Finance,Neutral,PhD,Low,"Too many meetings, not enough focus time"
+R022,Finance,Neutral,10th,Low,"Need more training, especially on tools"
+R023,Finance,Satisfied,PhD,High,Commute is tiring
+R024,Finance,Satisfied,10th,Medium,"Too many meetings, not enough focus time"
+R025,Finance,Very Dissatisfied,Graduate,High,Appraisal process is unclear
+R026,Sales,Neutral,Postgraduate,Medium,"Good team, long hours"
+R027,Engineering,Very Dissatisfied,Graduate,Low,Canteen food could be better
+R028,HR,Satisfied,PhD,Low,"Need more training, especially on tools"
+R029,Finance,Very Satisfied,PhD,Low,Salary revision is overdue
+R030,HR,Neutral,12th,Low,"Need more training, especially on tools"
+R031,Engineering,Neutral,Postgraduate,High,Nothing to add
+R032,HR,Very Satisfied,10th,Low,"Good team, long hours"
+R033,Sales,Dissatisfied,Graduate,High,"Too many meetings, not enough focus time"
+R034,Engineering,Very Dissatisfied,PhD,Medium,Nothing to add
+R035,Sales,Satisfied,12th,Medium,Nothing to add
+R036,HR,Very Satisfied,12th,Low,Appraisal process is unclear
+R037,Engineering,Very Dissatisfied,12th,High,Canteen food could be better
+R038,Finance,Very Dissatisfied,Postgraduate,Medium,Appraisal process is unclear
+R039,Finance,Dissatisfied,10th,Medium,"Need more training, especially on tools"
+R040,Finance,Neutral,Postgraduate,Low,Canteen food could be better
+R041,Finance,Neutral,10th,High,Salary revision is overdue
+R042,HR,Very Dissatisfied,Graduate,Medium,Nothing to add
+R043,Engineering,Neutral,12th,Medium,Happy with my manager
+R044,HR,Dissatisfied,Graduate,High,"Need more training, especially on tools"
+R045,HR,Very Dissatisfied,PhD,High,Appraisal process is unclear
+R046,Finance,Very Dissatisfied,Graduate,Low,Salary revision is overdue
+R047,Finance,Neutral,Postgraduate,Medium,"Too many meetings, not enough focus time"
+R048,Finance,Satisfied,12th,High,Canteen food could be better
+R049,Engineering,Very Dissatisfied,12th,High,Appraisal process is unclear
+R050,HR,Dissatisfied,Postgraduate,Low,Canteen food could be better

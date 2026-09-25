@@ -1,0 +1,81 @@
+{
+  "name": "09_missing_sentinels.csv",
+  "trap": "Missing values hide behind codes: -99 for age, '9999-12-31' for date, '?' for yes/no, plus blanks and 'NA'.",
+  "format": "delimited",
+  "encoding": "utf-8",
+  "dialect": {
+    "delimiter": ",",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 70,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "household_id",
+      "storage": "string",
+      "semantic": "id"
+    },
+    {
+      "name": "district",
+      "storage": "string",
+      "semantic": "geo"
+    },
+    {
+      "name": "head_age",
+      "storage": "integer",
+      "semantic": "measure",
+      "missing_tokens": [
+        "-99"
+      ]
+    },
+    {
+      "name": "household_size",
+      "storage": "integer",
+      "semantic": "count"
+    },
+    {
+      "name": "monthly_income",
+      "storage": "integer",
+      "semantic": "currency",
+      "missing_tokens": [
+        "",
+        "NA"
+      ]
+    },
+    {
+      "name": "last_visit_date",
+      "storage": "date",
+      "semantic": "date",
+      "date_format": "%Y-%m-%d",
+      "missing_tokens": [
+        "9999-12-31"
+      ]
+    },
+    {
+      "name": "owns_vehicle",
+      "storage": "string",
+      "semantic": "boolean",
+      "missing_tokens": [
+        "?"
+      ],
+      "note": "Y/N"
+    }
+  ],
+  "grain": "one row per household",
+  "key": [
+    "household_id"
+  ],
+  "kind": "survey",
+  "layout": "tidy",
+  "target_candidates": [],
+  "flags": [
+    "missing_sentinel"
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "name": "03_indian_amounts.csv",
+  "trap": "Amounts use Indian grouping (12,50,000) inside quoted fields; the ₹ sign is only in the headers.",
+  "format": "delimited",
+  "encoding": "utf-8",
+  "dialect": {
+    "delimiter": ",",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": ","
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 55,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "application_id",
+      "storage": "string",
+      "semantic": "id"
+    },
+    {
+      "name": "applicant_city",
+      "storage": "string",
+      "semantic": "geo"
+    },
+    {
+      "name": "annual_income (₹)",
+      "storage": "integer",
+      "semantic": "currency",
+      "unit": "INR"
+    },
+    {
+      "name": "loan_amount (₹)",
+      "storage": "integer",
+      "semantic": "currency",
+      "unit": "INR"
+    },
+    {
+      "name": "cibil_score",
+      "storage": "integer",
+      "semantic": "measure",
+      "note": "credit score, range 300-900"
+    },
+    {
+      "name": "loan_status",
+      "storage": "string",
+      "semantic": "nominal"
+    }
+  ],
+  "grain": "one row per loan application",
+  "key": [
+    "application_id"
+  ],
+  "kind": "cross_sectional",
+  "layout": "tidy",
+  "target_candidates": [
+    "loan_status"
+  ],
+  "flags": [
+    "indian_grouping",
+    "thousands_separator"
+  ]
+}

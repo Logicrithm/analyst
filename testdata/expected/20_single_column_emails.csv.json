@@ -1,0 +1,37 @@
+{
+  "name": "20_single_column_emails.csv",
+  "trap": "Only one column, so there is no delimiter to find. Sniffers often fail or guess a wrong one.",
+  "format": "delimited",
+  "encoding": "utf-8",
+  "dialect": {
+    "delimiter": null,
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 35,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "email",
+      "storage": "string",
+      "semantic": "pii_email"
+    }
+  ],
+  "grain": "one row per subscriber",
+  "key": [
+    "email"
+  ],
+  "kind": "cross_sectional",
+  "layout": "tidy",
+  "target_candidates": [],
+  "flags": [
+    "single_column",
+    "pii_present"
+  ]
+}
