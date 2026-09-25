@@ -1,0 +1,64 @@
+{
+  "name": "28_lookalikes.csv",
+  "trap": "Look-alikes that are NOT problems: 'NA' means North America, one real -99.00 balance, a 0-5 count that isn't a rating, and 10-digit numbers that aren't phone numbers.",
+  "format": "delimited",
+  "encoding": "utf-8",
+  "dialect": {
+    "delimiter": ",",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 60,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "account_id",
+      "storage": "string",
+      "semantic": "id"
+    },
+    {
+      "name": "region_code",
+      "storage": "string",
+      "semantic": "geo",
+      "note": "'NA' = North America, not missing"
+    },
+    {
+      "name": "balance",
+      "storage": "float",
+      "semantic": "currency",
+      "note": "negative values are real; -99.00 appears once and is real"
+    },
+    {
+      "name": "children",
+      "storage": "integer",
+      "semantic": "count",
+      "note": "0-5 but a count, not a rating"
+    },
+    {
+      "name": "bytes_transferred",
+      "storage": "integer",
+      "semantic": "measure",
+      "note": "10 digits starting 6-9, like an Indian mobile, but it's a measure"
+    }
+  ],
+  "grain": "one row per account",
+  "key": [
+    "account_id"
+  ],
+  "kind": "cross_sectional",
+  "layout": "tidy",
+  "target_candidates": [],
+  "flags": [],
+  "must_not_flag": [
+    "missing_sentinel",
+    "pii_present",
+    "confirm_ordinal_order"
+  ],
+  "split": "holdout"
+}

@@ -70,5 +70,6 @@
   "target_candidates": [
     "sales"
   ],
-  "flags": []
+  "flags": [],
+  "split": "dev"
 }

@@ -1,0 +1,30 @@
+{
+  "name": "titanic_train.csv",
+  "local_path": "C:/Users/KIIT/OneDrive/Desktop/competition/1/titanic/train.csv",
+  "trap": "Real data. Blank cells as missing (Age 177, Cabin 687, Embarked 2), a class column coded 1/2/3, a ticket column that looks like an ID but repeats, and real people's names.",
+  "format": "delimited",
+  "encoding": "utf-8",
+  "dialect": {"delimiter": ",", "quotechar": "\"", "decimal": ".", "thousands": null},
+  "table": {"header_row": 0, "n_rows": 891, "footer_lines": 0, "sheet": null, "record_path": null},
+  "columns": [
+    {"name": "PassengerId", "storage": "integer", "semantic": "id"},
+    {"name": "Survived", "storage": "integer", "semantic": "boolean", "note": "0/1 flag; the usual target"},
+    {"name": "Pclass", "storage": "integer", "semantic": "ordinal", "levels": [1, 2, 3], "note": "ticket class; 1 is highest"},
+    {"name": "Name", "storage": "string", "semantic": "pii_name", "note": "includes titles like Mr., Mrs."},
+    {"name": "Sex", "storage": "string", "semantic": "nominal"},
+    {"name": "Age", "storage": "float", "semantic": "measure", "missing_tokens": [""], "note": "fractional for infants"},
+    {"name": "SibSp", "storage": "integer", "semantic": "count", "note": "siblings/spouses aboard"},
+    {"name": "Parch", "storage": "integer", "semantic": "count", "note": "parents/children aboard"},
+    {"name": "Ticket", "storage": "string", "semantic": "id", "note": "not unique: shared by groups travelling together"},
+    {"name": "Fare", "storage": "float", "semantic": "currency", "unit": "GBP (1912)"},
+    {"name": "Cabin", "storage": "string", "semantic": "nominal", "missing_tokens": [""], "note": "77% missing"},
+    {"name": "Embarked", "storage": "string", "semantic": "geo", "missing_tokens": [""], "note": "port: C, Q, S"}
+  ],
+  "grain": "one row per passenger",
+  "key": ["PassengerId"],
+  "kind": "cross_sectional",
+  "layout": "tidy",
+  "target_candidates": ["Survived"],
+  "flags": ["numeric_coded_category", "pii_present"],
+  "split": "real"
+}

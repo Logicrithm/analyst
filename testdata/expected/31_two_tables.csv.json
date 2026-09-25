@@ -1,0 +1,55 @@
+{
+  "name": "31_two_tables.csv",
+  "trap": "Two different tables in one file: a 2-row summary on top, a blank line, then the real order table with its own header.",
+  "format": "delimited",
+  "encoding": "utf-8",
+  "dialect": {
+    "delimiter": ",",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 4,
+    "n_rows": 30,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "order_id",
+      "storage": "string",
+      "semantic": "id"
+    },
+    {
+      "name": "order_date",
+      "storage": "date",
+      "semantic": "date",
+      "date_format": "%Y-%m-%d"
+    },
+    {
+      "name": "amount",
+      "storage": "float",
+      "semantic": "currency"
+    }
+  ],
+  "other_tables": [
+    {
+      "header_row": 0,
+      "n_rows": 2,
+      "role": "summary of the main table"
+    }
+  ],
+  "grain": "one row per order",
+  "key": [
+    "order_id"
+  ],
+  "kind": "transactional",
+  "layout": "tidy",
+  "target_candidates": [],
+  "flags": [
+    "multiple_tables"
+  ],
+  "split": "holdout"
+}

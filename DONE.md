@@ -3,13 +3,22 @@
 Written before building. Each box is checked by a test or by something you can see.
 
 ## Step 1 — test files
-- [x] 21 files, each hiding one trap, covering CSV, TSV, Excel, JSON, JSONL and Parquet
-- [x] The correct answer for every file is written in `testdata/expected/`
-- [x] Tests prove each answer key is true of its file (`tests/test_cases.py`)
+- [x] 32 generated files covering CSV, TSV, pipe, gzip, Excel, JSON, JSONL and Parquet
+- [x] Traps combined in one file, traps hidden after row 20,480, messy headers, and look-alikes that must NOT be flagged
+- [x] 2 real datasets (Titanic; 630,000-row irrigation) with hand-written answer keys
+- [x] Cases split into dev / holdout / real, so we can't just fit the cases we build against
+- [x] The correct answer for every file is written down (`testdata/expected/`, `testdata/expected_real/`)
+- [x] Tests prove each answer key is true of its file (`tests/test_cases.py`, 174 tests)
+- [x] Deliberately wrong answer keys make the tests fail (6 of 6 caught)
 - [x] The generator is deterministic: re-running gives identical files
 
+## How we test (from Step 2 on)
+- `grade.py` runs Stage 0 on every case and compares each answer with the answer key, field by field
+- It prints a scorecard per step (e.g. "encoding 30/32") and fails if any score drops below the last one
+- Run it after every change. Dev scores guide the work; holdout and real run only at the end of Part 1
+
 ## Step 2 — read any file
-- [ ] Every test file loads with the right format, encoding, delimiter, decimal mark and header row
+- [ ] Every dev file loads with the right format, encoding, delimiter, decimal mark and header row
 - [ ] Nothing is guessed silently: every guess records its confidence and runner-up
 
 ## Step 3 — understand the columns

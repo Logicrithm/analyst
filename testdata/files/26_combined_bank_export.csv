@@ -1,0 +1,51 @@
+Kontoauszug – Girokonto
+Zeitraum: 01.01.2025 – 31.12.2025
+
+buchungsdatum;verwendungszweck;betrag;waehrung
+18.01.2025;Überweisung Miete;383,78;EUR
+05.03.2025;Überweisung Miete;-2.122,01;EUR
+15.04.2025;Kartenzahlung Bäckerei;2.866,78;EUR
+16.09.2025;Café Müller;-3.321,58;EUR
+20.06.2025;Kartenzahlung Bäckerei;-1.112,82;EUR
+10.04.2025;Lastschrift Strom;-3.453,10;EUR
+04.06.2025;Lastschrift Strom;3.282,09;EUR
+11.06.2025;Lastschrift Strom;-1.304,90;EUR
+04.12.2025;Kartenzahlung Bäckerei;-461,72;EUR
+19.11.2025;Versicherung Prämie;-263,28;EUR
+03.01.2025;Geldautomat;2.063,75;EUR
+26.11.2025;Kartenzahlung Bäckerei;89,70;EUR
+18.11.2025;Versicherung Prämie;3.211,40;EUR
+24.04.2025;Geldautomat;-3.270,48;EUR
+06.05.2025;Kartenzahlung Bäckerei;-3.046,27;EUR
+25.08.2025;Gehalt;-647,93;EUR
+11.10.2025;Rückerstattung;-1.902,80;EUR
+15.06.2025;Kartenzahlung Bäckerei;-1.141,69;EUR
+08.10.2025;Lastschrift Strom;-1.928,94;EUR
+24.12.2025;Überweisung Miete;-2.337,61;EUR
+22.10.2025;Lastschrift Strom;3.222,57;EUR
+28.07.2025;Café Müller;-2.279,38;EUR
+26.08.2025;Versicherung Prämie;2.849,74;EUR
+11.01.2025;Versicherung Prämie;-3.162,98;EUR
+05.04.2025;Versicherung Prämie;-953,81;EUR
+26.02.2025;Kartenzahlung Bäckerei;-8,72;EUR
+18.11.2025;Rückerstattung;-1.796,09;EUR
+25.09.2025;Café Müller;1.545,92;EUR
+15.07.2025;Lastschrift Strom;-2.099,93;EUR
+25.10.2025;Versicherung Prämie;-662,82;EUR
+11.01.2025;Versicherung Prämie;-2.908,26;EUR
+09.04.2025;Lastschrift Strom;3.402,02;EUR
+24.04.2025;Gehalt;-2.235,37;EUR
+27.02.2025;Rückerstattung;-1.309,11;EUR
+14.03.2025;Rückerstattung;2.735,41;EUR
+20.05.2025;Kartenzahlung Bäckerei;-2.263,19;EUR
+21.09.2025;Rückerstattung;102,84;EUR
+05.12.2025;Gehalt;-3.395,32;EUR
+28.03.2025;Kartenzahlung Bäckerei;-2.174,54;EUR
+19.05.2025;Geldautomat;-2.892,20;EUR
+22.09.2025;Rückerstattung;-216,89;EUR
+25.05.2025;Lastschrift Strom;-295,58;EUR
+03.01.2025;Versicherung Prämie;-3.379,64;EUR
+09.08.2025;Überweisung Miete;1.879,79;EUR
+07.03.2025;Café Müller;-533,09;EUR
+Summe;;-31.246,26;EUR
+Alle Beträge in € (Euro).

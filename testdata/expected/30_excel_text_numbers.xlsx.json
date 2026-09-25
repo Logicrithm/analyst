@@ -1,0 +1,51 @@
+{
+  "name": "30_excel_text_numbers.xlsx",
+  "trap": "Numbers and dates are stored as text cells (Excel's green-triangle warning), and the Total row is a formula with no saved value.",
+  "format": "xlsx",
+  "encoding": null,
+  "dialect": null,
+  "table": {
+    "header_row": 0,
+    "n_rows": 25,
+    "footer_lines": 1,
+    "sheet": "Sheet1",
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "item",
+      "storage": "string",
+      "semantic": "nominal"
+    },
+    {
+      "name": "qty",
+      "storage": "string",
+      "semantic": "count",
+      "note": "stored as text"
+    },
+    {
+      "name": "unit_price",
+      "storage": "string",
+      "semantic": "currency",
+      "note": "stored as text"
+    },
+    {
+      "name": "bill_date",
+      "storage": "string",
+      "semantic": "date",
+      "date_format": "%d/%m/%Y",
+      "note": "stored as text, day-first"
+    }
+  ],
+  "grain": "one row per bill line",
+  "key": [],
+  "key_note": "no id; lines can repeat",
+  "kind": "transactional",
+  "layout": "tidy",
+  "target_candidates": [],
+  "flags": [
+    "numbers_as_text",
+    "totals_row"
+  ],
+  "split": "dev"
+}

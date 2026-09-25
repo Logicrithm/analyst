@@ -1,0 +1,56 @@
+{
+  "name": "29_mixed_formats.csv",
+  "trap": "Each column mixes formats: dates as 2025-03-14 / 14/03/2025 / 14 Mar 2025; prices as ₹1,200 / Rs. 1200 / 1200; discounts as 12% and 0.12.",
+  "format": "delimited",
+  "encoding": "utf-8",
+  "dialect": {
+    "delimiter": ",",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 45,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "record_id",
+      "storage": "string",
+      "semantic": "id"
+    },
+    {
+      "name": "entry_date",
+      "storage": "string",
+      "semantic": "date",
+      "note": "3 formats; slashes are day-first"
+    },
+    {
+      "name": "price",
+      "storage": "string",
+      "semantic": "currency",
+      "unit": "INR",
+      "note": "symbols and grouping vary per row"
+    },
+    {
+      "name": "discount",
+      "storage": "string",
+      "semantic": "percentage",
+      "note": "'12%' and '0.12' mean the same thing"
+    }
+  ],
+  "grain": "one row per record",
+  "key": [
+    "record_id"
+  ],
+  "kind": "cross_sectional",
+  "layout": "tidy",
+  "target_candidates": [],
+  "flags": [
+    "mixed_formats"
+  ],
+  "split": "dev"
+}

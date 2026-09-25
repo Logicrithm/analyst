@@ -114,5 +114,6 @@
   "target_candidates": [],
   "flags": [
     "wide_layout"
-  ]
+  ],
+  "split": "dev"
 }

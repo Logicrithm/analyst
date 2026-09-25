@@ -60,5 +60,6 @@
   "target_candidates": [],
   "flags": [
     "non_utf8_encoding"
-  ]
+  ],
+  "split": "dev"
 }

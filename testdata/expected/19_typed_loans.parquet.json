@@ -69,5 +69,6 @@
   ],
   "flags": [
     "leakage_suspect"
-  ]
+  ],
+  "split": "dev"
 }

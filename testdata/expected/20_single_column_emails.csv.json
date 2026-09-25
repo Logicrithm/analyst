@@ -33,5 +33,6 @@
   "flags": [
     "single_column",
     "pii_present"
-  ]
+  ],
+  "split": "dev"
 }

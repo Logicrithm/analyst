@@ -1,0 +1,55 @@
+{
+  "name": "24_pipe_trailing_delimiter.txt",
+  "trap": "Pipe-separated, and every line ends with an extra '|', which creates a fake empty last column.",
+  "format": "delimited",
+  "encoding": "utf-8",
+  "dialect": {
+    "delimiter": "|",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 36,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null,
+    "empty_columns": [
+      "Unnamed: 4"
+    ]
+  },
+  "columns": [
+    {
+      "name": "school_code",
+      "storage": "string",
+      "semantic": "id"
+    },
+    {
+      "name": "district",
+      "storage": "string",
+      "semantic": "geo"
+    },
+    {
+      "name": "students_appeared",
+      "storage": "integer",
+      "semantic": "count"
+    },
+    {
+      "name": "pass_pct",
+      "storage": "float",
+      "semantic": "percentage"
+    }
+  ],
+  "grain": "one row per school",
+  "key": [
+    "school_code"
+  ],
+  "kind": "cross_sectional",
+  "layout": "tidy",
+  "target_candidates": [],
+  "flags": [
+    "trailing_delimiter"
+  ],
+  "split": "dev"
+}

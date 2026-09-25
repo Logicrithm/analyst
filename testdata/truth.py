@@ -1,17 +1,27 @@
 """The answer-key format for Stage 0 test cases, and a reader that uses it.
 
-Every file in testdata/files/ has a matching testdata/expected/<file>.json
-written by hand-checked code in build_cases.py. Stage 0's job is to produce the
-same answers *without* being told them. `read_with_truth` reads a file using the
-answer key; if that fails, the answer key itself is wrong.
+Every test file has an answer key: testdata/expected/<file>.json for the
+generated files (written by build_cases.py) and testdata/expected_real/<file>.json
+for real files already on this machine (written by hand, files not copied here).
+Stage 0's job is to produce the same answers *without* being told them.
+`read_with_truth` reads a file using its answer key; if that fails, the answer
+key itself is wrong.
 
-Rule for `storage`: the type a column has after it is read with the correct
-settings (delimiter, decimal mark, thousands mark, missing-value tokens), and
-before any meaning is applied. So "yes"/"no" is storage `string`, semantic
-`boolean`; "12,50,000" read with thousands="," is storage `integer`.
+Rule for `storage`: the type a correct *reader* produces, using reader settings
+(encoding, delimiter, decimal mark, thousands mark, header row, missing-value
+tokens). Fixing the content itself (stripping "₹", parsing numbers that Excel
+stored as text, unifying mixed date formats) is cleaning, not reading, so those
+columns stay storage `string`. Examples: "yes"/"no" is storage `string`,
+semantic `boolean`; "12,50,000" with thousands="," is storage `integer`.
+
+`split` says how a case is used:
+  dev      - build and tune against it freely
+  holdout  - never look at its results while building; run only at the end of Part 1
+  real     - real data, also held out; the final exam
 """
 from __future__ import annotations
 
+import gzip
 import io
 import json
 from pathlib import Path
@@ -21,6 +31,7 @@ import pandas as pd
 HERE = Path(__file__).parent
 FILES = HERE / "files"
 EXPECTED = HERE / "expected"
+EXPECTED_REAL = HERE / "expected_real"
 
 FORMATS = {"delimited", "xlsx", "json", "jsonl", "parquet"}
 STORAGE = {"integer", "float", "boolean", "string", "date", "datetime"}
@@ -31,23 +42,49 @@ SEMANTIC = {
 }
 KINDS = {"cross_sectional", "transactional", "time_series", "panel", "event_log", "survey", "experiment"}
 LAYOUTS = {"tidy", "wide"}
+SPLITS = {"dev", "holdout", "real"}
 # Things Stage 0 should notice and raise, usually to confirm with the person.
 FLAGS = {
-    "bom", "non_utf8_encoding", "decimal_comma", "thousands_separator", "indian_grouping",
-    "metadata_lines", "totals_row", "footer_notes", "multiple_sheets", "single_column",
-    "nested_fields", "missing_sentinel", "leading_zeros", "numeric_coded_category",
-    "confirm_ordinal_order", "ambiguous_date_format", "irregular_time_gaps", "wide_layout",
-    "pii_present", "ambiguous_target", "leakage_suspect",
+    # reading the file
+    "bom", "non_utf8_encoding", "late_non_ascii", "compressed", "decimal_comma", "thousands_separator",
+    "indian_grouping", "metadata_lines", "totals_row", "footer_notes", "multiple_sheets", "multiple_tables",
+    "single_column", "nested_fields", "multiline_fields", "trailing_delimiter",
+    "messy_headers", "duplicate_headers", "leftover_index",
+    # the columns
+    "missing_sentinel", "late_type_break", "leading_zeros", "numeric_coded_category", "confirm_ordinal_order",
+    "ambiguous_date_format", "mixed_formats", "numbers_as_text", "pii_present",
+    # the whole table
+    "irregular_time_gaps", "wide_layout", "duplicate_rows", "ambiguous_target", "leakage_suspect",
 }
 
 
-def load_expected() -> list[dict]:
-    return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(EXPECTED.glob("*.json"))]
+def load_expected(include_real: bool = True) -> list[dict]:
+    paths = sorted(EXPECTED.glob("*.json"))
+    if include_real:
+        paths += sorted(EXPECTED_REAL.glob("*.json"))
+    return [json.loads(p.read_text(encoding="utf-8")) for p in paths]
+
+
+def path_of(exp: dict) -> Path:
+    """Generated files live in testdata/files; real ones are read where they already are."""
+    return Path(exp["local_path"]) if exp.get("local_path") else FILES / exp["name"]
+
+
+def decoded_text(exp: dict) -> str:
+    data = path_of(exp).read_bytes()
+    if exp.get("compression") == "gzip":
+        data = gzip.decompress(data)
+    return data.decode(exp["encoding"])
+
+
+def raw_lines(exp: dict) -> list[str]:
+    """All physical lines of a text file, decoded with the true encoding."""
+    return decoded_text(exp).splitlines()
 
 
 def read_with_truth(exp: dict) -> pd.DataFrame:
-    """Read a test file using its answer key. Returns only the real data rows."""
-    path = FILES / exp["name"]
+    """Read a test file using its answer key. Returns only the real data rows and columns."""
+    path = path_of(exp)
     table = exp["table"]
     cols = exp["columns"]
     na_values = {c["name"]: c.get("missing_tokens", []) for c in cols}
@@ -58,21 +95,20 @@ def read_with_truth(exp: dict) -> pd.DataFrame:
     fmt = exp["format"]
 
     if fmt == "delimited":
-        text = path.read_bytes().decode(exp["encoding"])
-        lines = text.splitlines()
-        start = table["header_row"]
-        body = "\n".join(lines[start : start + 1 + table["n_rows"]])
         d = exp["dialect"]
-        return pd.read_csv(
-            io.StringIO(body),
+        df = pd.read_csv(
+            io.StringIO(decoded_text(exp)),
             sep=d["delimiter"] or ",",
             quotechar=d["quotechar"],
             decimal=d["decimal"],
             thousands=d["thousands"],
+            skiprows=table["header_row"],
+            nrows=table["n_rows"],
             keep_default_na=False,
             na_values=na_values,
             dtype=as_text | dates_as_text,
         )
+        return df.drop(columns=table.get("empty_columns", []))
     if fmt == "xlsx":
         return pd.read_excel(
             path,
@@ -84,18 +120,12 @@ def read_with_truth(exp: dict) -> pd.DataFrame:
             dtype=as_text,
         )
     if fmt == "jsonl":
-        text = path.read_text(encoding=exp["encoding"])
-        return pd.json_normalize([json.loads(line) for line in text.splitlines() if line.strip()])
+        return pd.json_normalize([json.loads(line) for line in decoded_text(exp).splitlines() if line.strip()])
     if fmt == "json":
-        data = json.loads(path.read_text(encoding=exp["encoding"]))
+        data = json.loads(decoded_text(exp))
         for key in table["record_path"]:
             data = data[key]
         return pd.json_normalize(data)
     if fmt == "parquet":
         return pd.read_parquet(path)
     raise ValueError(f"unknown format {fmt!r}")
-
-
-def raw_lines(exp: dict) -> list[str]:
-    """All lines of a text file, decoded with the true encoding."""
-    return (FILES / exp["name"]).read_bytes().decode(exp["encoding"]).splitlines()

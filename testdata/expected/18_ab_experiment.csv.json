@@ -64,5 +64,6 @@
   ],
   "flags": [
     "ambiguous_target"
-  ]
+  ],
+  "split": "dev"
 }

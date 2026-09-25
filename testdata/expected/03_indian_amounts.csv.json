@@ -63,5 +63,6 @@
   "flags": [
     "indian_grouping",
     "thousands_separator"
-  ]
+  ],
+  "split": "dev"
 }

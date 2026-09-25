@@ -64,5 +64,6 @@
   "target_candidates": [
     "churned"
   ],
-  "flags": []
+  "flags": [],
+  "split": "dev"
 }

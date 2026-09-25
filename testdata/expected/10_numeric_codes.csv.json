@@ -69,5 +69,6 @@
   "flags": [
     "leading_zeros",
     "numeric_coded_category"
-  ]
+  ],
+  "split": "dev"
 }

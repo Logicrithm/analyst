@@ -1,0 +1,62 @@
+{
+  "name": "27_late_surprises.csv",
+  "trap": "30,000 rows. Everything looks clean in the first 20,480 rows; after that, 'pending' appears in the number column and 'é' appears in Windows-1252. Tools that only read the top get both wrong.",
+  "format": "delimited",
+  "encoding": "cp1252",
+  "dialect": {
+    "delimiter": ",",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 30000,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "txn_id",
+      "storage": "string",
+      "semantic": "id"
+    },
+    {
+      "name": "city",
+      "storage": "string",
+      "semantic": "geo"
+    },
+    {
+      "name": "merchant",
+      "storage": "string",
+      "semantic": "nominal"
+    },
+    {
+      "name": "amount",
+      "storage": "float",
+      "semantic": "currency",
+      "missing_tokens": [
+        "pending"
+      ],
+      "note": "'pending' appears only deep in the file"
+    }
+  ],
+  "late_rows": {
+    "first_non_ascii_row": 24554,
+    "first_type_break_row": 23488
+  },
+  "grain": "one row per transaction",
+  "key": [
+    "txn_id"
+  ],
+  "kind": "transactional",
+  "layout": "tidy",
+  "target_candidates": [],
+  "flags": [
+    "non_utf8_encoding",
+    "late_non_ascii",
+    "late_type_break"
+  ],
+  "split": "dev"
+}

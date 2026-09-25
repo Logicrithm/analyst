@@ -1,0 +1,77 @@
+{
+  "name": "22_messy_headers.csv",
+  "trap": "Messy headers: a blank header over a leftover row index, spaces around a name, two columns both called 'Date', and a Hindi header.",
+  "format": "delimited",
+  "encoding": "utf-8",
+  "dialect": {
+    "delimiter": ",",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 40,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "Unnamed: 0",
+      "storage": "integer",
+      "semantic": "id",
+      "raw_header": "",
+      "note": "leftover row index from an earlier export; drop it"
+    },
+    {
+      "name": " Cust Name ",
+      "storage": "string",
+      "semantic": "pii_name",
+      "raw_header": " Cust Name "
+    },
+    {
+      "name": "Amt (Rs.)",
+      "storage": "float",
+      "semantic": "currency",
+      "raw_header": "Amt (Rs.)",
+      "unit": "INR"
+    },
+    {
+      "name": "Date",
+      "storage": "date",
+      "semantic": "date",
+      "raw_header": "Date",
+      "date_format": "%Y-%m-%d",
+      "note": "order date"
+    },
+    {
+      "name": "Date.1",
+      "storage": "date",
+      "semantic": "date",
+      "raw_header": "Date",
+      "date_format": "%Y-%m-%d",
+      "note": "a second, different date under the same header (delivery date); only the person can say which is which"
+    },
+    {
+      "name": "शहर",
+      "storage": "string",
+      "semantic": "geo",
+      "raw_header": "शहर",
+      "note": "Hindi for 'city'"
+    }
+  ],
+  "grain": "one row per order",
+  "key": [],
+  "key_note": "no natural key; the leftover index is unique but meaningless",
+  "kind": "transactional",
+  "layout": "tidy",
+  "target_candidates": [],
+  "flags": [
+    "messy_headers",
+    "duplicate_headers",
+    "leftover_index",
+    "pii_present"
+  ],
+  "split": "dev"
+}
