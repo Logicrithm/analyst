@@ -1,0 +1,57 @@
+{
+  "name": "04_cp1252_encoding.csv",
+  "trap": "Saved in Windows-1252, not UTF-8. Reading it as UTF-8 fails or garbles é, “ ” and –.",
+  "format": "delimited",
+  "encoding": "cp1252",
+  "dialect": {
+    "delimiter": ",",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 24,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "product_code",
+      "storage": "string",
+      "semantic": "id"
+    },
+    {
+      "name": "product_name",
+      "storage": "string",
+      "semantic": "text",
+      "note": "short unique label"
+    },
+    {
+      "name": "category",
+      "storage": "string",
+      "semantic": "nominal"
+    },
+    {
+      "name": "description",
+      "storage": "string",
+      "semantic": "text"
+    },
+    {
+      "name": "price",
+      "storage": "float",
+      "semantic": "currency"
+    }
+  ],
+  "grain": "one row per product and size",
+  "key": [
+    "product_code"
+  ],
+  "kind": "cross_sectional",
+  "layout": "tidy",
+  "target_candidates": [],
+  "flags": [
+    "non_utf8_encoding"
+  ]
+}

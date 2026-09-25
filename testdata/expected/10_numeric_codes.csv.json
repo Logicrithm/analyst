@@ -1,0 +1,73 @@
+{
+  "name": "10_numeric_codes.csv",
+  "trap": "Numbers that aren't quantities: branch codes with leading zeros, pincodes, type codes 1/2/3, and a 1-5 rating.",
+  "format": "delimited",
+  "encoding": "utf-8",
+  "dialect": {
+    "delimiter": ",",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 45,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "branch_code",
+      "storage": "string",
+      "semantic": "id",
+      "note": "leading zeros must be kept"
+    },
+    {
+      "name": "pincode",
+      "storage": "integer",
+      "semantic": "geo",
+      "note": "a location code; never average it"
+    },
+    {
+      "name": "store_type_code",
+      "storage": "integer",
+      "semantic": "nominal",
+      "note": "1=Kiosk, 2=Standard, 3=Flagship"
+    },
+    {
+      "name": "rating",
+      "storage": "integer",
+      "semantic": "ordinal",
+      "levels": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "name": "num_employees",
+      "storage": "integer",
+      "semantic": "count"
+    },
+    {
+      "name": "floor_area_sqft",
+      "storage": "integer",
+      "semantic": "measure",
+      "unit": "sq ft"
+    }
+  ],
+  "grain": "one row per store branch",
+  "key": [
+    "branch_code"
+  ],
+  "kind": "cross_sectional",
+  "layout": "tidy",
+  "target_candidates": [],
+  "flags": [
+    "leading_zeros",
+    "numeric_coded_category"
+  ]
+}

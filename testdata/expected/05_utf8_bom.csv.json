@@ -1,0 +1,58 @@
+{
+  "name": "05_utf8_bom.csv",
+  "trap": "Starts with a UTF-8 byte-order mark. If it isn't stripped, the first column is named '\\ufeffemp_id'.",
+  "format": "delimited",
+  "encoding": "utf-8-sig",
+  "dialect": {
+    "delimiter": ",",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 45,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "emp_id",
+      "storage": "string",
+      "semantic": "id"
+    },
+    {
+      "name": "department",
+      "storage": "string",
+      "semantic": "nominal"
+    },
+    {
+      "name": "joining_date",
+      "storage": "date",
+      "semantic": "date",
+      "date_format": "%Y-%m-%d"
+    },
+    {
+      "name": "salary",
+      "storage": "integer",
+      "semantic": "currency",
+      "unit": "INR per year"
+    },
+    {
+      "name": "experience_years",
+      "storage": "float",
+      "semantic": "measure"
+    }
+  ],
+  "grain": "one row per employee",
+  "key": [
+    "emp_id"
+  ],
+  "kind": "cross_sectional",
+  "layout": "tidy",
+  "target_candidates": [],
+  "flags": [
+    "bom"
+  ]
+}

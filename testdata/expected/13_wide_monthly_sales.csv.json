@@ -1,0 +1,118 @@
+{
+  "name": "13_wide_monthly_sales.csv",
+  "trap": "Wide layout: one column per month. Most analysis needs it reshaped to one row per region per month.",
+  "format": "delimited",
+  "encoding": "utf-8",
+  "dialect": {
+    "delimiter": ",",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 6,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "region",
+      "storage": "string",
+      "semantic": "geo"
+    },
+    {
+      "name": "Jan-2025",
+      "storage": "integer",
+      "semantic": "count",
+      "note": "units sold"
+    },
+    {
+      "name": "Feb-2025",
+      "storage": "integer",
+      "semantic": "count",
+      "note": "units sold"
+    },
+    {
+      "name": "Mar-2025",
+      "storage": "integer",
+      "semantic": "count",
+      "note": "units sold"
+    },
+    {
+      "name": "Apr-2025",
+      "storage": "integer",
+      "semantic": "count",
+      "note": "units sold"
+    },
+    {
+      "name": "May-2025",
+      "storage": "integer",
+      "semantic": "count",
+      "note": "units sold"
+    },
+    {
+      "name": "Jun-2025",
+      "storage": "integer",
+      "semantic": "count",
+      "note": "units sold"
+    },
+    {
+      "name": "Jul-2025",
+      "storage": "integer",
+      "semantic": "count",
+      "note": "units sold"
+    },
+    {
+      "name": "Aug-2025",
+      "storage": "integer",
+      "semantic": "count",
+      "note": "units sold"
+    },
+    {
+      "name": "Sep-2025",
+      "storage": "integer",
+      "semantic": "count",
+      "note": "units sold"
+    },
+    {
+      "name": "Oct-2025",
+      "storage": "integer",
+      "semantic": "count",
+      "note": "units sold"
+    },
+    {
+      "name": "Nov-2025",
+      "storage": "integer",
+      "semantic": "count",
+      "note": "units sold"
+    },
+    {
+      "name": "Dec-2025",
+      "storage": "integer",
+      "semantic": "count",
+      "note": "units sold"
+    }
+  ],
+  "reshape": {
+    "to": "long",
+    "id_columns": [
+      "region"
+    ],
+    "variable_name": "month",
+    "value_name": "units_sold",
+    "variable_format": "%b-%Y"
+  },
+  "grain": "one row per region (months spread across columns); after reshaping, one row per region per month",
+  "key": [
+    "region"
+  ],
+  "kind": "panel",
+  "frequency": "MS",
+  "layout": "wide",
+  "target_candidates": [],
+  "flags": [
+    "wide_layout"
+  ]
+}

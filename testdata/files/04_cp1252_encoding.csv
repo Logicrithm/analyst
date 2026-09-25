@@ -1,0 +1,25 @@
+product_code,product_name,category,description,price
+P-101,Café Latte (Regular),Coffee,Our “house” blend – smooth finish,248.10
+P-102,Café Latte (Large),Coffee,Our “house” blend – smooth finish,415.95
+P-103,Crème Brûlée (Regular),Dessert,"Chef’s special, torched to order",248.41
+P-104,Crème Brûlée (Large),Dessert,"Chef’s special, torched to order",369.51
+P-105,Jalapeño Toastie (Regular),Snack,Spicy – not for the faint-hearted,97.35
+P-106,Jalapeño Toastie (Large),Snack,Spicy – not for the faint-hearted,431.02
+P-107,Müsli Bowl (Regular),Snack,"Oats, nuts & honey",270.83
+P-108,Müsli Bowl (Large),Snack,"Oats, nuts & honey",436.19
+P-109,Café Mocha (Regular),Coffee,Espresso with “real” cocoa,300.24
+P-110,Café Mocha (Large),Coffee,Espresso with “real” cocoa,189.04
+P-111,Tiramisù (Regular),Dessert,Classic Italian – coffee soaked,252.86
+P-112,Tiramisù (Large),Dessert,Classic Italian – coffee soaked,290.72
+P-113,Piña Colada Shake (Regular),Drink,Coconut & pineapple,97.33
+P-114,Piña Colada Shake (Large),Drink,Coconut & pineapple,135.37
+P-115,Crêpe Suzette (Regular),Dessert,Orange butter sauce… served warm,244.05
+P-116,Crêpe Suzette (Large),Dessert,Orange butter sauce… served warm,255.54
+P-117,Masala Chai (Regular),Tea,"Ginger, cardamom – brewed strong",222.49
+P-118,Masala Chai (Large),Tea,"Ginger, cardamom – brewed strong",384.21
+P-119,Açaí Smoothie (Regular),Drink,"Berry blend, no sugar added",279.83
+P-120,Açaí Smoothie (Large),Drink,"Berry blend, no sugar added",423.98
+P-121,Gâteau Slice (Regular),Dessert,Chocolate layer cake,103.28
+P-122,Gâteau Slice (Large),Dessert,Chocolate layer cake,186.64
+P-123,Flat White (Regular),Coffee,Barista’s favourite,152.18
+P-124,Flat White (Large),Coffee,Barista’s favourite,134.05

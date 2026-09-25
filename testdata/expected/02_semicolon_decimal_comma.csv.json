@@ -1,0 +1,64 @@
+{
+  "name": "02_semicolon_decimal_comma.csv",
+  "trap": "European format: ';' separates fields, ',' is the decimal mark, '.' groups thousands. Applying thousands='.' to every column turns the date 25.03.2025 into the number 25032025.",
+  "format": "delimited",
+  "encoding": "utf-8",
+  "dialect": {
+    "delimiter": ";",
+    "quotechar": "\"",
+    "decimal": ",",
+    "thousands": "."
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 50,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "order_id",
+      "storage": "integer",
+      "semantic": "id"
+    },
+    {
+      "name": "country",
+      "storage": "string",
+      "semantic": "geo"
+    },
+    {
+      "name": "order_date",
+      "storage": "date",
+      "semantic": "date",
+      "date_format": "%d.%m.%Y"
+    },
+    {
+      "name": "quantity",
+      "storage": "integer",
+      "semantic": "count"
+    },
+    {
+      "name": "unit_price",
+      "storage": "float",
+      "semantic": "currency",
+      "unit": "EUR"
+    },
+    {
+      "name": "discount_pct",
+      "storage": "float",
+      "semantic": "percentage"
+    }
+  ],
+  "grain": "one row per order",
+  "key": [
+    "order_id"
+  ],
+  "kind": "transactional",
+  "layout": "tidy",
+  "target_candidates": [],
+  "flags": [
+    "decimal_comma",
+    "thousands_separator"
+  ]
+}

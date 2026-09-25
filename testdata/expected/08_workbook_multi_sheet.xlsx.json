@@ -1,0 +1,69 @@
+{
+  "name": "08_workbook_multi_sheet.xlsx",
+  "trap": "Three sheets; the data is on the second one, with its header on row 4 under a merged title.",
+  "format": "xlsx",
+  "encoding": null,
+  "dialect": null,
+  "table": {
+    "header_row": 3,
+    "n_rows": 40,
+    "footer_lines": 0,
+    "sheet": "Data",
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "invoice_no",
+      "storage": "string",
+      "semantic": "id"
+    },
+    {
+      "name": "invoice_date",
+      "storage": "date",
+      "semantic": "date",
+      "note": "stored as real Excel dates"
+    },
+    {
+      "name": "customer_code",
+      "storage": "string",
+      "semantic": "id",
+      "note": "foreign key to the Lookup sheet"
+    },
+    {
+      "name": "amount",
+      "storage": "float",
+      "semantic": "currency",
+      "unit": "INR"
+    },
+    {
+      "name": "gst_rate_pct",
+      "storage": "integer",
+      "semantic": "percentage"
+    }
+  ],
+  "other_tables": [
+    {
+      "sheet": "Lookup",
+      "role": "lookup",
+      "key": [
+        "customer_code"
+      ],
+      "joins_on": "customer_code"
+    },
+    {
+      "sheet": "ReadMe",
+      "role": "notes"
+    }
+  ],
+  "grain": "one row per invoice",
+  "key": [
+    "invoice_no"
+  ],
+  "kind": "transactional",
+  "layout": "tidy",
+  "target_candidates": [],
+  "flags": [
+    "multiple_sheets",
+    "metadata_lines"
+  ]
+}

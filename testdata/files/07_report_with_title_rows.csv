@@ -1,0 +1,28 @@
+Monthly Sales Report - East Zone
+Generated on: 01/09/2026
+Source: ERP export (provisional)
+
+region,product,units_sold,revenue
+Odisha,Fan,178,239942.59
+Odisha,Cooler,331,1221757.90
+Odisha,Heater,139,419278.18
+Odisha,Iron,521,1507653.89
+Odisha,Kettle,40,107484.22
+Jharkhand,Fan,826,3285765.73
+Jharkhand,Cooler,520,1018289.77
+Jharkhand,Heater,859,2153990.16
+Jharkhand,Iron,320,427950.67
+Jharkhand,Kettle,891,1201889.11
+West Bengal,Fan,50,197526.36
+West Bengal,Cooler,617,1170217.41
+West Bengal,Heater,702,909386.82
+West Bengal,Iron,354,854553.15
+West Bengal,Kettle,596,763639.68
+Bihar,Fan,559,1127454.70
+Bihar,Cooler,175,394590.50
+Bihar,Heater,190,354540.94
+Bihar,Iron,864,3067152.22
+Bihar,Kettle,95,87285.21
+Total,,8827,20510349.21
+
+Note: Figures are provisional and subject to audit.

@@ -1,0 +1,54 @@
+{
+  "name": "07_report_with_title_rows.csv",
+  "trap": "Title lines above the header, then a Total row and a note below the data.",
+  "format": "delimited",
+  "encoding": "utf-8",
+  "dialect": {
+    "delimiter": ",",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 4,
+    "n_rows": 20,
+    "footer_lines": 3,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "region",
+      "storage": "string",
+      "semantic": "geo"
+    },
+    {
+      "name": "product",
+      "storage": "string",
+      "semantic": "nominal"
+    },
+    {
+      "name": "units_sold",
+      "storage": "integer",
+      "semantic": "count"
+    },
+    {
+      "name": "revenue",
+      "storage": "float",
+      "semantic": "currency"
+    }
+  ],
+  "grain": "one row per region per product",
+  "key": [
+    "region",
+    "product"
+  ],
+  "kind": "cross_sectional",
+  "layout": "tidy",
+  "target_candidates": [],
+  "flags": [
+    "metadata_lines",
+    "totals_row",
+    "footer_notes"
+  ]
+}

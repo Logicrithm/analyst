@@ -1,0 +1,41 @@
+cust_id,full_name,email,mobile,aadhaar,pan,city
+CU0001,Pooja Mukherjee,pooja.mukherjee0@example.com,+91 91868 28202,4376 8316 0180,OFSPM2666O,Kolkata
+CU0002,Nisha Reddy,nisha.reddy1@example.com,7869597612,8551 3300 7713,YJGPR5565E,Ahmedabad
+CU0003,Sneha Menon,sneha.menon2@example.com,+91-6636308300,2472 4392 2847,QFPPM4499J,Jaipur
+CU0004,Saanvi Joshi,saanvi.joshi3@example.com,+91 64188 73614,6923 9728 5939,IXZPJ2275B,Ahmedabad
+CU0005,Sneha Joshi,sneha.joshi4@example.com,7856849341,5315 3182 3575,BKOPJ0995W,Hyderabad
+CU0006,Sneha Khan,sneha.khan5@example.com,+91-7791788868,4527 3501 1035,HLOPK9322T,Chennai
+CU0007,Arjun Rao,arjun.rao6@example.com,+91 68894 49770,4389 6074 8320,RKXPR2007Q,Delhi
+CU0008,Aarav Joshi,aarav.joshi7@example.com,7577410467,8821 1022 2560,LEEPJ7030I,Mumbai
+CU0009,Arjun Joshi,arjun.joshi8@example.com,+91-9519388267,3541 1044 9024,OCDPJ1767P,Ahmedabad
+CU0010,Diya Menon,diya.menon9@example.com,+91 89408 55386,8688 5935 7700,MJDPM8412L,Delhi
+CU0011,Meera Kulkarni,meera.kulkarni10@example.com,6214987162,6062 2153 8765,WHKPK0905I,Jaipur
+CU0012,Aditya Joshi,aditya.joshi11@example.com,+91-7925277581,7044 6173 6835,KVDPJ3687F,Bhubaneswar
+CU0013,Kavya Iyer,kavya.iyer12@example.com,+91 70108 83123,4009 6594 7157,MMSPI9751V,Chennai
+CU0014,Arjun Reddy,arjun.reddy13@example.com,7886249320,4728 9790 1708,ACBPR1336K,Jamshedpur
+CU0015,Karan Verma,karan.verma14@example.com,+91-8458954850,6635 0629 6703,XOAPV1106M,Jaipur
+CU0016,Priya Reddy,priya.reddy15@example.com,+91 76287 89914,4975 8711 4874,HJBPR5979U,Bhubaneswar
+CU0017,Vikram Gupta,vikram.gupta16@example.com,9336056681,9204 6292 4494,FVYPG5045T,Hyderabad
+CU0018,Aditya Iyer,aditya.iyer17@example.com,+91-6549683712,7103 4374 6217,MRPPI3415M,Hyderabad
+CU0019,Rohan Gupta,rohan.gupta18@example.com,+91 63670 89844,4214 4660 9352,POIPG7404O,Bhubaneswar
+CU0020,Riya Verma,riya.verma19@example.com,8550878517,9291 9173 9868,IBMPV0794H,Bengaluru
+CU0021,Ishaan Nair,ishaan.nair20@example.com,+91-9296402847,5032 6850 3854,ZAMPN6343P,Hyderabad
+CU0022,Kabir Menon,kabir.menon21@example.com,+91 76296 56098,4192 4324 9668,BDWPM2867G,Pune
+CU0023,Ishaan Sharma,ishaan.sharma22@example.com,6890647498,9338 0096 8425,OHRPS0162L,Lucknow
+CU0024,Karan Mukherjee,karan.mukherjee23@example.com,+91-7542584317,6930 2578 8309,WMZPM0515C,Hyderabad
+CU0025,Diya Gupta,diya.gupta24@example.com,+91 84998 99343,5906 6235 6660,WGPPG4136D,Jaipur
+CU0026,Diya Sharma,diya.sharma25@example.com,6770654466,9670 8280 7990,PKLPS2967F,Bengaluru
+CU0027,Priya Patel,priya.patel26@example.com,+91-9738308748,6587 8568 4297,AUEPP5795X,Bengaluru
+CU0028,Vikram Patel,vikram.patel27@example.com,+91 99476 00352,6001 9626 8628,SVGPP1541I,Ahmedabad
+CU0029,Sneha Verma,sneha.verma28@example.com,8861578433,7261 7152 0969,VRMPV8399L,Mumbai
+CU0030,Pooja Reddy,pooja.reddy29@example.com,+91-8741846983,2261 6173 2216,UELPR4366C,Bengaluru
+CU0031,Rahul Nair,rahul.nair30@example.com,+91 93154 08099,6914 3898 0006,DPOPN6857U,Bhubaneswar
+CU0032,Rahul Das,rahul.das31@example.com,6692713162,4346 4949 6430,YIUPD1925K,Lucknow
+CU0033,Vivaan Khan,vivaan.khan32@example.com,+91-6551541164,5107 2995 8396,NIGPK6030X,Delhi
+CU0034,Riya Iyer,riya.iyer33@example.com,+91 84898 45692,2635 7354 6315,EYQPI2293X,Delhi
+CU0035,Arjun Gupta,arjun.gupta34@example.com,7483795324,8132 8275 5907,PGMPG7364B,Jaipur
+CU0036,Riya Mukherjee,riya.mukherjee35@example.com,+91-8823080969,7599 6595 1633,UMDPM5990V,Bengaluru
+CU0037,Aditya Kulkarni,aditya.kulkarni36@example.com,+91 80422 53960,3371 5749 5677,GCGPK9808Q,Chennai
+CU0038,Nisha Singh,nisha.singh37@example.com,8865851535,2917 1457 6443,SAXPS6991E,Jamshedpur
+CU0039,Pooja Rao,pooja.rao38@example.com,+91-7052677653,8117 2931 9197,CAIPR1552L,Jaipur
+CU0040,Vikram Menon,vikram.menon39@example.com,+91 73966 74971,3735 9340 0171,TQZPM5244I,Mumbai

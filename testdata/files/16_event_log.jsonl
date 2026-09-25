@@ -1,0 +1,60 @@
+{"event_id": "e0001", "user_id": "u08", "ts": "2025-06-01T09:09:16Z", "event_type": "view", "page": "/product/131", "device": {"os": "Android", "browser": "Safari"}}
+{"event_id": "e0002", "user_id": "u02", "ts": "2025-06-01T09:15:35Z", "event_type": "purchase", "page": "/product/137", "device": {"os": "iOS", "browser": "Chrome"}, "value": 9327.34}
+{"event_id": "e0003", "user_id": "u04", "ts": "2025-06-01T09:27:47Z", "event_type": "view", "page": "/product/105", "device": {"os": "Android", "browser": "Edge"}}
+{"event_id": "e0004", "user_id": "u03", "ts": "2025-06-01T09:34:07Z", "event_type": "view", "page": "/product/107", "device": {"os": "Windows", "browser": "Edge"}}
+{"event_id": "e0005", "user_id": "u05", "ts": "2025-06-01T09:43:32Z", "event_type": "view", "page": "/product/120", "device": {"os": "Android", "browser": "Chrome"}}
+{"event_id": "e0006", "user_id": "u01", "ts": "2025-06-01T09:55:26Z", "event_type": "view", "page": "/product/109", "device": {"os": "iOS", "browser": "Chrome"}}
+{"event_id": "e0007", "user_id": "u05", "ts": "2025-06-01T10:00:07Z", "event_type": "add_to_cart", "page": "/product/131", "device": {"os": "Android", "browser": "Safari"}}
+{"event_id": "e0008", "user_id": "u03", "ts": "2025-06-01T10:11:51Z", "event_type": "view", "page": "/product/125", "device": {"os": "Android", "browser": "Safari"}}
+{"event_id": "e0009", "user_id": "u01", "ts": "2025-06-01T10:17:41Z", "event_type": "add_to_cart", "page": "/product/113", "device": {"os": "iOS", "browser": "Chrome"}}
+{"event_id": "e0010", "user_id": "u10", "ts": "2025-06-01T10:27:43Z", "event_type": "add_to_cart", "page": "/product/108", "device": {"os": "Android", "browser": "Safari"}}
+{"event_id": "e0011", "user_id": "u05", "ts": "2025-06-01T10:41:39Z", "event_type": "add_to_cart", "page": "/product/116", "device": {"os": "iOS", "browser": "Edge"}}
+{"event_id": "e0012", "user_id": "u02", "ts": "2025-06-01T10:49:00Z", "event_type": "add_to_cart", "page": "/product/110", "device": {"os": "Windows", "browser": "Edge"}}
+{"event_id": "e0013", "user_id": "u06", "ts": "2025-06-01T10:49:07Z", "event_type": "view", "page": "/product/128", "device": {"os": "Windows", "browser": "Safari"}}
+{"event_id": "e0014", "user_id": "u02", "ts": "2025-06-01T10:50:55Z", "event_type": "view", "page": "/product/134", "device": {"os": "iOS", "browser": "Safari"}}
+{"event_id": "e0015", "user_id": "u11", "ts": "2025-06-01T10:52:10Z", "event_type": "view", "page": "/product/123", "device": {"os": "iOS", "browser": "Safari"}}
+{"event_id": "e0016", "user_id": "u07", "ts": "2025-06-01T11:01:34Z", "event_type": "view", "page": "/product/140", "device": {"os": "Windows", "browser": "Safari"}}
+{"event_id": "e0017", "user_id": "u04", "ts": "2025-06-01T11:14:06Z", "event_type": "view", "page": "/product/103", "device": {"os": "Android", "browser": "Chrome"}}
+{"event_id": "e0018", "user_id": "u09", "ts": "2025-06-01T11:26:48Z", "event_type": "view", "page": "/product/103", "device": {"os": "iOS", "browser": "Edge"}}
+{"event_id": "e0019", "user_id": "u12", "ts": "2025-06-01T11:35:08Z", "event_type": "add_to_cart", "page": "/product/129", "device": {"os": "Android", "browser": "Chrome"}}
+{"event_id": "e0020", "user_id": "u12", "ts": "2025-06-01T11:35:46Z", "event_type": "view", "page": "/product/113", "device": {"os": "iOS", "browser": "Edge"}}
+{"event_id": "e0021", "user_id": "u09", "ts": "2025-06-01T11:40:31Z", "event_type": "view", "page": "/product/139", "device": {"os": "iOS", "browser": "Chrome"}}
+{"event_id": "e0022", "user_id": "u10", "ts": "2025-06-01T11:49:19Z", "event_type": "purchase", "page": "/product/139", "device": {"os": "Windows", "browser": "Chrome"}, "value": 4705.75}
+{"event_id": "e0023", "user_id": "u01", "ts": "2025-06-01T11:53:46Z", "event_type": "view", "page": "/product/117", "device": {"os": "Windows", "browser": "Edge"}}
+{"event_id": "e0024", "user_id": "u03", "ts": "2025-06-01T12:00:05Z", "event_type": "add_to_cart", "page": "/product/110", "device": {"os": "iOS", "browser": "Edge"}}
+{"event_id": "e0025", "user_id": "u12", "ts": "2025-06-01T12:07:15Z", "event_type": "purchase", "page": "/product/102", "device": {"os": "Android", "browser": "Safari"}, "value": 8545.15}
+{"event_id": "e0026", "user_id": "u06", "ts": "2025-06-01T12:15:29Z", "event_type": "view", "page": "/product/118", "device": {"os": "Android", "browser": "Edge"}}
+{"event_id": "e0027", "user_id": "u02", "ts": "2025-06-01T12:28:57Z", "event_type": "purchase", "page": "/product/129", "device": {"os": "iOS", "browser": "Edge"}, "value": 7149.62}
+{"event_id": "e0028", "user_id": "u04", "ts": "2025-06-01T12:41:32Z", "event_type": "view", "page": "/product/112", "device": {"os": "iOS", "browser": "Safari"}}
+{"event_id": "e0029", "user_id": "u03", "ts": "2025-06-01T12:42:02Z", "event_type": "add_to_cart", "page": "/product/122", "device": {"os": "iOS", "browser": "Safari"}}
+{"event_id": "e0030", "user_id": "u07", "ts": "2025-06-01T12:53:38Z", "event_type": "view", "page": "/product/117", "device": {"os": "Android", "browser": "Safari"}}
+{"event_id": "e0031", "user_id": "u04", "ts": "2025-06-01T13:05:44Z", "event_type": "view", "page": "/product/118", "device": {"os": "iOS", "browser": "Edge"}}
+{"event_id": "e0032", "user_id": "u09", "ts": "2025-06-01T13:18:31Z", "event_type": "view", "page": "/product/122", "device": {"os": "iOS", "browser": "Chrome"}}
+{"event_id": "e0033", "user_id": "u10", "ts": "2025-06-01T13:25:13Z", "event_type": "add_to_cart", "page": "/product/137", "device": {"os": "Windows", "browser": "Chrome"}}
+{"event_id": "e0034", "user_id": "u09", "ts": "2025-06-01T13:39:10Z", "event_type": "add_to_cart", "page": "/product/122", "device": {"os": "Windows", "browser": "Chrome"}}
+{"event_id": "e0035", "user_id": "u12", "ts": "2025-06-01T13:45:12Z", "event_type": "view", "page": "/product/103", "device": {"os": "Windows", "browser": "Edge"}}
+{"event_id": "e0036", "user_id": "u08", "ts": "2025-06-01T13:57:45Z", "event_type": "view", "page": "/product/104", "device": {"os": "Windows", "browser": "Chrome"}}
+{"event_id": "e0037", "user_id": "u02", "ts": "2025-06-01T14:10:38Z", "event_type": "add_to_cart", "page": "/product/115", "device": {"os": "Android", "browser": "Safari"}}
+{"event_id": "e0038", "user_id": "u07", "ts": "2025-06-01T14:24:11Z", "event_type": "view", "page": "/product/115", "device": {"os": "Windows", "browser": "Edge"}}
+{"event_id": "e0039", "user_id": "u06", "ts": "2025-06-01T14:37:12Z", "event_type": "view", "page": "/product/103", "device": {"os": "iOS", "browser": "Chrome"}}
+{"event_id": "e0040", "user_id": "u04", "ts": "2025-06-01T14:40:34Z", "event_type": "view", "page": "/product/132", "device": {"os": "Android", "browser": "Safari"}}
+{"event_id": "e0041", "user_id": "u04", "ts": "2025-06-01T14:50:53Z", "event_type": "view", "page": "/product/104", "device": {"os": "Windows", "browser": "Edge"}}
+{"event_id": "e0042", "user_id": "u03", "ts": "2025-06-01T15:03:43Z", "event_type": "add_to_cart", "page": "/product/129", "device": {"os": "iOS", "browser": "Edge"}}
+{"event_id": "e0043", "user_id": "u05", "ts": "2025-06-01T15:07:31Z", "event_type": "view", "page": "/product/132", "device": {"os": "iOS", "browser": "Edge"}}
+{"event_id": "e0044", "user_id": "u05", "ts": "2025-06-01T15:10:14Z", "event_type": "purchase", "page": "/product/137", "device": {"os": "Android", "browser": "Safari"}, "value": 5301.17}
+{"event_id": "e0045", "user_id": "u03", "ts": "2025-06-01T15:23:54Z", "event_type": "view", "page": "/product/140", "device": {"os": "iOS", "browser": "Safari"}}
+{"event_id": "e0046", "user_id": "u11", "ts": "2025-06-01T15:38:33Z", "event_type": "view", "page": "/product/105", "device": {"os": "Android", "browser": "Safari"}}
+{"event_id": "e0047", "user_id": "u10", "ts": "2025-06-01T15:47:38Z", "event_type": "view", "page": "/product/126", "device": {"os": "Windows", "browser": "Safari"}}
+{"event_id": "e0048", "user_id": "u10", "ts": "2025-06-01T16:02:00Z", "event_type": "view", "page": "/product/129", "device": {"os": "Windows", "browser": "Edge"}}
+{"event_id": "e0049", "user_id": "u06", "ts": "2025-06-01T16:15:12Z", "event_type": "view", "page": "/product/105", "device": {"os": "Windows", "browser": "Safari"}}
+{"event_id": "e0050", "user_id": "u11", "ts": "2025-06-01T16:20:06Z", "event_type": "add_to_cart", "page": "/product/139", "device": {"os": "iOS", "browser": "Edge"}}
+{"event_id": "e0051", "user_id": "u01", "ts": "2025-06-01T16:28:45Z", "event_type": "view", "page": "/product/138", "device": {"os": "Windows", "browser": "Chrome"}}
+{"event_id": "e0052", "user_id": "u02", "ts": "2025-06-01T16:35:35Z", "event_type": "view", "page": "/product/124", "device": {"os": "Android", "browser": "Safari"}}
+{"event_id": "e0053", "user_id": "u08", "ts": "2025-06-01T16:45:43Z", "event_type": "view", "page": "/product/126", "device": {"os": "Android", "browser": "Safari"}}
+{"event_id": "e0054", "user_id": "u07", "ts": "2025-06-01T16:55:16Z", "event_type": "view", "page": "/product/102", "device": {"os": "iOS", "browser": "Chrome"}}
+{"event_id": "e0055", "user_id": "u06", "ts": "2025-06-01T17:07:25Z", "event_type": "add_to_cart", "page": "/product/113", "device": {"os": "iOS", "browser": "Chrome"}}
+{"event_id": "e0056", "user_id": "u09", "ts": "2025-06-01T17:09:52Z", "event_type": "view", "page": "/product/135", "device": {"os": "iOS", "browser": "Chrome"}}
+{"event_id": "e0057", "user_id": "u03", "ts": "2025-06-01T17:15:21Z", "event_type": "view", "page": "/product/122", "device": {"os": "iOS", "browser": "Safari"}}
+{"event_id": "e0058", "user_id": "u09", "ts": "2025-06-01T17:21:48Z", "event_type": "view", "page": "/product/102", "device": {"os": "Android", "browser": "Safari"}}
+{"event_id": "e0059", "user_id": "u06", "ts": "2025-06-01T17:25:25Z", "event_type": "add_to_cart", "page": "/product/108", "device": {"os": "Windows", "browser": "Chrome"}}
+{"event_id": "e0060", "user_id": "u11", "ts": "2025-06-01T17:34:22Z", "event_type": "view", "page": "/product/130", "device": {"os": "iOS", "browser": "Chrome"}}

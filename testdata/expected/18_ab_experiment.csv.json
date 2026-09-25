@@ -1,0 +1,68 @@
+{
+  "name": "18_ab_experiment.csv",
+  "trap": "An A/B test with two plausible outcomes (converted, revenue). Which one matters is the person's call.",
+  "format": "delimited",
+  "encoding": "utf-8",
+  "dialect": {
+    "delimiter": ",",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 80,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "user_id",
+      "storage": "string",
+      "semantic": "id"
+    },
+    {
+      "name": "variant",
+      "storage": "string",
+      "semantic": "nominal",
+      "note": "treatment assignment"
+    },
+    {
+      "name": "signup_date",
+      "storage": "date",
+      "semantic": "date",
+      "date_format": "%Y-%m-%d"
+    },
+    {
+      "name": "sessions",
+      "storage": "integer",
+      "semantic": "count"
+    },
+    {
+      "name": "converted",
+      "storage": "integer",
+      "semantic": "boolean",
+      "note": "0/1 flag"
+    },
+    {
+      "name": "revenue",
+      "storage": "float",
+      "semantic": "currency",
+      "unit": "INR"
+    }
+  ],
+  "grain": "one row per user",
+  "key": [
+    "user_id"
+  ],
+  "kind": "experiment",
+  "layout": "tidy",
+  "target_candidates": [
+    "converted",
+    "revenue"
+  ],
+  "flags": [
+    "ambiguous_target"
+  ]
+}

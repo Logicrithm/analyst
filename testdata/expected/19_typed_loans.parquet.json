@@ -1,0 +1,73 @@
+{
+  "name": "19_typed_loans.parquet",
+  "trap": "Types are stored in the file, so nothing to sniff. The trap is leakage: days_past_due is only known after default happens.",
+  "format": "parquet",
+  "encoding": null,
+  "dialect": null,
+  "table": {
+    "header_row": 0,
+    "n_rows": 60,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "loan_id",
+      "storage": "string",
+      "semantic": "id"
+    },
+    {
+      "name": "disbursed_on",
+      "storage": "date",
+      "semantic": "date"
+    },
+    {
+      "name": "principal",
+      "storage": "integer",
+      "semantic": "currency",
+      "unit": "INR"
+    },
+    {
+      "name": "interest_rate_pct",
+      "storage": "float",
+      "semantic": "percentage"
+    },
+    {
+      "name": "tenure_months",
+      "storage": "integer",
+      "semantic": "measure"
+    },
+    {
+      "name": "branch",
+      "storage": "string",
+      "semantic": "geo"
+    },
+    {
+      "name": "days_past_due",
+      "storage": "integer",
+      "semantic": "measure",
+      "note": "leaks the target: >90 means defaulted"
+    },
+    {
+      "name": "defaulted",
+      "storage": "boolean",
+      "semantic": "boolean"
+    }
+  ],
+  "leakage_columns": [
+    "days_past_due"
+  ],
+  "grain": "one row per loan",
+  "key": [
+    "loan_id"
+  ],
+  "kind": "cross_sectional",
+  "layout": "tidy",
+  "target_candidates": [
+    "defaulted"
+  ],
+  "flags": [
+    "leakage_suspect"
+  ]
+}

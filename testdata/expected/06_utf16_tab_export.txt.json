@@ -1,0 +1,64 @@
+{
+  "name": "06_utf16_tab_export.txt",
+  "trap": "Excel 'Unicode Text' export: UTF-16 with a BOM, tab-separated, .txt extension.",
+  "format": "delimited",
+  "encoding": "utf-16",
+  "dialect": {
+    "delimiter": "\t",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 54,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "state",
+      "storage": "string",
+      "semantic": "geo"
+    },
+    {
+      "name": "district",
+      "storage": "string",
+      "semantic": "geo"
+    },
+    {
+      "name": "year",
+      "storage": "integer",
+      "semantic": "date",
+      "date_format": "%Y",
+      "note": "year only"
+    },
+    {
+      "name": "rainfall_mm",
+      "storage": "float",
+      "semantic": "measure",
+      "unit": "mm"
+    }
+  ],
+  "grain": "one row per district per year",
+  "key": [
+    "district",
+    "year"
+  ],
+  "functional_dependencies": [
+    {
+      "from": [
+        "district"
+      ],
+      "to": "state"
+    }
+  ],
+  "kind": "panel",
+  "frequency": "YS",
+  "layout": "tidy",
+  "target_candidates": [],
+  "flags": [
+    "non_utf8_encoding"
+  ]
+}

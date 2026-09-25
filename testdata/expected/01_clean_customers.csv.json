@@ -1,0 +1,68 @@
+{
+  "name": "01_clean_customers.csv",
+  "trap": "None. Control case: clean and tidy. Stage 0 must get every answer right here.",
+  "format": "delimited",
+  "encoding": "utf-8",
+  "dialect": {
+    "delimiter": ",",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 60,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "customer_id",
+      "storage": "string",
+      "semantic": "id"
+    },
+    {
+      "name": "city",
+      "storage": "string",
+      "semantic": "geo"
+    },
+    {
+      "name": "signup_date",
+      "storage": "date",
+      "semantic": "date",
+      "date_format": "%Y-%m-%d"
+    },
+    {
+      "name": "age",
+      "storage": "integer",
+      "semantic": "measure"
+    },
+    {
+      "name": "monthly_spend",
+      "storage": "float",
+      "semantic": "currency"
+    },
+    {
+      "name": "is_premium",
+      "storage": "boolean",
+      "semantic": "boolean"
+    },
+    {
+      "name": "churned",
+      "storage": "integer",
+      "semantic": "boolean",
+      "note": "0/1 flag"
+    }
+  ],
+  "grain": "one row per customer",
+  "key": [
+    "customer_id"
+  ],
+  "kind": "cross_sectional",
+  "layout": "tidy",
+  "target_candidates": [
+    "churned"
+  ],
+  "flags": []
+}

@@ -1,0 +1,82 @@
+{
+  "name": "11_ordinal_text.csv",
+  "trap": "Text columns that have a natural order (Low < Medium < High). Sorting them A-Z gives the wrong order.",
+  "format": "delimited",
+  "encoding": "utf-8",
+  "dialect": {
+    "delimiter": ",",
+    "quotechar": "\"",
+    "decimal": ".",
+    "thousands": null
+  },
+  "table": {
+    "header_row": 0,
+    "n_rows": 50,
+    "footer_lines": 0,
+    "sheet": null,
+    "record_path": null
+  },
+  "columns": [
+    {
+      "name": "response_id",
+      "storage": "string",
+      "semantic": "id"
+    },
+    {
+      "name": "department",
+      "storage": "string",
+      "semantic": "nominal"
+    },
+    {
+      "name": "satisfaction",
+      "storage": "string",
+      "semantic": "ordinal",
+      "levels": [
+        "Very Dissatisfied",
+        "Dissatisfied",
+        "Neutral",
+        "Satisfied",
+        "Very Satisfied"
+      ]
+    },
+    {
+      "name": "education",
+      "storage": "string",
+      "semantic": "ordinal",
+      "levels": [
+        "10th",
+        "12th",
+        "Graduate",
+        "Postgraduate",
+        "PhD"
+      ]
+    },
+    {
+      "name": "issue_priority",
+      "storage": "string",
+      "semantic": "ordinal",
+      "levels": [
+        "Low",
+        "Medium",
+        "High"
+      ]
+    },
+    {
+      "name": "comment",
+      "storage": "string",
+      "semantic": "text"
+    }
+  ],
+  "grain": "one row per survey response",
+  "key": [
+    "response_id"
+  ],
+  "kind": "survey",
+  "layout": "tidy",
+  "target_candidates": [
+    "satisfaction"
+  ],
+  "flags": [
+    "confirm_ordinal_order"
+  ]
+}
