@@ -1,6 +1,6 @@
 {
   "name": "irrigation_train.csv",
-  "local_path": "C:/Users/KIIT/OneDrive/Desktop/competition/2/train.csv",
+  "local_path": "external/real/irrigation_train.csv",
   "trap": "Real competition data at scale: 630,000 rows and 21 columns (80 MB). Tests speed and sampling. Two text columns have a natural order, including the target.",
   "format": "delimited",
   "encoding": "utf-8",
