@@ -23,32 +23,52 @@
     "delimiter": 1.0,
     "quotechar": 1.0,
     "escapechar": 1.0,
-    "preamble_lines": 0.9983,
-    "has_header": 0.9983,
+    "preamble_lines": 0.9991568296795953,
+    "has_header": 0.9991568296795953,
     "footer_lines": 1.0,
-    "n_columns": 1.0
+    "n_columns": 1.0,
+    "header_lines": 0.9983136593591906
   },
   "pollock-check": {
     "no_error": 1.0,
     "encoding": 1.0,
-    "delimiter": 0.9991,
+    "delimiter": 0.9990900818926297,
     "quotechar": 1.0,
-    "escapechar": 0.9973,
-    "preamble_lines": 0.9991,
+    "escapechar": 0.997270245677889,
+    "preamble_lines": 0.9990900818926297,
     "has_header": 1.0,
     "footer_lines": 1.0,
-    "n_columns": 0.9982
+    "n_columns": 0.9981801637852593,
+    "header_lines": 1.0
   },
   "wrangling": {
     "no_error": 1.0,
-    "delimiter": 0.98,
-    "quotechar": 0.9991,
-    "full_dialect": 0.98
+    "delimiter": 0.9799894681411269,
+    "quotechar": 0.9991311902693311,
+    "full_dialect": 0.9799894681411269
   },
   "wrangling-check": {
-    "no_error": 0.9995,
-    "delimiter": 0.9815,
-    "full_dialect": 0.981,
-    "quotechar": 0.9992
+    "no_error": 1.0,
+    "delimiter": 0.9819512195121951,
+    "full_dialect": 0.9814634146341463,
+    "quotechar": 0.999195494770716
+  },
+  "deco": {
+    "sheet_choice": 0.7813211845102506,
+    "no_error": 1.0,
+    "table_found": 0.8405466970387244,
+    "header_rows": 0.5945330296127562,
+    "header_start": 0.6719817767653758,
+    "header_height": 0.6879271070615034,
+    "multiple_tables": 0.7334851936218679
+  },
+  "deco-check": {
+    "sheet_choice": 0.7869249394673123,
+    "no_error": 1.0,
+    "table_found": 0.8571428571428571,
+    "header_rows": 0.6029055690072639,
+    "header_start": 0.6900726392251816,
+    "header_height": 0.6900726392251816,
+    "multiple_tables": 0.7966101694915254
   }
 }
