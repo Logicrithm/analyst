@@ -24,8 +24,8 @@ Written before building. Each box is checked by a test or by something you can s
 - [x] Nothing is guessed silently: every guess records its confidence, runner-up and evidence
 - [x] Bad input (empty, binary garbage, unclosed quotes, broken zip) never crashes the reader
 - [x] Pollock (researcher answer keys): 99.7-100% per field on the half never looked at
-- [x] Real hand-labelled CSVs: 99.3% full dialect on the half never looked at (283 files)
-- Known misses left on purpose: a 2-line broken file, and a log file that is barely a table
+- [x] Real hand-labelled CSVs: 98.1% full dialect on the half never looked at (2,050 files; 99.3% on the first 283 overstated it)
+- Top remaining miss: picking the space as the separator (most of the ~2% misses). Improve before Part 1 ends
 
 ## Step 3 — understand the columns
 - [ ] Storage type correct for every column in every test file

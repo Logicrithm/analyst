@@ -41,14 +41,14 @@
   },
   "wrangling": {
     "no_error": 1.0,
-    "delimiter": 0.9924,
-    "full_dialect": 0.9924,
-    "quotechar": 1.0
+    "delimiter": 0.98,
+    "quotechar": 0.9991,
+    "full_dialect": 0.98
   },
   "wrangling-check": {
-    "no_error": 1.0,
-    "delimiter": 0.9929,
-    "full_dialect": 0.9929,
-    "quotechar": 1.0
+    "no_error": 0.9995,
+    "delimiter": 0.9815,
+    "full_dialect": 0.981,
+    "quotechar": 0.9992
   }
 }

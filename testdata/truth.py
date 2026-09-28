@@ -73,8 +73,9 @@ def load_expected(include_real: bool = True) -> list[dict]:
 
 
 def path_of(exp: dict) -> Path:
-    """Generated files live in testdata/files; real ones are read where they already are."""
-    return Path(exp["local_path"]) if exp.get("local_path") else FILES / exp["name"]
+    """Generated files live in testdata/files; real ones in external/real (git-ignored),
+    with `local_path` relative to the project folder."""
+    return HERE.parent / exp["local_path"] if exp.get("local_path") else FILES / exp["name"]
 
 
 def decoded_text(exp: dict) -> str:

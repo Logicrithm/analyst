@@ -1,6 +1,6 @@
 {
   "name": "titanic_train.csv",
-  "local_path": "C:/Users/KIIT/OneDrive/Desktop/competition/1/titanic/train.csv",
+  "local_path": "external/real/titanic_train.csv",
   "trap": "Real data. Blank cells as missing (Age 177, Cabin 687, Embarked 2), a class column coded 1/2/3, a ticket column that looks like an ID but repeats, and real people's names.",
   "format": "delimited",
   "encoding": "utf-8",
