@@ -3,6 +3,7 @@
     python tools/grade.py                 # our dev cases (use this while building)
     python tools/grade.py --suite pollock    # Pollock: damaged CSVs, researcher answer keys
     python tools/grade.py --suite wrangling  # real CSVs with hand-labelled dialects
+    python tools/grade.py --suite deco       # real Excel files with labelled tables and header rows
     python tools/grade.py --suite holdout    # only at the end of Part 1
     python tools/grade.py --suite real       # only at the end of Part 1
     python tools/grade.py --save             # after an improvement: raise the bar
@@ -20,6 +21,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 from collections import defaultdict
@@ -133,6 +135,7 @@ def _pollock_one(p: Path) -> list:
         ("has_header", p.name, key["header_lines"] > 0, res.table.get("header_row") is not None),
         ("footer_lines", p.name, key["footnote_lines"], res.table.get("footer_lines")),
         ("n_columns", p.name, key["n_columns"], len(res.columns)),
+        ("header_lines", p.name, key["header_lines"], len(res.table.get("header_rows") or [])),
     ]
 
 
@@ -173,12 +176,103 @@ def wrangling_jobs(half: str):
                 yield p, labels[p.stem]
 
 
+DECO = ROOT / "external" / "deco" / "files" / "completed"
+_RANGE = re.compile(r"\$?([A-Z]+)\$?(\d+)(?::\$?([A-Z]+)\$?(\d+))?")
+
+
+def _deco_rows(rng: str) -> tuple[int, int]:
+    """'$F$167:$AJ$197' -> (166, 196), 0-based rows."""
+    m = _RANGE.match(rng)
+    r1 = int(m.group(2))
+    return r1 - 1, int(m.group(4) or r1) - 1
+
+
+def _deco_labels(p: Path) -> dict:
+    """{sheet: [ {rows: (r1, r2), header: set, groups: set} per labelled table ]}"""
+    from openpyxl import load_workbook
+
+    wb = load_workbook(p, read_only=True)
+    ann = list(wb["Range_Annotations_Data"].iter_rows(values_only=True))[1:]
+    wb.close()
+    tables = {}
+    for sheet, _, label, name, rng, parent, *_ in ann:
+        if label == "Table" and rng:
+            tables[name] = {"sheet": sheet, "rows": _deco_rows(rng), "header": set(), "groups": set()}
+    for sheet, _, label, name, rng, parent, *_ in ann:
+        if parent in tables and rng and label in ("Header", "GroupHead"):
+            r1, r2 = _deco_rows(rng)
+            tables[parent]["header" if label == "Header" else "groups"].update(range(r1, r2 + 1))
+    by_sheet = {}
+    for t in tables.values():
+        by_sheet.setdefault(t["sheet"], []).append(t)
+    return by_sheet
+
+
+def _deco_iou(a, b):
+    inter = max(0, min(a[1], b[1]) - max(a[0], b[0]) + 1)
+    return inter / (max(a[1], b[1]) - min(a[0], b[0]) + 1)
+
+
+def _deco_one(p: Path) -> list:
+    """Two separate questions. (1) Sheet choice: left alone, does the reader pick a
+    sheet the annotators labelled? Annotators labelled only some sheets, so a miss
+    here is often a gap in the labels, not a reader error. (2) Layout: pointed at
+    each labelled sheet, does it find a labelled table and exactly its header rows?"""
+    try:
+        labels = _deco_labels(p)
+    except Exception:
+        return []  # no readable labels: not part of the benchmark
+    auto = read_file(p)
+    checks = [("sheet_choice", p.name, True, auto.table.get("sheet") in labels)]
+    for sheet, sheet_tables in labels.items():
+        case = f"{p.name} :: {sheet}"
+        try:
+            res = read_file(p, sheet=sheet)
+        except Exception as exc:
+            checks.append(("no_error", case, None, f"{type(exc).__name__}: {exc}"))
+            continue
+        checks.append(("no_error", case, None, res.error))
+        if res.error:
+            continue
+        t = res.table
+        if "header_rows" in t:
+            header = set(t["header_rows"] or [])
+            data_start = t["data_start"]
+        else:  # older readers report a single header row
+            header = {t["header_row"]} if t.get("header_row") is not None else set()
+            data_start = t["header_row"] + 1 if header else t.get("start_line", 0)
+        start = min(header) if header else data_start
+        end = data_start + t.get("n_rows", 0) - 1
+        best = max(sheet_tables, key=lambda lt: _deco_iou((start, end), lt["rows"]))
+        checks += [
+            ("table_found", case, True, _deco_iou((start, end), best["rows"]) >= 0.5),
+            ("header_rows", case, sorted(best["header"]), sorted(header)),
+            ("header_start", case, min(best["header"], default=None), min(header, default=None)),
+            ("header_height", case, len(best["header"]), len(header)),
+            ("multiple_tables", case, len(sheet_tables) > 1, "multiple_tables" in res.flags),
+        ]
+    return checks
+
+
+def deco_jobs(half: str):
+    for p in sorted(DECO.glob("*.xls*")):
+        if _half(p.name) == half:
+            yield p
+
+
 def grade_parallel(worker, jobs) -> Card:
     card = Card()
-    with ProcessPoolExecutor(max_workers=max(1, (os.cpu_count() or 2) - 1)) as pool:
-        for checks in pool.map(worker, list(jobs), chunksize=8):
-            for c in checks:
-                card.check(*c)
+    # ANALYST_WORKERS lowers the count: big Excel files use a lot of memory each.
+    workers = int(os.environ.get("ANALYST_WORKERS", max(1, (os.cpu_count() or 2) - 1)))
+    # A fresh pool per batch: big workbooks leave memory behind, and one pool that
+    # slowly fills 15 GB of RAM dies halfway through a benchmark. (Not
+    # max_tasks_per_child: on Python 3.11 / Windows it can hang the pool forever.)
+    jobs = list(jobs)
+    for lo in range(0, len(jobs), 200):
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            for checks in pool.map(worker, jobs[lo:lo + 200], chunksize=8):
+                for c in checks:
+                    card.check(*c)
     return card
 
 
@@ -186,7 +280,8 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser()
     ap.add_argument("--suite", default="dev",
-                    choices=["dev", "holdout", "real", "pollock", "pollock-check", "wrangling", "wrangling-check"])
+                    choices=["dev", "holdout", "real", "pollock", "pollock-check", "wrangling", "wrangling-check",
+                             "deco", "deco-check"])
     ap.add_argument("--save", action="store_true", help="store these scores as the new baseline")
     ap.add_argument("--show", type=int, default=8, help="how many misses to list per field")
     args = ap.parse_args()
@@ -197,6 +292,8 @@ def main():
         "pollock-check": lambda: grade_parallel(_pollock_one, pollock_jobs("check")),
         "wrangling": lambda: grade_parallel(_wrangling_one, wrangling_jobs("build")),
         "wrangling-check": lambda: grade_parallel(_wrangling_one, wrangling_jobs("check")),
+        "deco": lambda: grade_parallel(_deco_one, deco_jobs("build")),
+        "deco-check": lambda: grade_parallel(_deco_one, deco_jobs("check")),
     }
     card = suites.get(args.suite, lambda: grade_cases(args.suite))()
     hide = args.suite.endswith("-check") or args.suite in ("holdout", "real")
@@ -207,7 +304,7 @@ def main():
     before = baseline.get(args.suite, {})
     dropped = {f: (before[f], s) for f, s in scores.items() if f in before and s < before[f] - 1e-9}
     if args.save:
-        baseline[args.suite] = {f: round(s, 4) for f, s in scores.items()}
+        baseline[args.suite] = dict(scores)  # full precision: a rounded-up bar makes equal scores look worse
         BASELINE.parent.mkdir(exist_ok=True)
         BASELINE.write_text(json.dumps(baseline, indent=2) + "\n")
         print(f"\nsaved baseline for {args.suite}")

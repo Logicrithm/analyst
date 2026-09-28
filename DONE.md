@@ -27,6 +27,37 @@ Written before building. Each box is checked by a test or by something you can s
 - [x] Real hand-labelled CSVs: 98.1% full dialect on the half never looked at (2,050 files; 99.3% on the first 283 overstated it)
 - Top remaining miss: picking the space as the separator (most of the ~2% misses). Improve before Part 1 ends
 
+## Step 2b — real spreadsheet layouts (found by the owner's RBI files)
+- [x] Hidden sheets are ignored when choosing the data sheet; `read_file(path, sheet=...)` picks one explicitly
+- [x] Headers spread over several rows become one name per column, e.g.
+      "Infrastructure / Number - Outstanding (as on month end) / ATMs & CRMs / On-site"
+      (merged cells spread; a heading carries right until the next one; a 1, 2, 3 column-number row is left out)
+- [x] Section rows inside a table ("Public Sector Banks") are found, kept in the table and listed
+- [x] Numbered notes, "Label: value" form fields, drawn lines (-----) and '# comments' are not headers or tables
+- [x] A table split into groups by blank rows is read as one table (Excel: any blank row; CSV: truly
+      empty lines only, because pandas reads ",,," as a row). This also fixed a 278,918-line CSV that
+      had been silently cut to 18,221 rows since Step 2
+- [x] Headers are never data: a row that holds values, repeats values found below it, or looks like
+      the rows below it (codes like 'P2', '1560mil') is data. In CSV files a second header row must also
+      put words over a number column, like '(%)' or 'Numeric' does: wrongly taking a data row as a header
+      loses it silently, while a missed units row shows up in Step 3 as a stray text value
+- [x] Wrong multi-row headers on real CSVs (build half, 1,899 files): 125 flagged before the guards,
+      58 after (counted just before the last divider and comment fix); checked by eye, about half of
+      those are genuine (units rows, type rows, Census headers)
+- [x] Workbooks that only open in read-only mode (damaged pivot cache) still read, and say so
+- [x] Web pages holding data in a <pre> block are read; login and bot-check pages are still rejected
+- [x] The owner's 3 RBI files: header rows 2-7, 6 section rows, 63 banks, Total and notes recognised (tests)
+- [x] No Step 2 score got worse: dev 100%; Pollock and real-CSV counts identical or better; no read errors left
+- [ ] DECO (real Enron Excel), unseen half, per labelled sheet: **table found 85.7%** (target 90%) and
+      **header rows exactly right 60.3%** (target 80%). Targets missed; these are the real numbers.
+      Build half: 84.1% and 59.5%. Before Step 2b (build half, reader choosing the sheet itself, out of
+      all 439 files): 44.2% and 23.2%. The last round of header guards gained 14 files on the build half
+      but lost 6 on the unseen half, so part of that gain does not carry over; kept because the same
+      guards stop CSVs losing data rows. Published systems reach about 79% on exact table edges
+- Sheet choice 78.7%: nearly all misses are sheets the DECO annotators never labelled, not reader errors
+- Known gap: non-Latin legacy encodings (e.g. Chinese GBK) are read as cp1252 and come out garbled.
+  Not needed for v1; a real charset detector would fix it
+
 ## Step 3 — understand the columns
 - [ ] Storage type correct for every column in every test file
 - [ ] Missing-value codes found in file 09

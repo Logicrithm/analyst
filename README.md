@@ -27,6 +27,7 @@ res = read_file("data.csv")
 res.format, res.encoding, res.dialect, res.table, res.flags   # what it found
 res.guesses                                                   # every decision, with confidence and evidence
 res.frame                                                     # the table, all cells as text
+read_file("book.xlsx", sheet="Data")                          # Excel: choose the sheet yourself
 ```
 
 Scores: `python tools/grade.py --suite dev|pollock|wrangling` (see DONE.md).
