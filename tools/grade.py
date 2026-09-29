@@ -34,8 +34,9 @@ sys.path.insert(0, str(ROOT / "testdata"))
 
 from analyst.columns import profile_columns  # noqa: E402
 from analyst.meaning import label_columns  # noqa: E402
+from analyst.table import describe_table  # noqa: E402
 from analyst.read import read_file  # noqa: E402
-from truth import STEP2_FLAGS, STEP3A_FLAGS, STEP3B_FLAGS, load_expected, path_of  # noqa: E402
+from truth import STEP2_FLAGS, STEP3A_FLAGS, STEP3B_FLAGS, STEP4_FLAGS, load_expected, path_of  # noqa: E402
 
 BASELINE = ROOT / "results" / "baseline.json"
 POLLOCK = ROOT / "external" / "pollock" / "polluted_files"
@@ -274,6 +275,72 @@ def openml_jobs(half: str):
             yield folder
 
 
+def _understand(path):
+    res = read_file(path)
+    cols = profile_columns(res) if not res.error else []
+    label_columns(res, cols)
+    return res, cols, describe_table(res, cols)
+
+
+def grade_table(split: str) -> Card:
+    """Step 4: key, kind, layout, time step, entity facts, targets, leakage, flags."""
+    card = Card()
+    for exp in load_expected():
+        if exp["split"] != split or not path_of(exp).exists():
+            continue
+        name = exp["name"]
+        _, _, info = _understand(path_of(exp))
+        card.check("duplicates", name, exp.get("duplicate_rows", 0), info.duplicate_rows)
+        card.check("key", name, sorted(exp["key"]), sorted(info.key))
+        card.check("kind", name, exp["kind"], info.kind)
+        card.check("layout", name, exp["layout"], info.layout)
+        if exp.get("frequency"):
+            card.check("frequency", name, exp["frequency"], info.frequency)
+        if "missing_periods" in exp:
+            card.check("missing_periods", name, exp["missing_periods"], info.missing_periods)
+        for fd in exp.get("functional_dependencies", []):
+            card.check("entity_facts", f"{name} :: {fd['from']} -> {fd['to']}", True, fd in info.functional_dependencies)
+        if exp.get("reshape"):
+            card.check("reshape_ids", name, exp["reshape"]["id_columns"], (info.reshape or {}).get("id_columns"))
+        suggested = [d["column"] for d in info.target_candidates + info.target_guesses]
+        strong = [d["column"] for d in info.target_candidates]
+        if exp["target_candidates"]:
+            card.check("target_top3", name, True, all(t in suggested[:3] for t in exp["target_candidates"]))
+            card.check("target_top1", name, exp["target_candidates"][0], suggested[0] if suggested else None)
+        else:
+            card.check("no_strong_target_expected", name, [], strong)
+        card.check("leakage", name, sorted(exp.get("leakage_columns", [])), sorted(info.leakage_columns))
+        card.check("table_flags", name, sorted(set(exp["flags"]) & STEP4_FLAGS), sorted(info.flags & STEP4_FLAGS))
+    return card
+
+
+def _openml_target_one(folder: Path) -> list:
+    """Step 4 on real data: is OpenML's published target among our suggestions?"""
+    import tempfile
+
+    import pandas as pd
+
+    desc = json.loads((folder / "description.json").read_text())
+    target = (desc.get("default_target_attribute") or "").split(",")[0]
+    df = pd.read_parquet(next(folder.glob("*.pq"))).iloc[:OPENML_MAX_ROWS]
+    if target not in df.columns:
+        return []
+    keep = [c for c in df.columns if c != target][:OPENML_MAX_COLS - 1]
+    order = list(df.columns)
+    df = df[[c for c in order if c in keep or c == target]]  # keep the file's own column order
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / f"{folder.name}.csv"
+        df.to_csv(path, index=False, na_rep="?")
+        _, _, info = _understand(path)
+    strong = [d["column"] for d in info.target_candidates]
+    suggested = strong + [d["column"] for d in info.target_guesses]
+    case = f"{folder.parent.name}/{folder.name} :: {target}"
+    return [("target_top1", case, target, suggested[0] if suggested else None),
+            ("target_top3", case, True, target in suggested[:3]),
+            ("target_strong_top1", case, target, strong[0] if strong else None),
+            ("target_is_last_column", case, True, df.columns[-1] == target)]
+
+
 def _half(name: str) -> str:
     return "build" if hashlib.md5(name.encode()).hexdigest()[0] in "01234567" else "check"
 
@@ -443,7 +510,8 @@ def main():
                     choices=["dev", "holdout", "real", "pollock", "pollock-check", "wrangling", "wrangling-check",
                              "deco", "deco-check", "columns", "columns-holdout", "columns-real",
                              "openml", "openml-check", "meaning-openml", "meaning-openml-check",
-                             "sotab", "sotab-check"])
+                             "sotab", "sotab-check", "table", "table-holdout", "table-real",
+                             "target-openml", "target-openml-check"])
     ap.add_argument("--save", action="store_true", help="store these scores as the new baseline")
     ap.add_argument("--show", type=int, default=8, help="how many misses to list per field")
     args = ap.parse_args()
@@ -465,10 +533,16 @@ def main():
         "meaning-openml-check": lambda: grade_parallel(_openml_meaning_one, openml_jobs("check")),
         "sotab": lambda: grade_parallel(_sotab_one, sotab_jobs("build")),
         "sotab-check": lambda: grade_parallel(_sotab_one, sotab_jobs("check")),
+        "table": lambda: grade_table("dev"),
+        "table-holdout": lambda: grade_table("holdout"),
+        "table-real": lambda: grade_table("real"),
+        "target-openml": lambda: grade_parallel(_openml_target_one, openml_jobs("build")),
+        "target-openml-check": lambda: grade_parallel(_openml_target_one, openml_jobs("check")),
     }
     card = suites.get(args.suite, lambda: grade_cases(args.suite))()
-    hide = args.suite.endswith("-check") or args.suite in ("holdout", "real", "columns-holdout", "columns-real")
-    step = ("Step 3b" if args.suite.startswith(("meaning", "sotab")) else
+    hide = args.suite.endswith(("-check", "-holdout", "-real")) or args.suite in ("holdout", "real")
+    step = ("Step 4" if args.suite.startswith(("table", "target")) else
+            "Step 3b" if args.suite.startswith(("meaning", "sotab")) else
             "Step 3" if args.suite.startswith(("columns", "openml")) else "Step 2")
     card.print(f"{step} scorecard — {args.suite} ({time.time() - start:.1f}s)", 0 if hide else args.show)
 

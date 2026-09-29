@@ -108,9 +108,31 @@ Built in three parts. All of 3a and 3b run on this machine with rules; nothing l
 - [ ] Measured with and without the AI on the same files; kept only if it helps
 
 ## Step 4 — understand the whole table
-- [ ] Key correct for every file
-- [ ] Dataset kind correct for every file
-- [ ] Every expected flag is raised, and no unexpected ones
+Research: keys can be computed exactly but most candidates are accidents; nothing classifies the kind of
+dataset; no tool picks the target reliably, so targets are suggestions that Step 5 asks the person to confirm.
+- [x] Exact duplicate rows counted and flagged; the key is judged after removing them (file 32)
+- [x] Key right for every dev file (29/29), including "no natural key" (files 22 and 30). Several columns
+      must form a grid (8 stores x 12 months) and a single date column must form a regular series; values
+      that merely happen to differ are a coincidence, not a key. A leftover row number is never a key
+- [x] Facts that belong to the entity, not the row, are found (store_id -> city, district -> state)
+- [x] Dataset kind right for 28/29 dev files, each with its evidence. Miss: file 22 is orders, but none of
+      its columns (Cust Name, Amt, Date, शहर) says so; left as a recorded miss rather than a one-file rule
+- [x] Wide layout found (months as columns) with a reshape suggestion
+- [x] Time step found (daily, weekly, monthly, yearly, hourly: 6/6) and missing periods listed (file 15)
+- [x] Target suggestions with reasons: the expected target is first for 8/8 dev files that have one;
+      two strong candidates raise ambiguous_target (file 18). Strong suggestions only where there is
+      evidence; weak guesses (last column, few classes, quantities) fill the list to three for Step 5.
+      Rainfall (file 06) and temperature (file 21) are suggested where the key lists none: the main
+      measure of a series is a fair thing to forecast, so this is reported, not counted as a failure
+- [x] OpenML (107 real datasets with published targets), unseen half (56): right target in the top 3
+      94.6%, first 89.3%. Honest comparison: "take the last column" alone scores 91.1% on this half,
+      so the first suggestion is slightly worse than that convention on prepared ML datasets; strong
+      evidence alone finds 64.3%. Build half: top 3 86.3%, first 80.4% (last column 78.4%)
+- [x] Leakage: a column that alone predicts the suggested target perfectly is flagged (file 19), and other
+      target candidates are not counted as leaks (file 18: revenue and converted are both outcomes)
+- [x] Every expected Step 4 flag is raised, and no unexpected ones (29/29)
+- [x] Reader sped up for wide files (8.1 s -> 3.8 s for 2,600 x 100); all 14 earlier benchmark suites
+      re-run and identical to their saved scores
 
 ## Step 5 — ask the person
 - [ ] Fixed questions: goal, question type, which column to predict, may the data leave this machine
