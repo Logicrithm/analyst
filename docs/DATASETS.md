@@ -24,6 +24,7 @@ looked at (`tools/grade.py --suite <name>-check`).
 | `dabench` | 257 analysis questions on 52 CSVs | Closed-form answers | Apache-2.0 | Whole system (Parts 3–7) |
 | `dabstep` | 450 hard multi-step questions over payments data | Answers for the 10 dev tasks only | CC-BY-4.0 | Whole system, hardest level |
 | `datameet_elections` | Indian election results | None | open data (DataMeet) | Real Indian names, spellings and layouts |
+| `reference/` (geonames) | 34,148 cities of 15,000+ people, country codes, states/provinces | Reference data, not a benchmark: Step 3b uses it to recognise place names | CC-BY 4.0 | Step 3b |
 | `real` | Titanic and the 630,000-row irrigation file, copied from the owner's machine (not downloadable) | Hand-written keys in `testdata/expected_real/` | Kaggle competition data | Final exam for Part 1 |
 
 ## Known gaps

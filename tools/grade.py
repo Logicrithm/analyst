@@ -33,8 +33,9 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "testdata"))
 
 from analyst.columns import profile_columns  # noqa: E402
+from analyst.meaning import label_columns  # noqa: E402
 from analyst.read import read_file  # noqa: E402
-from truth import STEP2_FLAGS, STEP3A_FLAGS, load_expected, path_of  # noqa: E402
+from truth import STEP2_FLAGS, STEP3A_FLAGS, STEP3B_FLAGS, load_expected, path_of  # noqa: E402
 
 BASELINE = ROOT / "results" / "baseline.json"
 POLLOCK = ROOT / "external" / "pollock" / "polluted_files"
@@ -123,7 +124,9 @@ def grade_columns(split: str) -> Card:
             continue
         name = exp["name"]
         res = read_file(path_of(exp))
-        cols = {c.name: c for c in profile_columns(res)}
+        profiled = profile_columns(res)
+        label_columns(res, profiled)
+        cols = {c.name: c for c in profiled}
         got_flags = set().union(*(c.flags for c in cols.values())) if cols else set()
         for spec in exp["columns"]:
             case = f"{name} :: {spec['name']}"
@@ -135,7 +138,11 @@ def grade_columns(split: str) -> Card:
             card.check("missing_tokens", case, sorted(spec.get("missing_tokens", [])), col.missing_tokens)
             if spec["storage"] in ("date", "datetime") and spec.get("date_format"):
                 card.check("date_format", case, spec["date_format"], col.date_format)
+            card.check("meaning", case, spec["semantic"], col.semantic)
+            if spec.get("levels"):
+                card.check("ordinal_levels", case, [str(x) for x in spec["levels"]], [str(x) for x in (col.levels or [])])
         card.check("flags", name, sorted(set(exp["flags"]) & STEP3A_FLAGS), sorted(got_flags & STEP3A_FLAGS))
+        card.check("meaning_flags", name, sorted(set(exp["flags"]) & STEP3B_FLAGS), sorted(got_flags & STEP3B_FLAGS))
         card.check("no_false_alarm", name, [], sorted(got_flags & set(exp.get("must_not_flag", []))))
     return card
 
@@ -179,6 +186,86 @@ def _openml_one(folder: Path) -> list:
         checks.append(("missing_found", case, ["?"] if n_missing else [], col.missing_tokens))
         checks.append(("missing_count", case, n_missing, col.n_missing))
     return checks
+
+
+def _openml_meaning_one(folder: Path) -> list:
+    """Step 3b on real data: numbers that OpenML declares categories (1/2/3 codes) must be
+    labelled categories; numeric columns with many values must be labelled quantities."""
+    import tempfile
+
+    import pandas as pd
+
+    feats = {f["name"]: f for f in json.loads((folder / "features.json").read_text())}
+    df = pd.read_parquet(next(folder.glob("*.pq"))).iloc[:OPENML_MAX_ROWS, :OPENML_MAX_COLS]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / f"{folder.name}.csv"
+        df.to_csv(path, index=False, na_rep="?")
+        res = read_file(path)
+        cols = profile_columns(res) if not res.error else []
+        label_columns(res, cols)
+    cols = {c.name: c for c in cols}
+    checks = []
+    for name in df.columns:
+        f, col = feats.get(name), cols.get(str(name))
+        if f is None or col is None or df[name].isna().all():
+            continue
+        values = df[name].dropna().astype(str)
+        case = f"{folder.parent.name}/{folder.name} :: {name}"
+        coded = pd.to_numeric(values, errors="coerce").notna().all()
+        if f["data_type"] == "nominal" and coded and f["is_target"] != "true":
+            checks.append(("coded_category", case, True, col.semantic in ("nominal", "ordinal", "boolean")))
+        elif f["data_type"] == "numeric" and values.nunique() > 20:
+            checks.append(("quantity", case, True, col.semantic in ("measure", "count", "currency", "percentage")))
+    return checks
+
+
+SOTAB = ROOT / "external" / "sotab"
+# SOTAB schema.org labels that mean exactly one of ours. Everything else is left out.
+SOTAB_MAP = {
+    "Person/name": "pii_name", "telephone": "pii_phone", "email": "pii_email", "Date": "date",
+    "DateTime": "datetime", "price": "currency", "MonetaryAmount": "currency", "Country": "geo",
+    "addressLocality": "geo", "addressRegion": "geo", "postalCode": "geo", "Boolean": "boolean",
+    "IdentifierAT": "id", "category": "nominal", "GenderType": "nominal", "ItemAvailability": "nominal",
+    "EventStatusType": "nominal", "Language": "nominal",
+    **{f"{kind}/description": "text" for kind in ("Product", "Recipe", "Event", "Hotel", "JobPosting", "Movie",
+                                                  "Book")},
+}
+
+
+def _sotab_one(job) -> list:
+    table_path, wanted = job  # wanted: {column_index: sotab_label}
+    res = read_file(table_path)
+    if res.error:
+        return [("no_error", table_path.name, None, res.error)]
+    cols = profile_columns(res)
+    label_columns(res, cols)
+    cols = {c.name: c for c in cols}
+    checks = [("no_error", table_path.name, None, None)]
+    for idx, label in wanted.items():
+        col = cols.get(str(idx))
+        got = col.semantic if col else None
+        case = f"{table_path.name} :: {idx} ({label})"
+        checks.append((f"sotab:{SOTAB_MAP[label]}", case, SOTAB_MAP[label], got))
+        checks.append(("sotab_all", case, SOTAB_MAP[label], got))
+    return checks
+
+
+def sotab_jobs(half: str):
+    """The validation set is the build half; the test set is the unseen check half."""
+    import csv
+
+    folder = SOTAB / ("CTA_validation_schemaorg" if half == "build" else "CTA_test_schemaorg")
+    labels = folder / ("sotab_v2_cta_validation_set.csv" if half == "build" else "sotab_v2_cta_test_set.csv")
+    tables_dir = next(p for p in folder.iterdir() if p.is_dir())
+    wanted = {}
+    with open(labels, encoding="utf-8") as fh:
+        for row in csv.DictReader(fh):
+            if row["label"] in SOTAB_MAP:
+                wanted.setdefault(row["table_name"], {})[int(row["column_index"])] = row["label"]
+    for table, cols in sorted(wanted.items()):
+        path = tables_dir / table
+        if path.exists():
+            yield path, cols
 
 
 def openml_jobs(half: str):
@@ -355,7 +442,8 @@ def main():
     ap.add_argument("--suite", default="dev",
                     choices=["dev", "holdout", "real", "pollock", "pollock-check", "wrangling", "wrangling-check",
                              "deco", "deco-check", "columns", "columns-holdout", "columns-real",
-                             "openml", "openml-check"])
+                             "openml", "openml-check", "meaning-openml", "meaning-openml-check",
+                             "sotab", "sotab-check"])
     ap.add_argument("--save", action="store_true", help="store these scores as the new baseline")
     ap.add_argument("--show", type=int, default=8, help="how many misses to list per field")
     args = ap.parse_args()
@@ -373,10 +461,15 @@ def main():
         "columns-real": lambda: grade_columns("real"),
         "openml": lambda: grade_parallel(_openml_one, openml_jobs("build")),
         "openml-check": lambda: grade_parallel(_openml_one, openml_jobs("check")),
+        "meaning-openml": lambda: grade_parallel(_openml_meaning_one, openml_jobs("build")),
+        "meaning-openml-check": lambda: grade_parallel(_openml_meaning_one, openml_jobs("check")),
+        "sotab": lambda: grade_parallel(_sotab_one, sotab_jobs("build")),
+        "sotab-check": lambda: grade_parallel(_sotab_one, sotab_jobs("check")),
     }
     card = suites.get(args.suite, lambda: grade_cases(args.suite))()
     hide = args.suite.endswith("-check") or args.suite in ("holdout", "real", "columns-holdout", "columns-real")
-    step = "Step 3a" if args.suite.startswith(("columns", "openml")) else "Step 2"
+    step = ("Step 3b" if args.suite.startswith(("meaning", "sotab")) else
+            "Step 3" if args.suite.startswith(("columns", "openml")) else "Step 2")
     card.print(f"{step} scorecard — {args.suite} ({time.time() - start:.1f}s)", 0 if hide else args.show)
 
     scores = card.scores()

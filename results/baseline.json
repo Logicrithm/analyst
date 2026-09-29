@@ -74,9 +74,12 @@
   "columns": {
     "storage": 1.0,
     "missing_tokens": 1.0,
+    "meaning": 0.9230769230769231,
     "date_format": 1.0,
     "flags": 1.0,
-    "no_false_alarm": 1.0
+    "meaning_flags": 1.0,
+    "no_false_alarm": 1.0,
+    "ordinal_levels": 1.0
   },
   "openml": {
     "no_error": 1.0,
@@ -91,5 +94,43 @@
     "missing_found": 0.9991027366532077,
     "missing_count": 0.9991027366532077,
     "category_is_text": 0.9952380952380953
+  },
+  "meaning-openml": {
+    "quantity": 0.9979654120040692,
+    "coded_category": 0.8653846153846154
+  },
+  "meaning-openml-check": {
+    "quantity": 0.9992690058479532,
+    "coded_category": 0.9468085106382979
+  },
+  "sotab": {
+    "no_error": 1.0,
+    "sotab:pii_name": 0.5384615384615384,
+    "sotab_all": 0.7087087087087087,
+    "sotab:nominal": 0.9338235294117647,
+    "sotab:currency": 0.1896551724137931,
+    "sotab:text": 1.0,
+    "sotab:date": 0.8292682926829268,
+    "sotab:id": 0.6190476190476191,
+    "sotab:datetime": 0.8421052631578947,
+    "sotab:boolean": 1.0,
+    "sotab:pii_phone": 0.74,
+    "sotab:pii_email": 0.9333333333333333,
+    "sotab:geo": 0.49375
+  },
+  "sotab-check": {
+    "no_error": 1.0,
+    "sotab:date": 0.8367346938775511,
+    "sotab_all": 0.6580152671755726,
+    "sotab:pii_name": 0.296875,
+    "sotab:id": 0.52,
+    "sotab:nominal": 0.9367088607594937,
+    "sotab:text": 0.9880952380952381,
+    "sotab:currency": 0.20689655172413793,
+    "sotab:pii_phone": 0.7714285714285715,
+    "sotab:datetime": 0.7222222222222222,
+    "sotab:boolean": 0.5,
+    "sotab:pii_email": 0.9259259259259259,
+    "sotab:geo": 0.3543307086614173
   }
 }

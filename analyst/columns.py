@@ -32,8 +32,10 @@ STRONG_NULLS = {"", "null", "nan", "#n/a", "n/a", "#null!", "nil", "<na>"}
 WEAK_NULLS = {"na", "none", "?", "-", "--", "---", ".", "n.a.", "n/a."}
 
 DATE_FORMATS = ["%Y-%m-%d", "%d-%m-%Y", "%m-%d-%Y", "%d.%m.%Y", "%d/%m/%Y", "%m/%d/%Y", "%Y/%m/%d",
-                "%Y%m%d", "%Y-%m", "%b-%Y", "%d-%b-%Y", "%d %b %Y", "%d-%b-%y", "%d %B %Y", "%B %d, %Y"]
+                "%Y%m%d", "%Y-%m", "%b-%Y", "%d-%b-%Y", "%d %b %Y", "%d-%b-%y", "%d %B %Y", "%B %d, %Y",
+                "%b %d, %Y", "%b. %d, %Y"]
 DATETIME_FORMATS = ["%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M:%S.%fZ", "%Y-%m-%d %H:%M:%S",
+                    "%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M%z", "%Y-%m-%dT%H:%M:%S.%f%z", "%Y-%m-%dT%H:%M",
                     "%Y-%m-%d %H:%M", "%d/%m/%Y %H:%M", "%d/%m/%Y %H:%M:%S", "%m/%d/%Y %H:%M",
                     "%m/%d/%Y %I:%M:%S %p", "%d-%m-%Y %H:%M", "%d.%m.%Y %H:%M"]
 # Month-first formats that read the same text as a day-first one when every day is <= 12.
@@ -54,6 +56,10 @@ class ColumnInfo:
     date_format: str | None = None
     flags: set[str] = field(default_factory=set)
     evidence: list[str] = field(default_factory=list)
+    # Filled by Step 3b (analyst.meaning.label_columns)
+    semantic: str | None = None
+    semantic_evidence: str | None = None
+    levels: list | None = None
 
     def to_dict(self) -> dict:
         d = dict(self.__dict__)
@@ -71,8 +77,12 @@ def profile_columns(res) -> list[ColumnInfo]:
     out = []
     for name in res.frame.columns:
         typed = raw[name] if raw is not None and name in raw.columns else None
-        out.append(_profile(str(name), res.frame[name], typed, d.get("decimal") or ".", d.get("thousands"),
-                            res.format))
+        try:
+            out.append(_profile(str(name), res.frame[name], typed, d.get("decimal") or ".", d.get("thousands"),
+                                res.format))
+        except Exception as exc:  # one odd column must not stop the others; say what happened
+            out.append(ColumnInfo(name=str(name), storage="string", n_values=len(res.frame),
+                                  evidence=[f"could not be profiled ({type(exc).__name__}: {exc}); kept as text"]))
     return out
 
 
@@ -233,6 +243,12 @@ def _leading_zero(v: str) -> bool:
     return len(s) > 1 and s.startswith("0") and s.isdigit()
 
 
+def _to_dates(values, fmt):
+    """Parse text as dates; unparseable values become NaT. Timezone formats are read as
+    UTC, because one column often mixes offsets (+00:00 and +01:00)."""
+    return pd.to_datetime(pd.Series(values, dtype="string"), format=fmt, errors="coerce", utc="%z" in fmt)
+
+
 _DATE_SHAPE = re.compile(r"\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}|(?<![0-9])\d{4}-\d{2}(?![0-9])|^\d{8}$|\d{1,2}:\d{2}"
                          r"|(?i:(?<![a-z])(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?![a-z]))")
 _FLOAT = r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?"
@@ -252,15 +268,23 @@ def _numbers(values, decimal, thousands):
     return ints, floats
 
 
-def _date_format(values, formats):
+def looks_like_dates(values) -> bool:
+    """Cheap first check: do at least half of the (first 200) values have a date's shape?
+    Dates are short, so long text is skipped without running the pattern."""
+    head = values[:200]
+    hits = sum(1 for v in head if len(v) <= 40 and _DATE_SHAPE.search(v))
+    return bool(head) and hits >= 0.5 * len(head)
+
+
+def _date_format(values, formats, check_shape=True):
     """The first format that reads every value (checked on up to 2,000 distinct values,
     then confirmed on all)."""
-    if not values or sum(1 for v in values[:200] if _DATE_SHAPE.search(v)) < 0.5 * min(len(values), 200):
+    if not values or (check_shape and not looks_like_dates(values)):
         return None, set()  # these don't look like dates at all (e.g. 4.92): skip trying every format
     sample = values[:2000]
     best, best_ok = None, set()
     for fmt in formats:
-        parsed = pd.to_datetime(pd.Series(sample, dtype="string"), format=fmt, errors="coerce")
+        parsed = _to_dates(sample, fmt)
         ok = {v for v, p in zip(sample, parsed) if not pd.isna(p)}
         if len(ok) > len(best_ok):
             best, best_ok = fmt, ok
@@ -269,7 +293,7 @@ def _date_format(values, formats):
     if best is None:
         return None, set()
     if len(values) > len(sample):
-        parsed = pd.to_datetime(pd.Series(values, dtype="string"), format=best, errors="coerce")
+        parsed = _to_dates(values, best)
         best_ok = {v for v, p in zip(values, parsed) if not pd.isna(p)}
     return best, best_ok
 
@@ -300,7 +324,7 @@ def _number_sentinels(values, counts, decimal, thousands, info):
 
 
 def _date_sentinels(values, counts, fmt, info):
-    parsed = pd.to_datetime(pd.Series(values, dtype="string"), format=fmt, errors="coerce")
+    parsed = _to_dates(values, fmt)
     years = {v: p.year for v, p in zip(values, parsed) if not pd.isna(p)}
     if len(years) < 3:
         return set()
@@ -338,8 +362,8 @@ def _explain_string(info, values, counts, decimal, thousands):
         return
     # Dates written in more than one format.
     covered, fmts = set(), []
-    for fmt in DATE_FORMATS + DATETIME_FORMATS:
-        _, ok = _date_format([v for v in values if v not in covered], [fmt])
+    for fmt in (DATE_FORMATS + DATETIME_FORMATS) if looks_like_dates(values) else []:
+        _, ok = _date_format([v for v in values if v not in covered], [fmt], check_shape=False)
         if ok:
             covered |= ok
             fmts.append(fmt)

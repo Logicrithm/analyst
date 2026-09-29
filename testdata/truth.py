@@ -59,6 +59,8 @@ FLAGS = {
 # The flags Step 3a (storage types and missing-value codes) is responsible for.
 STEP3A_FLAGS = {"missing_sentinel", "late_type_break", "leading_zeros", "ambiguous_date_format",
                 "mixed_formats", "numbers_as_text"}
+# The flags Step 3b (what each column means) is responsible for.
+STEP3B_FLAGS = {"numeric_coded_category", "confirm_ordinal_order", "pii_present"}
 # The flags Step 2 (reading the file) is responsible for; later steps own the rest.
 STEP2_FLAGS = {
     "bom", "non_utf8_encoding", "late_non_ascii", "compressed", "decimal_comma", "thousands_separator",

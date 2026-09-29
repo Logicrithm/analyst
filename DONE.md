@@ -79,14 +79,27 @@ Built in three parts. All of 3a and 3b run on this machine with rules; nothing l
       found only this one, and now guards all keys against it
 
 ### 3b — what each column means (research: no benchmark exists for most of our labels)
-- [ ] Labels from a small fixed list: id, measure, count, currency, percentage, nominal, ordinal, boolean,
-      date, datetime, text, geo, pii_name, pii_email, pii_phone, pii_aadhaar, pii_pan
-- [ ] Every label records its evidence (name hint, value pattern, uniqueness, range, checksum)
-- [ ] Look-alikes are not flagged (file 28: 10-digit numbers are not phones, a 0-5 count is not a rating)
-- [ ] Aadhaar needs a valid checksum; PAN needs the right letter pattern
-- [ ] Dev files: label right for at least 90% of columns; every miss written down with a reason
-- [ ] OpenML: row-id columns found; SOTAB (web tables, schema.org types mapped to our labels where the
-      mapping is exact): agreement measured and written here
+- [x] Labels from a small fixed list: id, measure, count, currency, percentage, nominal, ordinal, boolean,
+      date, datetime, text, geo, pii_name, pii_email, pii_phone, pii_aadhaar, pii_pan (analyst/meaning.py)
+- [x] Every label records its evidence (name hint, value pattern, uniqueness, range, checksum)
+- [x] Look-alikes are not flagged (file 28: 10-digit numbers are not phones, a 0-5 count is not a rating;
+      'Male' is a gender, though GeoNames also knows Malé, capital of the Maldives)
+- [x] Aadhaar needs a valid Verhoeff checksum; PAN needs the right letter pattern; ISBN/EAN/UPC codes are
+      proven by their checksum
+- [x] Dev files: 144/156 columns (92.3%). The 12 misses are all the wide table's month columns (units sold):
+      nothing in the data says whether those numbers are units, money or a measurement
+- [x] OpenML, unseen half: real quantities labelled quantities 1367/1368 (99.9%); categories written as
+      numbers (1/2/3, -1/0/1 codes) labelled categories 267/282 (94.7%)
+- [x] SOTAB (real web tables with no column names; only labels that map exactly to ours), unseen test set:
+      65.8% overall (build set 70.9%). Strong: text 98.8%, categories 93.7%, emails 92.6%, dates 83.7%.
+      Weak, and why:
+        prices 20.7%: a bare number like 22 can't be known as money without a header or a currency sign
+        places 35.4%: small towns and 5-digit postal codes look like any other word or number
+        people's names 29.7%: author lists and rare names; no given-name list covers them
+        yes/no 50% (5 of 10): too few to judge; not tuned
+      Place names come from GeoNames (34,148 cities, states, country codes; CC-BY 4.0), kept on this computer
+- Known reader limit found here (Step 2): a one-column CSV whose values contain spaces or ';' gets split on
+  them, because there is no comma to find. Same family as the "space as separator" miss
 
 ### 3c — AI help where the rules are unsure (only after 3a and 3b are measured)
 - [x] The owner decided (2026-09-29): **everything stays on this computer.** No column samples go to an
