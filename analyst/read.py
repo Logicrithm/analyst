@@ -594,7 +594,7 @@ def _choose_block(recs, blocks, full, res, merge_gaps=True, empty_gaps_only=Fals
     # the two starts with data rather than with its own header.
     continued = []
     if merge_gaps:
-        numcols = _numeric_columns(full, first, last)
+        numcols = _numeric_columns(full, first, min(last, first + 300))  # same window as the header step
 
         def fits(b, gap):
             wide = Counter(recs[i][3] for i in b).most_common(1)[0][0]
@@ -907,7 +907,9 @@ _MONEY_STRIP = re.compile(r"^\s*(₹|Rs\.?|\$|€|£)\s?|\s?(₹|€|£)\s*$")
 
 
 def _number_format(body, res: ReadResult):
-    cells = [_MONEY_STRIP.sub("", c.strip()) for r in body[:CELL_SAMPLE] for c in r]
+    width = max((len(r) for r in body[:50]), default=1) or 1
+    rows = max(200, min(CELL_SAMPLE, 100_000 // width))  # at most ~100,000 cells, whatever the width
+    cells = [_MONEY_STRIP.sub("", c.strip()) for r in body[:rows] for c in r]
     eu = sum(1 for c in cells if _EU_FULL.match(c) or _EU_DEC.match(c))
     eu_thousands = sum(1 for c in cells if _EU_FULL.match(c))
     indian = sum(1 for c in cells if _INDIAN.match(c))

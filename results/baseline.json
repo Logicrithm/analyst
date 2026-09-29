@@ -132,5 +132,32 @@
     "sotab:boolean": 0.5,
     "sotab:pii_email": 0.9259259259259259,
     "sotab:geo": 0.3543307086614173
+  },
+  "table": {
+    "duplicates": 1.0,
+    "key": 1.0,
+    "kind": 0.9655172413793104,
+    "layout": 1.0,
+    "target_top3": 1.0,
+    "target_top1": 1.0,
+    "leakage": 1.0,
+    "table_flags": 1.0,
+    "no_strong_target_expected": 0.9047619047619048,
+    "frequency": 1.0,
+    "entity_facts": 1.0,
+    "reshape_ids": 1.0,
+    "missing_periods": 1.0
+  },
+  "target-openml": {
+    "target_top1": 0.803921568627451,
+    "target_top3": 0.8627450980392157,
+    "target_strong_top1": 0.4117647058823529,
+    "target_is_last_column": 0.7843137254901961
+  },
+  "target-openml-check": {
+    "target_top1": 0.8928571428571429,
+    "target_top3": 0.9464285714285714,
+    "target_strong_top1": 0.6428571428571429,
+    "target_is_last_column": 0.9107142857142857
   }
 }

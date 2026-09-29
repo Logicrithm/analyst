@@ -61,6 +61,8 @@ STEP3A_FLAGS = {"missing_sentinel", "late_type_break", "leading_zeros", "ambiguo
                 "mixed_formats", "numbers_as_text"}
 # The flags Step 3b (what each column means) is responsible for.
 STEP3B_FLAGS = {"numeric_coded_category", "confirm_ordinal_order", "pii_present"}
+# The flags Step 4 (the whole table) is responsible for.
+STEP4_FLAGS = {"irregular_time_gaps", "wide_layout", "duplicate_rows", "ambiguous_target", "leakage_suspect"}
 # The flags Step 2 (reading the file) is responsible for; later steps own the rest.
 STEP2_FLAGS = {
     "bom", "non_utf8_encoding", "late_non_ascii", "compressed", "decimal_comma", "thousands_separator",
