@@ -889,7 +889,7 @@ def late_surprises(rng):
         ],
         "late_rows": {"first_non_ascii_row": accent_rows[0] + 1, "first_type_break_row": pending_rows[0] + 1},
         "grain": "one row per transaction", "key": ["txn_id"], "kind": "transactional", "layout": "tidy",
-        "target_candidates": [], "flags": ["non_utf8_encoding", "late_non_ascii", "late_type_break"],
+        "target_candidates": [], "flags": ["non_utf8_encoding", "late_non_ascii", "late_type_break", "missing_sentinel"],
     }
 
 

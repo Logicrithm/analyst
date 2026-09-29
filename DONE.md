@@ -59,10 +59,40 @@ Written before building. Each box is checked by a test or by something you can s
   Not needed for v1; a real charset detector would fix it
 
 ## Step 3 — understand the columns
-- [ ] Storage type correct for every column in every test file
-- [ ] Missing-value codes found in file 09
-- [ ] Semantic label correct for at least 90% of columns; every miss is written down with a reason
-- [ ] Code can overrule an AI label that the numbers contradict
+Built in three parts. All of 3a and 3b run on this machine with rules; nothing leaves it.
+
+### 3a — storage type and missing-value codes (research: this is nearly solved; ptype 93%)
+- [x] Missing-value codes are found first, over the whole column ("-99", "?", "NA", "9999-12-31", "pending"),
+      and "NA" meaning North America (file 28) is not taken for missing. Learned from real OpenML data:
+      a code must lie far from the real values (-99 under ages 19-85, not -1 beside 0 and 1), needs at
+      least 3 other values to stand out from, and "-" is a value when every value is a symbol (+/- labels)
+- [x] Storage type (integer, float, boolean, string, date, datetime) right for every column of every dev file
+      (156/156), with missing codes (156/156) and date formats (13/13) right too
+- [x] Every type decision records its evidence: the share that parsed and the values that didn't
+- [x] A value that breaks the type late in the file (file 27, row 23,488) is found, not missed by sampling
+- [x] OpenML (107 real datasets, written as text the way their ARFF originals were, '?' for missing),
+      unseen half (56 datasets): numbers typed as numbers 1723/1723 (100%), missing values found
+      2227/2229 (99.9%), categories typed as text 209/210 (99.5%). Build half: 100% on every check
+- [x] Speed: 630,000 rows x 21 columns in 16 s (was 101 s before counting and number checks were vectorised)
+- [x] One answer key fixed: file 27 lists "pending" as a missing code but did not raise missing_sentinel.
+      The grader showed the disagreement; a new test then checked every key for the same rule and
+      found only this one, and now guards all keys against it
+
+### 3b — what each column means (research: no benchmark exists for most of our labels)
+- [ ] Labels from a small fixed list: id, measure, count, currency, percentage, nominal, ordinal, boolean,
+      date, datetime, text, geo, pii_name, pii_email, pii_phone, pii_aadhaar, pii_pan
+- [ ] Every label records its evidence (name hint, value pattern, uniqueness, range, checksum)
+- [ ] Look-alikes are not flagged (file 28: 10-digit numbers are not phones, a 0-5 count is not a rating)
+- [ ] Aadhaar needs a valid checksum; PAN needs the right letter pattern
+- [ ] Dev files: label right for at least 90% of columns; every miss written down with a reason
+- [ ] OpenML: row-id columns found; SOTAB (web tables, schema.org types mapped to our labels where the
+      mapping is exact): agreement measured and written here
+
+### 3c — AI help where the rules are unsure (only after 3a and 3b are measured)
+- [x] The owner decided (2026-09-29): **everything stays on this computer.** No column samples go to an
+      online AI. Any AI help must run locally, and only if measurement shows it helps
+- [ ] The AI only chooses from the same fixed list, and code overrules a label the numbers contradict
+- [ ] Measured with and without the AI on the same files; kept only if it helps
 
 ## Step 4 — understand the whole table
 - [ ] Key correct for every file

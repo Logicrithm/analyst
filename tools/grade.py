@@ -32,8 +32,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "testdata"))
 
+from analyst.columns import profile_columns  # noqa: E402
 from analyst.read import read_file  # noqa: E402
-from truth import STEP2_FLAGS, load_expected, path_of  # noqa: E402
+from truth import STEP2_FLAGS, STEP3A_FLAGS, load_expected, path_of  # noqa: E402
 
 BASELINE = ROOT / "results" / "baseline.json"
 POLLOCK = ROOT / "external" / "pollock" / "polluted_files"
@@ -112,6 +113,78 @@ def grade_cases(split: str) -> Card:
         bad = got_flags & set(exp.get("must_not_flag", []))
         card.check("no_false_alarm", name, [], sorted(bad))
     return card
+
+
+def grade_columns(split: str) -> Card:
+    """Step 3a: per column, the storage type, the missing-value codes and the date format."""
+    card = Card()
+    for exp in load_expected():
+        if exp["split"] != split or not path_of(exp).exists():
+            continue
+        name = exp["name"]
+        res = read_file(path_of(exp))
+        cols = {c.name: c for c in profile_columns(res)}
+        got_flags = set().union(*(c.flags for c in cols.values())) if cols else set()
+        for spec in exp["columns"]:
+            case = f"{name} :: {spec['name']}"
+            col = cols.get(spec["name"])
+            if col is None:
+                card.check("column_found", case, True, False)
+                continue
+            card.check("storage", case, spec["storage"], col.storage)
+            card.check("missing_tokens", case, sorted(spec.get("missing_tokens", [])), col.missing_tokens)
+            if spec["storage"] in ("date", "datetime") and spec.get("date_format"):
+                card.check("date_format", case, spec["date_format"], col.date_format)
+        card.check("flags", name, sorted(set(exp["flags"]) & STEP3A_FLAGS), sorted(got_flags & STEP3A_FLAGS))
+        card.check("no_false_alarm", name, [], sorted(got_flags & set(exp.get("must_not_flag", []))))
+    return card
+
+
+OPENML = ROOT / "external" / "openml"
+OPENML_MAX_ROWS, OPENML_MAX_COLS = 20_000, 100  # image sets have 3,000 pixel columns; don't let them dominate
+
+
+def _openml_one(folder: Path) -> list:
+    """Step 3a on real data: write the dataset as text the way its original ARFF file
+    was (missing = '?'), read it back, and compare with OpenML's published column kinds."""
+    import tempfile
+
+    import pandas as pd
+
+    feats = {f["name"]: f for f in json.loads((folder / "features.json").read_text())}
+    df = pd.read_parquet(next(folder.glob("*.pq"))).iloc[:OPENML_MAX_ROWS, :OPENML_MAX_COLS]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / f"{folder.name}.csv"
+        df.to_csv(path, index=False, na_rep="?")
+        res = read_file(path)
+        cols = {c.name: c for c in profile_columns(res)} if not res.error else {}
+    checks = [("no_error", folder.name, None, res.error)]
+    for name in df.columns:
+        f = feats.get(name)
+        col = cols.get(str(name))
+        case = f"{folder.parent.name}/{folder.name} :: {name}"
+        if f is None or col is None or df[name].isna().all():
+            continue
+        kind = f["data_type"]
+        values = df[name].dropna().astype(str)
+        if kind == "numeric":
+            checks.append(("numeric_is_number", case, True, col.storage in ("integer", "float")))
+        elif kind == "nominal":
+            coded = pd.to_numeric(values, errors="coerce").notna().all()
+            if not coded:  # numeric codes (0/1, 1/2/3) are a question of meaning, left to Step 3b
+                checks.append(("category_is_text", case, True, col.storage in ("string", "boolean")))
+        elif kind == "date":
+            checks.append(("date_is_date", case, True, col.storage in ("date", "datetime")))
+        n_missing = int(df[name].isna().sum())
+        checks.append(("missing_found", case, ["?"] if n_missing else [], col.missing_tokens))
+        checks.append(("missing_count", case, n_missing, col.n_missing))
+    return checks
+
+
+def openml_jobs(half: str):
+    for folder in sorted(OPENML.glob("*/*")):
+        if (folder / "features.json").exists() and any(folder.glob("*.pq")) and _half(folder.name) == half:
+            yield folder
 
 
 def _half(name: str) -> str:
@@ -281,7 +354,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--suite", default="dev",
                     choices=["dev", "holdout", "real", "pollock", "pollock-check", "wrangling", "wrangling-check",
-                             "deco", "deco-check"])
+                             "deco", "deco-check", "columns", "columns-holdout", "columns-real",
+                             "openml", "openml-check"])
     ap.add_argument("--save", action="store_true", help="store these scores as the new baseline")
     ap.add_argument("--show", type=int, default=8, help="how many misses to list per field")
     args = ap.parse_args()
@@ -294,10 +368,16 @@ def main():
         "wrangling-check": lambda: grade_parallel(_wrangling_one, wrangling_jobs("check")),
         "deco": lambda: grade_parallel(_deco_one, deco_jobs("build")),
         "deco-check": lambda: grade_parallel(_deco_one, deco_jobs("check")),
+        "columns": lambda: grade_columns("dev"),
+        "columns-holdout": lambda: grade_columns("holdout"),
+        "columns-real": lambda: grade_columns("real"),
+        "openml": lambda: grade_parallel(_openml_one, openml_jobs("build")),
+        "openml-check": lambda: grade_parallel(_openml_one, openml_jobs("check")),
     }
     card = suites.get(args.suite, lambda: grade_cases(args.suite))()
-    hide = args.suite.endswith("-check") or args.suite in ("holdout", "real")
-    card.print(f"Step 2 scorecard — {args.suite} ({time.time() - start:.1f}s)", 0 if hide else args.show)
+    hide = args.suite.endswith("-check") or args.suite in ("holdout", "real", "columns-holdout", "columns-real")
+    step = "Step 3a" if args.suite.startswith(("columns", "openml")) else "Step 2"
+    card.print(f"{step} scorecard — {args.suite} ({time.time() - start:.1f}s)", 0 if hide else args.show)
 
     scores = card.scores()
     baseline = json.loads(BASELINE.read_text()) if BASELINE.exists() else {}

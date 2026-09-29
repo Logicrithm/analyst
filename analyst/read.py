@@ -62,6 +62,9 @@ class ReadResult:
     other_tables: list[dict] = field(default_factory=list)
     error: str | None = None
     frame: pd.DataFrame | None = field(default=None, repr=False)
+    # The original values where the file has real types (Excel numbers vs text cells,
+    # JSON numbers, Parquet columns). None for text files, where frame is the original.
+    raw: pd.DataFrame | None = field(default=None, repr=False)
 
     def guess(self, field_, value, confidence, runner_up=None, evidence=""):
         self.guesses.append(Guess(field_, value, round(float(confidence), 3), runner_up, evidence))
@@ -70,6 +73,7 @@ class ReadResult:
     def to_dict(self) -> dict:
         d = asdict(self)
         d.pop("frame")
+        d.pop("raw")
         d["flags"] = sorted(self.flags)
         return d
 
@@ -275,6 +279,7 @@ def _finish_records(records, res: ReadResult, record_path):
         res.flags.add("nested_fields")
     res.table = {"header_row": None, "n_rows": len(frame), "footer_lines": 0, "record_path": record_path}
     res.columns = list(frame.columns)
+    res.raw = frame
     res.frame = frame.astype("string")
 
 
@@ -282,7 +287,8 @@ def _read_parquet(data: bytes, res: ReadResult):
     frame = pd.read_parquet(io.BytesIO(data))
     res.table = {"header_row": None, "n_rows": len(frame), "footer_lines": 0}
     res.columns = list(frame.columns)
-    res.frame = frame  # parquet carries real types; nothing to guess
+    res.raw = frame
+    res.frame = frame.astype("string")  # every reader gives text; the real types are in raw
 
 
 # ---------- dialect ----------
@@ -1051,4 +1057,7 @@ def _read_xlsx(data: bytes, res: ReadResult, wanted: str | None = None):
     _header_flags(header[left:n_cols] if header else None, [r[left:n_cols] for r in body], res)
     grid = [(r + [""] * n_cols)[left:n_cols] for r in body]
     res.frame = pd.DataFrame(grid, columns=names, dtype="string") if grid else pd.DataFrame(columns=names)
+    raw_rows = [list(r) for r in wb[sheet].iter_rows(values_only=True)]
+    raw_grid = [(raw_rows[i] + [None] * n_cols)[left:n_cols] for i in body_idx]
+    res.raw = pd.DataFrame(raw_grid, columns=names, dtype=object) if raw_grid else None
     res.columns = list(res.frame.columns)

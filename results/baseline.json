@@ -70,5 +70,26 @@
     "header_start": 0.6900726392251816,
     "header_height": 0.6900726392251816,
     "multiple_tables": 0.7966101694915254
+  },
+  "columns": {
+    "storage": 1.0,
+    "missing_tokens": 1.0,
+    "date_format": 1.0,
+    "flags": 1.0,
+    "no_false_alarm": 1.0
+  },
+  "openml": {
+    "no_error": 1.0,
+    "numeric_is_number": 1.0,
+    "missing_found": 1.0,
+    "missing_count": 1.0,
+    "category_is_text": 1.0
+  },
+  "openml-check": {
+    "no_error": 1.0,
+    "numeric_is_number": 1.0,
+    "missing_found": 0.9991027366532077,
+    "missing_count": 0.9991027366532077,
+    "category_is_text": 0.9952380952380953
   }
 }
