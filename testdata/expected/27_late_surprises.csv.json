@@ -56,7 +56,8 @@
   "flags": [
     "non_utf8_encoding",
     "late_non_ascii",
-    "late_type_break"
+    "late_type_break",
+    "missing_sentinel"
   ],
   "split": "dev"
 }

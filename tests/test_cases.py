@@ -139,6 +139,14 @@ def test_missing_tokens_really_occur(exp):
             assert (raw[spec["name"]] == token).sum() >= 2, (spec["name"], token)
 
 
+@pytest.mark.parametrize("exp", CASES)
+def test_missing_code_flag_matches_the_columns(exp):
+    """A file gets 'missing_sentinel' exactly when some column hides missing values behind a
+    code. An empty cell is not a code, so it doesn't count."""
+    has_code = any(set(c.get("missing_tokens", [])) - {""} for c in exp["columns"])
+    assert has_code == ("missing_sentinel" in exp["flags"]), exp["name"]
+
+
 @pytest.mark.parametrize("exp", [p for p in CASES if any("levels" in s for s in p.values[0]["columns"])])
 def test_ordinal_values_are_within_levels(exp):
     df = df_of(exp)
