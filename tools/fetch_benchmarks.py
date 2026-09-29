@@ -29,6 +29,9 @@ Whole-system questions (Parts 3-7)
 Real Indian data
   datameet   DataMeet India election data (Lok Sabha / assembly results). No answer keys;
              real names, spellings and layouts.
+Reference data (used by the analyst itself, not a benchmark)
+  geonames   GeoNames cities15000, CC-BY 4.0: ~26,000 cities of 15,000+ people, so Step 3b
+             can recognise a column of place names it has never seen.
 
 Not fetched: RBI's Handbook tables sit behind a bot check that returns an HTML
 page instead of the file. Download those in a browser into external/manual/.
@@ -221,10 +224,22 @@ def fetch_datameet():
     print("datameet:", sum(1 for _ in dest.rglob("*.csv")), "CSV files")
 
 
+def fetch_geonames():
+    dest = EXTERNAL / "reference"
+    archive = download("https://download.geonames.org/export/dump/cities15000.zip", dest / "cities15000.zip")
+    unzip_once(archive, dest / "cities15000")
+    with open(dest / "cities15000" / "cities15000.txt", encoding="utf-8") as fh:
+        rows = sum(1 for _ in fh)
+    # Country names and ISO codes; states and provinces worldwide (US ones by postal code).
+    download("https://download.geonames.org/export/dump/countryInfo.txt", dest / "countryInfo.txt")
+    download("https://download.geonames.org/export/dump/admin1CodesASCII.txt", dest / "admin1CodesASCII.txt")
+    print("geonames:", rows, "cities, plus country codes and states/provinces")
+
+
 SOURCES = {
     "pollock": fetch_pollock, "wrangling": fetch_wrangling, "strudel": fetch_strudel, "deco": fetch_deco,
     "sotab": fetch_sotab, "openml": fetch_openml, "raha": fetch_raha,
-    "dabench": fetch_dabench, "dabstep": fetch_dabstep, "datameet": fetch_datameet,
+    "dabench": fetch_dabench, "dabstep": fetch_dabstep, "datameet": fetch_datameet, "geonames": fetch_geonames,
 }
 
 if __name__ == "__main__":

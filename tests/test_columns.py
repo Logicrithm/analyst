@@ -24,8 +24,10 @@ def _cols(tmp_path, text: str, name="t.csv"):
 
 
 def test_every_dev_column_is_typed_right():
+    """Step 3a's own checks only; meaning (Step 3b) is tested in test_meaning.py."""
     card = grade_columns("dev")
-    wrong = {f: card.misses[f] for f in card.total if card.misses[f]}
+    step3a = ("storage", "missing_tokens", "date_format", "flags", "no_false_alarm")
+    wrong = {f: card.misses[f] for f in step3a if card.misses[f]}
     assert not wrong, wrong
 
 
