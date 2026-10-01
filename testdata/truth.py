@@ -37,7 +37,7 @@ FORMATS = {"delimited", "xlsx", "json", "jsonl", "parquet"}
 STORAGE = {"integer", "float", "boolean", "string", "date", "datetime"}
 SEMANTIC = {
     "id", "measure", "count", "currency", "percentage",
-    "nominal", "ordinal", "boolean", "date", "datetime", "text", "geo",
+    "nominal", "ordinal", "boolean", "date", "datetime", "time", "text", "geo",
     "pii_name", "pii_email", "pii_phone", "pii_aadhaar", "pii_pan",
 }
 KINDS = {"cross_sectional", "transactional", "time_series", "panel", "event_log", "survey", "experiment"}

@@ -19,6 +19,7 @@ import itertools
 import re
 from collections import Counter
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
 import pandas as pd
 
@@ -40,6 +41,9 @@ _LIKERT = {"very dissatisfied", "dissatisfied", "satisfied", "very satisfied", "
 _OUTCOME_WORDS = {"target", "label", "outcome", "result", "churn", "churned", "converted", "conversion", "default",
                   "defaulted", "survived", "fraud", "approved", "approval", "status", "diagnosis", "attrition",
                   "clicked", "purchased", "won", "class", "y"}
+# Word starts that name an outcome in any form: fraudulent, refused, cancelled, readmitted.
+_OUTCOME_STEMS = ("fraud", "churn", "default", "convert", "surviv", "approv", "attrit", "reject", "refus",
+                  "cancel", "diagnos", "readmit", "purchas")
 _PERIOD_HEADER = [
     (re.compile(r"^[A-Za-z]{3,9}[- ]\d{2,4}$"), "month", "MS"),
     (re.compile(r"^\d{4}[-/]\d{1,2}$"), "month", "MS"),
@@ -96,7 +100,7 @@ def describe_table(res, cols) -> TableInfo:
     _layout(info, frame, by_name)
     _key(info, rows, by_name)
     _dependencies(info, rows, by_name)
-    _kind(info, rows, by_name)
+    _kind(info, rows, by_name, getattr(res, "path", None))
     _time(info, rows, by_name)
     _grain(info, by_name)
     _targets(info, rows, by_name)
@@ -207,7 +211,7 @@ def _dependencies(info, rows, by_name):
 
 # ---------- kind of dataset ----------
 
-def _kind(info, rows, by_name):
+def _kind(info, rows, by_name, info_path=None):
     names = list(rows.columns)
     words = {c: header_words(c) for c in names}
 
@@ -215,9 +219,10 @@ def _kind(info, rows, by_name):
         info.kind, info.kind_evidence = kind, why
 
     for c in names:
+        if _sem(by_name, c) not in ("nominal", "boolean") or rows[c].nunique() > 5:
+            continue  # group assignments have a handful of values; skip the rest cheaply
         values = {str(v).strip().lower() for v in rows[c].dropna().unique()}
-        if _sem(by_name, c) in ("nominal", "boolean") and len(values) <= 5 and (
-                words[c] & _EXPERIMENT_WORDS or "control" in values):
+        if words[c] & _EXPERIMENT_WORDS or "control" in values:
             return choose("experiment", f"{c!r} assigns rows to groups {sorted(values)}")
     times = [c for c in names if _sem(by_name, c) == "datetime"]
     repeating_ids = [c for c in names if _sem(by_name, c) == "id" and rows[c].nunique() < len(rows)]
@@ -231,9 +236,15 @@ def _kind(info, rows, by_name):
         return choose("panel", f"the key is an entity and a time ({info.key})")
     if len(info.key) == 1 and _sem(by_name, info.key[0]) in TIME_LABELS:
         return choose("time_series", f"the key is a single time column ({info.key[0]!r})")
-    txn = [c for c in names if words[c] & _TXN_WORDS]
+    # A row is a business event when what identifies or dates it says so (order_id, invoice_no,
+    # bill_date), or the file is named for it (payments.csv). A measure *about* transactions
+    # ("Card Payments Transactions / Volume") doesn't make each row one.
+    txn = [c for c in names if words[c] & _TXN_WORDS and _sem(by_name, c) in ("id", "date", "datetime")]
+    file_words = header_words(Path(info_path).stem) if info_path else set()
     if txn:
-        return choose("transactional", f"columns name business events ({txn[:3]})")
+        return choose("transactional", f"rows are identified or dated as business events ({txn[:3]})")
+    if file_words & (_TXN_WORDS | {"payments", "sales", "invoices", "transactions", "bills", "receipts"}):
+        return choose("transactional", f"the file is named for business events ({Path(info_path).name!r})")
     survey = [c for c in names if words[c] & _SURVEY_WORDS and _sem(by_name, c) == "id"]
     likert = [c for c in names if _sem(by_name, c) == "ordinal"
               and {str(v).strip().lower() for v in rows[c].dropna().unique()} & _LIKERT]
@@ -304,6 +315,21 @@ def _noun(name: str) -> str:
     return " ".join(words) or name
 
 
+_GENERIC_NOUNS = {"sr", "s", "sno", "sl", "serial", "index", "row", "record", "tuple", "entry", "id", "no", "key"}
+
+
+def _named_entity(by_name) -> str | None:
+    """The thing a row describes, taken from its name column: 'Bank Name' -> 'bank',
+    'Candidate' -> 'candidate'."""
+    for name, col in by_name.items():
+        if col.semantic in ("pii_name", "text", "nominal") and "leftover_index" not in col.flags:
+            words = [w for w in re.split(r"[^0-9A-Za-z]+", str(name).lower()) if w]
+            if "name" in words or col.semantic == "pii_name":
+                rest = [w for w in words if w != "name"]
+                return " ".join(rest) or "named entry"
+    return None
+
+
 def _grain(info, by_name):
     step_words = {"h": "hour", "D": "day", "MS": "month", "ME": "month", "QS": "quarter", "QE": "quarter",
                   "YS": "year", "YE": "year"}
@@ -314,7 +340,12 @@ def _grain(info, by_name):
     elif info.kind == "event_log":
         info.grain = "one row per event"
     elif len(info.key) == 1:
-        info.grain = f"one row per {_noun(info.key[0])}"
+        noun = _noun(info.key[0])
+        # A serial number or bare "ID" names nothing; a name column says what a row is
+        # ("Sr. No." + "Bank Name" -> one row per bank; "ID" + "Candidate" -> one row per candidate).
+        if noun.lower() in _GENERIC_NOUNS or noun == info.key[0] and noun.lower() in {"id", "no", "key"}:
+            noun = _named_entity(by_name) or noun
+        info.grain = f"one row per {noun}"
     elif len(info.key) == 2:
         a, b = info.key
         if info.time_column and info.entity_column:
@@ -344,9 +375,10 @@ def _targets(info, rows, by_name):
         score, why = 0.0, []
         words = header_words(c)
         n_classes = rows[c].nunique()
-        if words & _OUTCOME_WORDS and sem in ("boolean", "nominal", "ordinal"):
+        outcome = sorted(w for w in words if w in _OUTCOME_WORDS or w.startswith(_OUTCOME_STEMS))
+        if outcome and sem in ("boolean", "nominal", "ordinal"):
             score += 3
-            why.append(f"the header names an outcome ({sorted(words & _OUTCOME_WORDS)[0]!r})")
+            why.append(f"the header names an outcome ({outcome[0]!r})")
         if sem in ("boolean", "nominal", "ordinal") and 2 <= n_classes <= 10:
             score += 1
             why.append(f"{n_classes} classes: ready to predict")

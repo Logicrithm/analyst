@@ -122,9 +122,50 @@ def test_a_small_count_is_not_a_rating(tmp_path):
 
 
 def test_year_numbers_are_dates_and_text_numbers_keep_their_meaning(tmp_path):
-    cols = _labels(tmp_path, "year,note\n" + _rows(10, lambda i: 2015 + i, lambda i: "see the attached report please"))
+    notes = ["see the attached report please", "call the branch before noon", "customer asked for a refund",
+             "address changed last month", "waiting for the signed form", "paid in two parts this time",
+             "no answer on the phone today", "needs a new card sent out", "complaint about late delivery",
+             "renewal due in the spring"]
+    cols = _labels(tmp_path, "year,note\n" + _rows(10, lambda i: 2015 + i, lambda i: notes[i]))
     assert cols["year"].semantic == "date"
     assert cols["note"].semantic == "text"
+
+
+def test_found_by_the_practical_recheck(tmp_path):
+    """Each line is a mistake the recheck on real files found (RBI, hospital, flights, elections, payments)."""
+    rows = [
+        ("1", "MARSHALL MEDICAL CENTER", "7:10 a.m.", "1985", "120", "Indian National Congress", "Harpal Singh"),
+        ("2", "CRESTWOOD MEDICAL CENTER", "4:00 p.m.", "1990", "88", "Bharatiya Janata Party", "Anita Iyer"),
+        ("3", "ST VINCENTS EAST", "10:40 a.m.", "1993", "301", "Indian National Congress", "Rahul Verma"),
+    ] * 20
+    rows[5] = rows[5][:3] + ("feb2005",) + rows[5][4:]   # like the real file: a few non-year values (1.3%)
+    rows[9] = rows[9][:3] + ("oct2005",) + rows[9][4:]
+    rows += [(str(4 + i), f"GENERAL HOSPITAL {i}", "2:55 p.m.", str(1995 + i % 20), str(i), "Bahujan Samaj Party",
+              f"Meera {['Das', 'Rao', 'Nair'][i % 3]}") for i in range(40)]
+    text = "Sno,name,sched_dep_time,YEAR,VOTES,Party,Candidate\n" + "".join(",".join(r) + "\n" for r in rows)
+    cols = _labels(tmp_path, text)
+    assert cols["name"].semantic != "pii_name"              # hospital names: a bare 'name' header isn't enough
+    assert cols["sched_dep_time"].semantic == "time"        # times of day
+    assert cols["YEAR"].semantic == "date"                  # years, with a few 'feb2005'
+    assert cols["VOTES"].semantic == "count"                # votes are counted
+    assert cols["Party"].semantic == "nominal"              # wordy labels that repeat are categories
+    assert cols["Candidate"].semantic == "pii_name"         # candidates are people
+
+
+def test_blank_cells_in_a_number_column_are_missing_not_values(tmp_path):
+    """Real case (RBI): section rows leave the number columns empty in an Excel sheet."""
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    wb.active.append(["Bank Name", "ATMs"])
+    for i in range(12):
+        wb.active.append([f"BANK {i}", 900 + 37 * i] if i % 4 else [f"Section {i}", None])
+    wb.save(tmp_path / "t.xlsx")
+    res = read_file(tmp_path / "t.xlsx")
+    cols = profile_columns(res)
+    label_columns(res, cols)
+    atms = {c.name: c for c in cols}["ATMs"]
+    assert atms.semantic in ("count", "measure") and "could not be labelled" not in atms.semantic_evidence
 
 
 def test_money_by_header_or_by_sign(tmp_path):

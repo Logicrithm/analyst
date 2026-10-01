@@ -101,13 +101,13 @@
   },
   "meaning-openml-check": {
     "quantity": 0.9992690058479532,
-    "coded_category": 0.9468085106382979
+    "coded_category": 0.9432624113475178
   },
   "sotab": {
     "no_error": 1.0,
     "sotab:pii_name": 0.5384615384615384,
-    "sotab_all": 0.7087087087087087,
-    "sotab:nominal": 0.9338235294117647,
+    "sotab_all": 0.7102102102102102,
+    "sotab:nominal": 0.9411764705882353,
     "sotab:currency": 0.1896551724137931,
     "sotab:text": 1.0,
     "sotab:date": 0.8292682926829268,
