@@ -134,6 +134,29 @@ dataset; no tool picks the target reliably, so targets are suggestions that Step
 - [x] Reader sped up for wide files (8.1 s -> 3.8 s for 2,600 x 100); all 14 earlier benchmark suites
       re-run and identical to their saved scores
 
+## Practical recheck (owner's request, 2026-10-01) — the whole pipeline on real files, as he'd use it
+`python tools/show.py <file>` prints what the analyst understands. Run on his RBI file, Raha hospital and
+flights (dirty), DataMeet elections, DABstep payments (138k rows), DABench tables. Found and fixed:
+- [x] RBI: blank section-row cells were read as numbers -> number columns came out "text". Now measures
+- [x] RBI: "Transactions" in measure headers made the table "transactional". Kind now looks only at what
+      identifies or dates a row, plus the file name (payments.csv)
+- [x] Grain named from the name column when the key is a serial number or bare ID ("one row per bank",
+      "one row per candidate")
+- [x] A bare "name" header (hospitals, banks) is not a person without a person word or given names;
+      "Candidate", "member", "nominee" are person words
+- [x] Phone numbers and times with typos: the better of the distinct-value and row shares is used
+- [x] New label "time" (times of day: 7:10 a.m., 14:30)
+- [x] Year columns with a few non-years (feb2005) are still years
+- [x] Count words (votes, cases, clicks, views, ...); outcome words by stem (fraudulent, refused, ...)
+- [x] Wordy labels that repeat thousands of times ("Indian National Congress") are categories, not text
+- [x] "reference" ends an id header (psp_reference)
+- [x] Speed: payments file 29-55 s -> 16 s (pattern shares measured on up to 5,000 distinct values)
+- Pinned by tests/test_real_files.py (runs when the downloads are present)
+- Cost, recorded not tuned: OpenML coded categories on the unseen half 267 -> 266 of 282; the column
+  was not looked at, to keep that half unseen. Everything else identical or better (SOTAB build 472 -> 473)
+- Still open: a key of three columns (state x year x constituency) is not searched; heavily corrupted
+  columns (flights sched_arr_time, under 90% time-shaped) stay text
+
 ## Step 5 — ask the person
 - [ ] Fixed questions: goal, question type, which column to predict, may the data leave this machine
 - [ ] Follow-up questions only for flagged items
