@@ -192,5 +192,22 @@ first questions are fixed, and the rest appear only for what Steps 2-4 flagged.
 - 359 tests pass
 
 ## Step 6 — one summary file
-- [ ] One intake record per dataset, with a fixed schema, that later parts read
-- [ ] `python -m analyst intake <file>` runs end to end on all 21 test files
+- [x] One intake record per dataset, with a fixed schema (docs/INTAKE.md, `SCHEMA` in analyst/intake.py),
+      that later parts read with `load_record` (refuses a broken record or another schema version) and
+      reopen with `open_table` (refuses if the file changed or no longer reads the same way)
+- [x] The record says exactly what the steps found: checked field by field against the steps' own
+      output on all 29 dev files (types, meanings, counts, key, kind, targets, every flag and where it
+      came from); saving and loading changes nothing; a schema check catches missing, extra and
+      wrongly typed fields (tested by breaking records on purpose)
+- [x] Row numbers in the record count from 0, and the record says so
+- [x] Personal data: unless the person says "keep", the record quotes no values from personal columns
+      (tested: with the hiding switched off, 15 of 200 personal values from file 17 leaked into it)
+- [x] Naming another sheet in the sheet question re-reads that sheet and keeps the earlier answers (the
+      question used to be yes/no, so a "no" led nowhere)
+- [x] `python -m analyst intake <file>` runs end to end on all 37 files: 32 test files (dev and holdout),
+      Titanic and irrigation, and the owner's 3 RBI files (`tools/intake_all.py`; holdout contents not
+      looked at). Irrigation (630k rows): about 33 s (read 14, types 8, meaning 6, table 5)
+- [x] Small fixes found by reading records: a real Excel date no longer says "written as text"; the grain
+      writes out short forms ("one row per customer", not "cust"). The dev, columns and table suites
+      give the same scores as before
+- 393 tests pass
