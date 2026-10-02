@@ -158,9 +158,38 @@ flights (dirty), DataMeet elections, DABstep payments (138k rows), DABench table
   columns (flights sched_arr_time, under 90% time-shaped) stay text
 
 ## Step 5 — ask the person
-- [ ] Fixed questions: goal, question type, which column to predict, may the data leave this machine
-- [ ] Follow-up questions only for flagged items
-- [ ] The goal is mapped to an analysis type (descriptive / diagnostic / predictive / prescriptive / causal)
+Research (docs/research/notes/human_analyst_practice.md): agents that don't ask quietly pick a plausible
+but wrong goal or target; one question recovers most of it, but agents can't tell when to ask. So the
+first questions are fixed, and the rest appear only for what Steps 2-4 flagged.
+- [x] Fixed questions, in order: the goal (own words) and the decision it serves; the type of question,
+      proposed from the goal and confirmed; the column to predict when there is one; what one row is;
+      all the data or a sample. "May the data leave this machine" is already answered: never (3c)
+- [x] Personal data found -> asked whether to keep, mask or leave out those columns (default: mask);
+      asked exactly when a column is labelled personal (all 29 dev files)
+- [x] Time data -> asked whether the last period is complete
+- [x] Follow-ups only for raised flags (ambiguous dates, ordinal order, missing codes, leakage, wide
+      layout, totals row, several tables or sheets, duplicates, gaps, coded categories, section rows,
+      joined headers, mixed formats, numbers stored as text), each with a default and the reason.
+      Checked on all 29 dev files: the follow-ups are exactly the raised flags, no more, no fewer
+- [x] The goal is mapped to descriptive / diagnostic / predictive / prescriptive / causal, in English and
+      common Hinglish (kyun, agle ... hoga, kaise kam, ki wajah se); a causal question on data that is not
+      an experiment gets a plain warning. On an experiment, "does X increase/improve/reduce Y" is causal
+      (found by a test: it was first proposed as descriptive)
+- [x] Works typed in a terminal (`python -m analyst ask <file>`) and from a saved answers file
+      (`--answers a.json`, `--save out.json`). An unanswered question keeps its default and is marked
+      "not confirmed". A reply that fits none of the choices is asked again in the terminal; from a file it
+      keeps the default, stays "not confirmed", and the reply is recorded. Tried on the owner's RBI file
+- [x] Measured: the goal mapping on DABench's 257 analysis questions written by others (categories
+      mapped by me: summaries/distribution/outliers -> descriptive, correlation -> diagnostic, machine
+      learning -> predictive), split by hash like the other benchmarks:
+      build half 120/125 = 96.0% (descriptive 98.7%, diagnostic 90.3%, predictive 93.3%);
+      unseen half 103/108 = 95.4% (descriptive 98.6%, diagnostic 88.6%, predictive 4/4).
+      Honest limits: DABench has no prescriptive or causal questions and almost no predictive ones, and
+      the mapping of its categories is mine. "The strongest single word decides" was tried and was worse
+      on the build half (95.2%), so the weighted sum stays.
+      My own 20 goals (4 per type, one Hinglish each): 20/20 - reported separately because I wrote them,
+      and they are the only check of prescriptive, causal and Hinglish
+- 359 tests pass
 
 ## Step 6 — one summary file
 - [ ] One intake record per dataset, with a fixed schema, that later parts read
