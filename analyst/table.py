@@ -312,7 +312,13 @@ def _freq(step: pd.Timedelta, times: pd.Series) -> str | None:
 def _noun(name: str) -> str:
     words = [w for w in re.split(r"[^0-9A-Za-z]+", re.sub(r"([a-z])([A-Z])", r"\1 \2", name)) if w]
     words = [w.lower() for w in words if w.lower() not in {"id", "code", "no", "number", "key", "uuid", "ref"}]
-    return " ".join(words) or name
+    return " ".join(_ABBREVIATIONS.get(w, w) for w in words) or name
+
+
+# Short forms common in headers, written out so the grain reads as plain words.
+_ABBREVIATIONS = {"cust": "customer", "txn": "transaction", "trx": "transaction", "emp": "employee",
+                  "acct": "account", "acc": "account", "prod": "product", "inv": "invoice", "ord": "order",
+                  "dept": "department", "pt": "patient", "stu": "student", "veh": "vehicle"}
 
 
 _GENERIC_NOUNS = {"sr", "s", "sno", "sl", "serial", "index", "row", "record", "tuple", "entry", "id", "no", "key"}

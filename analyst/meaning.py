@@ -215,7 +215,9 @@ def _label(col, values):
     numeric = storage in ("integer", "float")
 
     if storage in ("date", "datetime"):
-        how = f"({col.date_format})" if col.date_format else "(written as text, in one or more formats)"
+        native = any(e.startswith("the file stores this column as") for e in col.evidence)
+        how = (f"({col.date_format})" if col.date_format else "(stored as dates by the file)" if native
+               else "(written as text, in one or more formats)")
         return storage, f"the values are {storage}s {how}", None
     if not values:
         return ("measure" if numeric else "text"), "no values to judge; default", None

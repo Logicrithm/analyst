@@ -282,8 +282,10 @@ def _followups(res, cols, info, flags):
         qs.append(Question("tables", f"This file holds {1 + len(res.other_tables)} tables; the largest was used. "
                            "Right?", "blocks with their own headers were found", ["yes", "no"], "yes", "follow-up"))
     if "multiple_sheets" in flags and res.table.get("sheet"):
-        qs.append(Question("sheet", f"The sheet {res.table['sheet']!r} was used. Right?",
-                           "it has the most filled cells of the visible sheets", ["yes", "no"], "yes", "follow-up"))
+        sheets = res.table.get("sheets") or [res.table["sheet"]]
+        qs.append(Question("sheet", f"The sheet {res.table['sheet']!r} was used. Which sheet holds the data?",
+                           "it has the most filled cells of the visible sheets; another choice re-reads the file",
+                           sheets, res.table["sheet"], "follow-up"))
     if "section_rows" in flags:
         qs.append(Question("sections", "Some rows (like 'Public Sector Banks') name a group for the rows under "
                            "them. Turn them into a group column during cleaning?", "text only in the first columns",

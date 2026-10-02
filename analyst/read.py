@@ -1052,7 +1052,8 @@ def _read_xlsx(data: bytes, res: ReadResult, wanted: str | None = None):
         res.flags.add("multiple_tables")
         res.other_tables = other
     content_end = max((i + 1 for i, r in enumerate(rows) if not _is_blank(r)), default=last + 1)
-    table.update(n_rows=len(body), footer_lines=max(0, content_end - (last + 1)), sheet=sheet, data_start=data_start)
+    table.update(n_rows=len(body), footer_lines=max(0, content_end - (last + 1)), sheet=sheet, data_start=data_start,
+                 sheets=[n for n in ranked if filled[n]])   # filled visible sheets, fullest first
 
     # Keep only the table's own columns (sheets often have empty margin columns).
     names = _column_names(header[left:n_cols] if header else None, n_cols - left)

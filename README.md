@@ -19,6 +19,17 @@ The design for Part 1 comes from [docs/research/stage0-pre-analysis-research.md]
 code measures, the AI only names and ranks (and code can overrule it), and the
 person is asked only what the data can't show.
 
+## Using it (Part 1)
+
+```
+python -m analyst intake data.csv          # reads it, works out what it is, asks you a few questions
+python -m analyst intake data.csv --defaults   # no questions; every suggestion kept and marked "not confirmed"
+python tools/show.py data.csv              # just print what it understood
+```
+
+The result is one intake record per file in `output/intake/`; its fixed schema is in
+[docs/INTAKE.md](docs/INTAKE.md). Nothing leaves this computer.
+
 ## Reading a file (Part 1, Step 2)
 
 ```python

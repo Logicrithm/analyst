@@ -1,8 +1,12 @@
 """Command line.
 
-    python -m analyst ask <file>                       ask the questions in the terminal
-    python -m analyst ask <file> --answers a.json      take answers from a saved file (missing ones keep the default)
-    python -m analyst ask <file> --save out.json       also write every question and answer to a file
+    python -m analyst intake <file>                    Part 1 end to end; asks in the terminal, saves the record
+    python -m analyst intake <file> --answers a.json   answers from a saved file (missing ones keep the suggestion)
+    python -m analyst intake <file> --defaults         ask nothing, keep every suggestion (all "not confirmed")
+    python -m analyst ask <file> [--answers a.json] [--save out.json]   Step 5 alone
+
+Records go to output/intake/ inside the project folder unless --out says otherwise.
+Nothing leaves this computer.
 """
 from __future__ import annotations
 
@@ -12,40 +16,43 @@ import sys
 from pathlib import Path
 
 from .ask import ask_in_terminal, from_answers, interview
-from .columns import profile_columns
-from .meaning import label_columns
-from .read import read_file
-from .table import describe_table
+from .intake import IntakeError, build_record, save_record
 
 
-def _understand(path: str, sheet=None):
-    res = read_file(path, sheet=sheet)
-    if res.error:
-        sys.exit(f"Could not read {path}: {res.error}")
-    cols = profile_columns(res)
-    label_columns(res, cols)
-    return res, cols, describe_table(res, cols)
-
-
-def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m analyst")
-    sub = parser.add_subparsers(dest="command", required=True)
-    p_ask = sub.add_parser("ask", help="Step 5: ask the person what the data cannot show")
-    p_ask.add_argument("file")
-    p_ask.add_argument("--sheet")
-    p_ask.add_argument("--answers", help="JSON file of {question id: answer}")
-    p_ask.add_argument("--save", help="write the questions and answers here as JSON")
-    args = parser.parse_args(argv)
-
-    res, cols, info = _understand(args.file, args.sheet)
+def _asker(args):
     if args.answers:
-        ask = from_answers(json.loads(Path(args.answers).read_text(encoding="utf-8")))
-    else:
-        print(f"{Path(args.file).name}: {info.n_rows} rows, {len(cols)} columns, looks like {info.kind}.")
-        print("A few questions the data cannot answer. Press Enter to keep the suggestion in [brackets].")
-        ask = ask_in_terminal
-    answers = interview(res, cols, info, ask)
+        return from_answers(json.loads(Path(args.answers).read_text(encoding="utf-8")))
+    if getattr(args, "defaults", False):
+        return from_answers({})
+    print("A few questions the data cannot answer. Press Enter to keep the suggestion in [brackets].")
+    return ask_in_terminal
 
+
+def _intake(args) -> int:
+    try:
+        record = build_record(args.file, sheet=args.sheet, ask=_asker(args))
+    except IntakeError as exc:
+        print(f"Stopped: {exc}", file=sys.stderr)
+        return 1
+    out = save_record(record, args.out)
+    d, p = record["dataset"], record["person"]
+    print(f"\n{record['file']['name']}: {d['n_rows']:,} rows x {d['n_columns']} columns; {d['grain']}; {d['kind']}")
+    print(f"Question type: {p['analysis_type']}" + (f"; target: {p['target']}" if p["target"] else ""))
+    if p["causal_warning"]:
+        print("Note: " + p["causal_warning"])
+    print(f"Warnings: {len(record['warnings'])}; kept without your confirmation: {len(record['open_questions'])}")
+    print(f"Saved {out}")
+    return 0
+
+
+def _ask(args) -> int:
+    from .intake import _understand
+    try:
+        res, cols, info = _understand(Path(args.file), args.sheet)
+    except IntakeError as exc:
+        print(f"Stopped: {exc}", file=sys.stderr)
+        return 1
+    answers = interview(res, cols, info, _asker(args))
     print(f"\nQuestion type: {answers.analysis_type}" + (f"; target: {answers.target}" if answers.target else ""))
     if answers.causal_warning:
         print("Note: " + answers.causal_warning)
@@ -55,6 +62,25 @@ def main(argv=None) -> int:
         Path(args.save).write_text(json.dumps(answers.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
         print(f"Saved to {args.save}")
     return 0
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m analyst")
+    sub = parser.add_subparsers(dest="command", required=True)
+    p_in = sub.add_parser("intake", help="Part 1 end to end: one intake record for a file")
+    p_in.add_argument("file")
+    p_in.add_argument("--sheet")
+    how = p_in.add_mutually_exclusive_group()
+    how.add_argument("--answers", help="JSON file of {question id: answer}")
+    how.add_argument("--defaults", action="store_true", help="ask nothing; keep every suggestion")
+    p_in.add_argument("--out", help="where to write the record (default: output/intake/)")
+    p_ask = sub.add_parser("ask", help="Step 5 alone: ask the person what the data cannot show")
+    p_ask.add_argument("file")
+    p_ask.add_argument("--sheet")
+    p_ask.add_argument("--answers", help="JSON file of {question id: answer}")
+    p_ask.add_argument("--save", help="write the questions and answers here as JSON")
+    args = parser.parse_args(argv)
+    return _intake(args) if args.command == "intake" else _ask(args)
 
 
 if __name__ == "__main__":
