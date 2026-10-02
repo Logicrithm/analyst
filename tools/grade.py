@@ -341,6 +341,35 @@ def _openml_target_one(folder: Path) -> list:
             ("target_is_last_column", case, True, df.columns[-1] == target)]
 
 
+DABENCH_QUESTIONS = ROOT / "external" / "dabench" / "examples" / "DA-Agent" / "data" / "da-dev-questions.jsonl"
+
+
+def grade_goals(half: str) -> Card:
+    """Step 5: the goal -> question-type mapping on DABench's analysis questions (written by
+    others). Their categories are mapped by us: machine learning -> predictive, correlation ->
+    diagnostic, summaries / distributions / outliers -> descriptive; other questions skipped."""
+    from analyst.ask import classify_goal
+
+    card = Card()
+    for line in DABENCH_QUESTIONS.read_text(encoding="utf-8").splitlines():
+        q = json.loads(line)
+        if _half(str(q["id"])) != half:
+            continue
+        concepts = set(q.get("concepts", []))
+        if "Machine Learning" in concepts:
+            want = "predictive"
+        elif "Correlation Analysis" in concepts:
+            want = "diagnostic"
+        elif concepts & {"Summary Statistics", "Distribution Analysis", "Outlier Detection"}:
+            want = "descriptive"
+        else:
+            continue
+        got, _, _ = classify_goal(q["question"])
+        card.check("goal_type", f"{q['id']}: {q['question'][:90]}", want, got)
+        card.check(f"goal_type:{want}", str(q["id"]), want, got)
+    return card
+
+
 def _half(name: str) -> str:
     return "build" if hashlib.md5(name.encode()).hexdigest()[0] in "01234567" else "check"
 
@@ -511,7 +540,7 @@ def main():
                              "deco", "deco-check", "columns", "columns-holdout", "columns-real",
                              "openml", "openml-check", "meaning-openml", "meaning-openml-check",
                              "sotab", "sotab-check", "table", "table-holdout", "table-real",
-                             "target-openml", "target-openml-check"])
+                             "target-openml", "target-openml-check", "goals", "goals-check"])
     ap.add_argument("--save", action="store_true", help="store these scores as the new baseline")
     ap.add_argument("--show", type=int, default=8, help="how many misses to list per field")
     args = ap.parse_args()
@@ -538,10 +567,13 @@ def main():
         "table-real": lambda: grade_table("real"),
         "target-openml": lambda: grade_parallel(_openml_target_one, openml_jobs("build")),
         "target-openml-check": lambda: grade_parallel(_openml_target_one, openml_jobs("check")),
+        "goals": lambda: grade_goals("build"),
+        "goals-check": lambda: grade_goals("check"),
     }
     card = suites.get(args.suite, lambda: grade_cases(args.suite))()
     hide = args.suite.endswith(("-check", "-holdout", "-real")) or args.suite in ("holdout", "real")
-    step = ("Step 4" if args.suite.startswith(("table", "target")) else
+    step = ("Step 5" if args.suite.startswith("goals") else
+            "Step 4" if args.suite.startswith(("table", "target")) else
             "Step 3b" if args.suite.startswith(("meaning", "sotab")) else
             "Step 3" if args.suite.startswith(("columns", "openml")) else "Step 2")
     card.print(f"{step} scorecard — {args.suite} ({time.time() - start:.1f}s)", 0 if hide else args.show)
