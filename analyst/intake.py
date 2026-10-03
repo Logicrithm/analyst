@@ -44,7 +44,7 @@ SCHEMA = {
                 "guesses": [{"field": str, "value": object, "confidence": (float, int), "runner_up": object,
                              "evidence": str}]},
     "columns": [{"position": int, "name": str, "storage": str, "meaning": (str, None),
-                 "meaning_evidence": (str, None), "levels": (list, None), "missing_tokens": _STR_LIST,
+                 "meaning_evidence": (str, None), "meaning_from": str, "levels": (list, None), "missing_tokens": _STR_LIST,
                  "n_values": int, "n_missing": int, "n_distinct": int, "date_format": (str, None),
                  "flags": _STR_LIST, "evidence": _STR_LIST}],
     "dataset": {"n_rows": int, "n_columns": int, "duplicate_rows": int, "key": _STR_LIST, "key_evidence": str,
@@ -54,7 +54,7 @@ SCHEMA = {
                 "target_candidates": [dict], "target_guesses": [dict], "leakage_columns": _STR_LIST},
     "person": {"goal": str, "analysis_type": str, "analysis_type_evidence": _STR_LIST,
                "causal_warning": (str, None), "target": (str, None), "grain_confirmed": str, "population": str,
-               "pii": dict, "last_period_complete": (str, None), "followups": dict,
+               "pii": dict, "last_period_complete": (str, None), "followups": dict, "columns": dict,
                "asked": [{"id": str, "question": str, "why": str, "options": (list, None), "answer": (str, None),
                           "confirmed": bool, "reply": (str, None)}],
                "not_confirmed": _STR_LIST},
@@ -160,7 +160,7 @@ def build_record(path, sheet: str | None = None, ask=None) -> dict:
                     "record_path": t.get("record_path"), "empty_columns": t.get("empty_columns") or [],
                     "other_tables": res.other_tables, "guesses": res.guesses},
         "columns": [{"position": i, "name": c.name, "storage": c.storage, "meaning": c.semantic,
-                     "meaning_evidence": c.semantic_evidence, "levels": c.levels,
+                     "meaning_evidence": c.semantic_evidence, "meaning_from": "data", "levels": c.levels,
                      "missing_tokens": c.missing_tokens, "n_values": c.n_values, "n_missing": c.n_missing,
                      "n_distinct": c.n_distinct, "date_format": c.date_format, "flags": c.flags,
                      "evidence": c.evidence} for i, c in enumerate(cols)],
@@ -179,11 +179,26 @@ def build_record(path, sheet: str | None = None, ask=None) -> dict:
                            for a in answers.asked if not a["confirmed"]],
     }
     record = _plain(record)
+    _apply_person(record)
     _hide_personal_examples(record)
     problems = check_record(record)
     if problems:                      # a bug in this file, not in the data: fail loudly
         raise AssertionError("intake record breaks its schema: " + "; ".join(problems[:5]))
     return record
+
+
+def _apply_person(record: dict) -> None:
+    """What the person said about a column wins over what the data suggested, and says so."""
+    said = record["person"]["columns"]
+    for col in record["columns"]:
+        if col["name"] in said:
+            told = said[col["name"]]
+            if told["meaning"] != col["meaning"] or told["levels"] != col["levels"]:
+                col["meaning_evidence"] = (f"you said: {told['said']} (the data suggested {col['meaning']}"
+                                           f"{', ' + ' < '.join(map(str, col['levels'])) if col['levels'] else ''})")
+            else:
+                col["meaning_evidence"] = f"you confirmed: {told['said']} ({col['meaning_evidence']})"
+            col["meaning"], col["levels"], col["meaning_from"] = told["meaning"], told["levels"], "person"
 
 
 HIDDEN = "[example values hidden: personal data]"

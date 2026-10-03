@@ -109,6 +109,47 @@ def test_naming_another_sheet_rereads_and_keeps_earlier_answers():
     assert record["dataset"]["n_rows"] == open_table(record).table["n_rows"]
 
 
+def _col(record, name):
+    return next(c for c in record["columns"] if c["name"] == name)
+
+
+def test_what_the_person_says_about_codes_reaches_the_record():
+    path = path_of(_case("10_"))
+    record = build_record(path, ask=from_answers({"codes:store_type_code": "ordered", "codes:rating": "counts"}))
+    store, rating = _col(record, "store_type_code"), _col(record, "rating")
+    assert store["meaning"] == "ordinal" and store["meaning_from"] == "person"
+    assert store["levels"] == sorted(store["levels"]) and len(store["levels"]) >= 2
+    assert rating["meaning"] == "count" and rating["levels"] is None and "you said" in rating["meaning_evidence"]
+    untouched = build_record(path)
+    assert all(c["meaning_from"] == "data" for c in untouched["columns"])   # suggestions alone change nothing
+
+
+def test_a_wrong_order_asks_for_the_right_one():
+    path = path_of(_case("11_"))
+    base = _col(build_record(path), "issue_priority")["levels"]
+    right = " < ".join(reversed(base))
+    record = build_record(path, ask=from_answers({"order:issue_priority": "no", "order_fix:issue_priority": right}))
+    assert _col(record, "issue_priority")["levels"] == list(reversed(base))
+    # an order that leaves out a value is not used: the column keeps the data's order, unconfirmed
+    bad = build_record(path, ask=from_answers({"order:issue_priority": "no",
+                                               "order_fix:issue_priority": " < ".join(base[:-1])}))
+    assert _col(bad, "issue_priority")["levels"] == base and "order_fix:issue_priority" in bad["person"]["not_confirmed"]
+
+
+def test_a_header_that_names_an_order_gets_the_order_asked(tmp_path):
+    path = tmp_path / "crops.csv"
+    stages = ["Sowing", "Vegetative", "Flowering", "Harvest"]
+    path.write_text("plot,growth_stage,yield_kg\n" + "".join(f"P{i},{stages[i % 4]},{10 + i}\n" for i in range(40)),
+                    encoding="utf-8")
+    plain = build_record(path)
+    assert _col(plain, "growth_stage")["meaning"] == "ordinal" and _col(plain, "growth_stage")["levels"] is None
+    assert "order:growth_stage" in plain["person"]["not_confirmed"]
+    told = build_record(path, ask=from_answers({"order:growth_stage": "sowing<vegetative<flowering<harvest"}))
+    assert _col(told, "growth_stage")["levels"] == stages
+    none = build_record(path, ask=from_answers({"order:growth_stage": "none"}))
+    assert _col(none, "growth_stage")["meaning"] == "nominal"
+
+
 def test_command_line_intake(tmp_path, capsys):
     out = tmp_path / "rec.json"
     assert main(["intake", str(path_of(_case("19_"))), "--defaults", "--out", str(out)]) == 0

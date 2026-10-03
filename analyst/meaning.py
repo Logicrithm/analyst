@@ -50,6 +50,9 @@ _COUNT_WORDS = {"count", "qty", "quantity", "units", "unit", "items", "sessions"
                 "headcount", "n", "votes", "cases", "deaths", "births", "clicks", "views", "likes", "downloads",
                 "calls", "trips", "arrivals", "departures"}
 _RATING_WORDS = {"rating", "ratings", "stars", "grade", "level", "rank", "tier", "class"}
+# Words that make text values ordered. Not "class": in prepared datasets that is usually
+# the target label, with no order.
+_ORDER_HEADER_WORDS = {"stage", "level", "grade", "phase", "tier", "rank", "severity", "priority"}
 _PERSON_WORDS = {"name", "fullname", "firstname", "lastname", "surname", "person", "customer", "cust",
                  "employee", "passenger", "patient", "student", "applicant", "author", "contact", "owner",
                  "full", "first", "last", "candidate", "member", "nominee", "holder", "beneficiary"}
@@ -285,6 +288,11 @@ def _label(col, values):
             if nd >= 3 and low <= set(scale):
                 levels = [next(v for v in distinct if v.lower() == item) for item in scale if item in low]
                 return "ordinal", f"every value is on the scale {scale}", levels
+        # A header that names an order ('Crop_Growth_Stage', 'education level') over a few repeating
+        # words: ordered, but no known scale gives the order, so Step 5 asks for it.
+        said = words & _ORDER_HEADER_WORDS
+        if said and 3 <= nd <= 10 and n >= 2 * nd and not any(any(ch.isdigit() for ch in v) for v in distinct):
+            return "ordinal", f"the header word {sorted(said)[0]!r} says the values are ordered; the order must be asked", None
 
     # categories written as numbers, ratings, ids
     small = nd <= 20 and (nd <= 0.2 * n or nd <= 10)
@@ -320,6 +328,11 @@ def _label(col, values):
 
     # text: long or wordy values; nominal: a small set of repeated labels
     avg_words = sum(len(v.split()) for v in distinct) / nd
+    # Short codes with digits that mostly differ row to row ('A/5 21171', 'PC 17599', 'C85') are
+    # references, not prose, however many there are.
+    codey = _share(sample, lambda v: any(ch.isdigit() for ch in v) and len(v.split()) <= 2 and len(v) <= 20)
+    if codey >= 0.8 and nd > 50 and nd > 0.5 * n:
+        return "id", f"{codey:.0%} are short codes with digits, mostly different per row: reference codes", None
     # Free text is wordy AND mostly different from row to row. Wordy labels that repeat
     # thousands of times ("Indian National Congress") are categories.
     if (avg_words >= 3 and nd > 0.1 * n) or (nd > 50 and nd > 0.5 * n) or avg_words >= 8:
