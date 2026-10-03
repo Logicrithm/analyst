@@ -1,0 +1,10 @@
+
+Step 4 scorecard — table-real (35.3s)
+  duplicates           2/2      100.0%
+  key                  2/2      100.0%
+  kind                 2/2      100.0%
+  layout               2/2      100.0%
+  target_top3          2/2      100.0%
+  target_top1          2/2      100.0%
+  leakage              2/2      100.0%
+  table_flags          2/2      100.0%

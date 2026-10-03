@@ -1,0 +1,16 @@
+
+Step 2 scorecard — real (8.4s)
+  no_error             2/2      100.0%
+  format               2/2      100.0%
+  compression          2/2      100.0%
+  encoding             2/2      100.0%
+  delimiter            2/2      100.0%
+  quotechar            2/2      100.0%
+  decimal              2/2      100.0%
+  thousands            2/2      100.0%
+  header_row           2/2      100.0%
+  footer_lines         2/2      100.0%
+  n_rows               2/2      100.0%
+  columns              2/2      100.0%
+  flags                2/2      100.0%
+  no_false_alarm       2/2      100.0%

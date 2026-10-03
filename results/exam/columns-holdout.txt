@@ -1,0 +1,12 @@
+
+Step 3 scorecard — columns-holdout (0.4s)
+  storage             12/12     100.0%
+  missing_tokens      12/12     100.0%
+  date_format          2/2      100.0%
+  meaning             10/12      83.3%
+  flags                3/3      100.0%
+  meaning_flags        3/3      100.0%
+  no_false_alarm       3/3      100.0%
+
+  wrong meaning:
+    ... and 2 more

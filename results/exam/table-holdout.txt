@@ -1,0 +1,12 @@
+
+Step 4 scorecard — table-holdout (0.3s)
+  duplicates           3/3      100.0%
+  key                  3/3      100.0%
+  kind                 2/3       66.7%
+  layout               3/3      100.0%
+  no_strong_target_expected     3/3      100.0%
+  leakage              3/3      100.0%
+  table_flags          3/3      100.0%
+
+  wrong kind:
+    ... and 1 more

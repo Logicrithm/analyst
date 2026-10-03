@@ -225,3 +225,20 @@ tables) and 2 real files (Titanic, 630k-row irrigation), each with an answer key
   a weakness but can't prove reliability; the large unseen benchmark halves (Pollock, real CSVs, DECO,
   OpenML, SOTAB, DABench) remain the main evidence. A measure scoring well below its dev score, or any
   crash, is a weakness to fix before Part 2 depends on it
+
+### Exam result (first and only blind run, 2026-10-03; raw output in results/exam/)
+| Measure | Holdout (3 files) | Real (2 files) | Dev, for comparison |
+|---|---|---|---|
+| Reading: format, encoding, separator, quote, decimal, thousands, header row, footer, rows, columns, flags | 100% on all | 100% on all | 100% |
+| Column storage type | 12/12 | 33/33 | 156/156 |
+| Missing-value codes | 12/12 | 33/33 | 156/156 |
+| Date formats | 2/2 | - | 13/13 |
+| Column meaning | 10/12 = 83.3% | 25/33 = **75.8%** | 144/156 = 92.3% |
+| Ordinal order (e.g. low < medium < high) | - | **1/3** | (all dev) |
+| Column and meaning flags, no false alarms | 100% | 100% | 100% |
+| Duplicates, key, layout, leakage, table flags | 100% | 100% | 100% |
+| Dataset kind | **2/3** | 2/2 | 28/29 |
+| Target (top 3 and first) | no strong target expected: 3/3 | 2/2 | 8/8 |
+| Crashes | none | none | none |
+Weaknesses by the rule written above: column meaning on real data (75.8% vs 92.3% on dev), ordinal order
+(1/3), and dataset kind on the holdout (one file wrong).
