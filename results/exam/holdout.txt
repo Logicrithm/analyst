@@ -1,0 +1,16 @@
+
+Step 2 scorecard — holdout (0.6s)
+  no_error             3/3      100.0%
+  format               3/3      100.0%
+  compression          3/3      100.0%
+  encoding             3/3      100.0%
+  delimiter            3/3      100.0%
+  quotechar            3/3      100.0%
+  decimal              3/3      100.0%
+  thousands            3/3      100.0%
+  header_row           3/3      100.0%
+  footer_lines         3/3      100.0%
+  n_rows               3/3      100.0%
+  columns              3/3      100.0%
+  flags                3/3      100.0%
+  no_false_alarm       3/3      100.0%
