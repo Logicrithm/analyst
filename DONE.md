@@ -211,3 +211,17 @@ first questions are fixed, and the rest appear only for what Steps 2-4 flagged.
       writes out short forms ("one row per customer", not "cust"). The dev, columns and table suites
       give the same scores as before
 - 393 tests pass
+
+## Final exam — holdout and real (rules written 2026-10-03, before any run)
+The files Part 1 was never tuned on: 3 holdout files (26 combined bank export, 28 look-alikes, 31 two
+tables) and 2 real files (Titanic, 630k-row irrigation), each with an answer key written in Step 1.
+- Suites, each run exactly once: `holdout`, `real` (Step 2: reading), `columns-holdout`, `columns-real`
+  (Step 3: types, missing codes, meaning, flags), `table-holdout`, `table-real` (Step 4: key, kind,
+  layout, targets, flags). Plus `python -m analyst intake` on all five (already done in Step 6: all valid)
+- The first numbers are the result. They are written here unchanged, whatever they are
+- Only after that are the misses looked at. Any fix made afterwards is marked "after the exam", and
+  from then on these five files no longer count as unseen
+- What to expect, said now: 5 files is a small exam (one file = 20-33% of a score), so it can expose
+  a weakness but can't prove reliability; the large unseen benchmark halves (Pollock, real CSVs, DECO,
+  OpenML, SOTAB, DABench) remain the main evidence. A measure scoring well below its dev score, or any
+  crash, is a weakness to fix before Part 2 depends on it
