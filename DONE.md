@@ -320,9 +320,28 @@ Written 2026-10-03, before building. Research: docs/research/notes/cleaning.md. 
 - 438 tests pass
 
 ## Step 2 — table shape
-- [ ] Totals and footer notes out; section rows become a group column; empty columns dropped
-- [ ] Column names made clean and unique (snake_case), with the original names kept in the record
-- [ ] Exact duplicate rows removed when confirmed; wide to long when confirmed
+- [x] Totals and footer notes out (the reader already does this); section rows become a 'section'
+      column (c07: 28/28 cells; the owner's RBI files: Public / Private / Foreign / Payment / Small
+      Finance Banks); empty columns dropped. A heading straight above another heading ('Scheduled
+      Commercial Banks') labels no row and the file doesn't show where it ends: it is kept in the log
+      and named there, not guessed into a column
+- [x] Column names clean and unique (snake_case, Hindi letters kept, '_2' for clashes); the file's
+      names kept in `names`
+- [x] Exact duplicates removed only when the person agreed (the intake's suggestion is yes); wide to
+      long only when agreed, row by row (store 1's months, then store 2's), with the period column
+      named from the intake record and the numbers in 'value'
+- [x] Every removed row is kept in `steps` with its values; `origin` says which file row each clean
+      row came from; the original file is never changed (checked by hash on every test file)
+- [x] Found while building: Part 1 did not see months as columns when headers were bare month
+      names ('Jan' ... 'Jun'); now it does (3 or more such columns, as before). Part 1 suites
+      unchanged (table, columns, OpenML target build and unseen halves)
+- [x] Scores: dev tables with the right shape 7 -> 10 of 10; section cells 28/28; reshape right;
+      traps kept 53/53; Raha build: nothing changed that was right (100%)
+- [x] Runs on all 37 Part 1 files (no crash, typed Excel/JSON/Parquet cells stay aligned with the
+      text). `clean()` now reads the file once, not twice. Speed honestly: on the 630k-row file the
+      shape step takes 15 s; the whole run (mostly Part 1's reader) took 2-2.5 min today on a busy
+      machine (the same reader took 14 s on 2026-10-02 when the machine was idle)
+- 457 tests pass
 
 ## Step 3 — values to types
 - [ ] Missing codes become empty; numbers (Indian and European grouping, decimal comma, ₹/Rs./$, %,

@@ -173,10 +173,10 @@
     "goal_type:predictive": 1.0
   },
   "clean": {
-    "columns": 0.8,
+    "columns": 1.0,
     "units": 0.0,
-    "rows": 0.7,
-    "kept_right": 0.8360488798370672,
+    "rows": 1.0,
+    "kept_right": 0.9760692464358453,
     "fix:number_format": 0.0,
     "fix:percent": 0.0,
     "fix:unit": 0.0,
@@ -188,15 +188,15 @@
     "fix:whitespace": 0.0,
     "fix:typo": 0.0,
     "found:typo": 0.0,
-    "traps_kept": 0.05660377358490566,
+    "traps_kept": 1.0,
     "fix:entity_conflict": 0.0,
     "found:entity_conflict": 0.0,
     "fix:impossible": 0.0,
     "found:impossible": 0.0,
     "flags_found": 0.0,
-    "fix:section_row": 0.0,
-    "reshape": 0.0,
-    "changes_right": 0.0
+    "fix:section_row": 1.0,
+    "changes_right": 0.4117647058823529,
+    "reshape": 1.0
   },
   "raha": {
     "raha_rows": 1.0,
