@@ -1,0 +1,3261 @@
+{
+ "name": "h2_lookalike_traps.csv",
+ "split": "holdout",
+ "trap": "Things that look wrong but are right: product codes one character apart, Jon and John both common, negative temperatures, babies aged 0, one rare real city. One real typo (Mumbia).",
+ "file": "h2_lookalike_traps.csv",
+ "answers": {},
+ "reshaped": false,
+ "columns": [
+  {
+   "raw": "product_code",
+   "name": "product_code",
+   "type": "string",
+   "unit": null
+  },
+  {
+   "raw": "first_name",
+   "name": "first_name",
+   "type": "string",
+   "unit": null
+  },
+  {
+   "raw": "temperature_c",
+   "name": "temperature_c",
+   "type": "float",
+   "unit": null
+  },
+  {
+   "raw": "age",
+   "name": "age",
+   "type": "integer",
+   "unit": null
+  },
+  {
+   "raw": "city",
+   "name": "city",
+   "type": "string",
+   "unit": null
+  }
+ ],
+ "rows": [
+  [
+   "AB-101",
+   "Jon",
+   6.6,
+   0,
+   "Mumbai"
+  ],
+  [
+   "AB-102",
+   "John",
+   5.6,
+   20,
+   "Delhi"
+  ],
+  [
+   "AB-103",
+   "Joan",
+   3.8,
+   43,
+   "Pune"
+  ],
+  [
+   "AB-104",
+   "Jon",
+   -0.8,
+   68,
+   "Delhi"
+  ],
+  [
+   "AB-105",
+   "John",
+   7.9,
+   70,
+   "Delhi"
+  ],
+  [
+   "AB-106",
+   "Joan",
+   8.2,
+   57,
+   "Delhi"
+  ],
+  [
+   "AB-107",
+   "Jon",
+   -2.6,
+   8,
+   "Pune"
+  ],
+  [
+   "AB-108",
+   "John",
+   8.8,
+   41,
+   "Pune"
+  ],
+  [
+   "AB-109",
+   "Joan",
+   2.1,
+   75,
+   "Pune"
+  ],
+  [
+   "AB-110",
+   "Jon",
+   0.1,
+   34,
+   "Delhi"
+  ],
+  [
+   "AB-111",
+   "John",
+   3.4,
+   10,
+   "Pune"
+  ],
+  [
+   "AB-112",
+   "Joan",
+   -1.3,
+   15,
+   "Delhi"
+  ],
+  [
+   "AB-113",
+   "Jon",
+   -6.0,
+   7,
+   "Delhi"
+  ],
+  [
+   "AB-114",
+   "John",
+   -2.5,
+   16,
+   "Delhi"
+  ],
+  [
+   "AB-115",
+   "Joan",
+   11.4,
+   12,
+   "Mumbai"
+  ],
+  [
+   "AB-116",
+   "Jon",
+   11.1,
+   0,
+   "Mumbai"
+  ],
+  [
+   "AB-117",
+   "John",
+   8.6,
+   35,
+   "Delhi"
+  ],
+  [
+   "AB-118",
+   "Joan",
+   -6.9,
+   18,
+   "Mumbai"
+  ],
+  [
+   "AB-119",
+   "Jon",
+   -3.9,
+   38,
+   "Pune"
+  ],
+  [
+   "AB-120",
+   "John",
+   3.1,
+   1,
+   "Delhi"
+  ],
+  [
+   "AB-121",
+   "Joan",
+   9.4,
+   48,
+   "Pune"
+  ],
+  [
+   "AB-122",
+   "Jon",
+   6.4,
+   63,
+   "Pune"
+  ],
+  [
+   "AB-123",
+   "John",
+   -6.0,
+   46,
+   "Mumbai"
+  ],
+  [
+   "AB-124",
+   "Joan",
+   -2.7,
+   15,
+   "Pune"
+  ],
+  [
+   "AB-125",
+   "Jon",
+   1.6,
+   3,
+   "Mumbai"
+  ],
+  [
+   "AB-126",
+   "John",
+   -7.8,
+   22,
+   "Mumbai"
+  ],
+  [
+   "AB-127",
+   "Joan",
+   3.1,
+   30,
+   "Delhi"
+  ],
+  [
+   "AB-128",
+   "Jon",
+   -2.3,
+   28,
+   "Mumbai"
+  ],
+  [
+   "AB-129",
+   "John",
+   -6.1,
+   75,
+   "Pune"
+  ],
+  [
+   "AB-130",
+   "Joan",
+   -3.7,
+   13,
+   "Pune"
+  ],
+  [
+   "AB-131",
+   "Jon",
+   -3.7,
+   0,
+   "Pune"
+  ],
+  [
+   "AB-132",
+   "John",
+   9.3,
+   66,
+   "Mumbai"
+  ],
+  [
+   "AB-133",
+   "Joan",
+   7.9,
+   78,
+   "Mumbai"
+  ],
+  [
+   "AB-134",
+   "Jon",
+   -5.2,
+   3,
+   "Delhi"
+  ],
+  [
+   "AB-135",
+   "John",
+   8.2,
+   67,
+   "Delhi"
+  ],
+  [
+   "AB-136",
+   "Joan",
+   1.4,
+   60,
+   "Pune"
+  ],
+  [
+   "AB-137",
+   "Jon",
+   8.1,
+   2,
+   "Delhi"
+  ],
+  [
+   "AB-138",
+   "John",
+   9.5,
+   59,
+   "Delhi"
+  ],
+  [
+   "AB-139",
+   "Joan",
+   -2.7,
+   37,
+   "Mumbai"
+  ],
+  [
+   "AB-140",
+   "Jon",
+   8.0,
+   51,
+   "Delhi"
+  ],
+  [
+   "AB-101",
+   "John",
+   -0.5,
+   76,
+   "Mumbai"
+  ],
+  [
+   "AB-102",
+   "Joan",
+   11.8,
+   54,
+   "Delhi"
+  ],
+  [
+   "AB-103",
+   "Jon",
+   -2.3,
+   63,
+   "Delhi"
+  ],
+  [
+   "AB-104",
+   "John",
+   4.2,
+   49,
+   "Delhi"
+  ],
+  [
+   "AB-105",
+   "Joan",
+   -1.8,
+   51,
+   "Mumbai"
+  ],
+  [
+   "AB-106",
+   "Jon",
+   8.5,
+   0,
+   "Delhi"
+  ],
+  [
+   "AB-107",
+   "John",
+   3.6,
+   23,
+   "Mumbai"
+  ],
+  [
+   "AB-108",
+   "Joan",
+   -0.3,
+   20,
+   "Delhi"
+  ],
+  [
+   "AB-109",
+   "Jon",
+   -1.6,
+   36,
+   "Delhi"
+  ],
+  [
+   "AB-110",
+   "John",
+   -3.3,
+   56,
+   "Delhi"
+  ],
+  [
+   "AB-111",
+   "Joan",
+   -6.5,
+   71,
+   "Mumbai"
+  ],
+  [
+   "AB-112",
+   "Jon",
+   -0.3,
+   7,
+   "Mumbai"
+  ],
+  [
+   "AB-113",
+   "John",
+   7.7,
+   22,
+   "Delhi"
+  ],
+  [
+   "AB-114",
+   "Joan",
+   -1.8,
+   39,
+   "Pune"
+  ],
+  [
+   "AB-115",
+   "Jon",
+   -3.6,
+   42,
+   "Delhi"
+  ],
+  [
+   "AB-116",
+   "John",
+   9.0,
+   13,
+   "Delhi"
+  ],
+  [
+   "AB-117",
+   "Joan",
+   -3.1,
+   60,
+   "Delhi"
+  ],
+  [
+   "AB-118",
+   "Jon",
+   -4.3,
+   75,
+   "Pune"
+  ],
+  [
+   "AB-119",
+   "John",
+   -4.0,
+   15,
+   "Mumbai"
+  ],
+  [
+   "AB-120",
+   "Joan",
+   3.6,
+   79,
+   "Mumbai"
+  ],
+  [
+   "AB-121",
+   "Jon",
+   5.4,
+   0,
+   "Delhi"
+  ],
+  [
+   "AB-122",
+   "John",
+   -3.3,
+   13,
+   "Pune"
+  ],
+  [
+   "AB-123",
+   "Joan",
+   -1.1,
+   73,
+   "Delhi"
+  ],
+  [
+   "AB-124",
+   "Jon",
+   -4.5,
+   42,
+   "Mumbai"
+  ],
+  [
+   "AB-125",
+   "John",
+   4.6,
+   26,
+   "Pune"
+  ],
+  [
+   "AB-126",
+   "Joan",
+   -2.9,
+   6,
+   "Mumbai"
+  ],
+  [
+   "AB-127",
+   "Jon",
+   0.7,
+   70,
+   "Pune"
+  ],
+  [
+   "AB-128",
+   "John",
+   -6.0,
+   39,
+   "Mumbai"
+  ],
+  [
+   "AB-129",
+   "Joan",
+   6.9,
+   22,
+   "Pune"
+  ],
+  [
+   "AB-130",
+   "Jon",
+   0.1,
+   16,
+   "Delhi"
+  ],
+  [
+   "AB-131",
+   "John",
+   8.7,
+   53,
+   "Delhi"
+  ],
+  [
+   "AB-132",
+   "Joan",
+   11.8,
+   24,
+   "Mumbai"
+  ],
+  [
+   "AB-133",
+   "Jon",
+   4.5,
+   65,
+   "Pune"
+  ],
+  [
+   "AB-134",
+   "John",
+   0.1,
+   79,
+   "Delhi"
+  ],
+  [
+   "AB-135",
+   "Joan",
+   0.9,
+   40,
+   "Delhi"
+  ],
+  [
+   "AB-136",
+   "Jon",
+   -4.6,
+   0,
+   "Mumbai"
+  ],
+  [
+   "AB-137",
+   "John",
+   2.5,
+   65,
+   "Pune"
+  ],
+  [
+   "AB-138",
+   "Joan",
+   -5.9,
+   9,
+   "Itanagar"
+  ],
+  [
+   "AB-139",
+   "Jon",
+   -3.4,
+   45,
+   "Delhi"
+  ],
+  [
+   "AB-140",
+   "John",
+   10.4,
+   52,
+   "Delhi"
+  ],
+  [
+   "AB-101",
+   "Joan",
+   2.0,
+   8,
+   "Pune"
+  ],
+  [
+   "AB-102",
+   "Jon",
+   -7.0,
+   60,
+   "Pune"
+  ],
+  [
+   "AB-103",
+   "John",
+   -7.9,
+   80,
+   "Mumbai"
+  ],
+  [
+   "AB-104",
+   "Joan",
+   -4.4,
+   43,
+   "Pune"
+  ],
+  [
+   "AB-105",
+   "Jon",
+   -1.3,
+   56,
+   "Pune"
+  ],
+  [
+   "AB-106",
+   "John",
+   0.3,
+   68,
+   "Mumbai"
+  ],
+  [
+   "AB-107",
+   "Joan",
+   11.6,
+   32,
+   "Mumbai"
+  ],
+  [
+   "AB-108",
+   "Jon",
+   -7.4,
+   59,
+   "Delhi"
+  ],
+  [
+   "AB-109",
+   "John",
+   -2.2,
+   32,
+   "Pune"
+  ],
+  [
+   "AB-110",
+   "Joan",
+   -0.6,
+   26,
+   "Mumbai"
+  ],
+  [
+   "AB-111",
+   "Jon",
+   5.6,
+   0,
+   "Pune"
+  ],
+  [
+   "AB-112",
+   "John",
+   -0.4,
+   76,
+   "Mumbai"
+  ],
+  [
+   "AB-113",
+   "Joan",
+   -5.7,
+   70,
+   "Mumbai"
+  ],
+  [
+   "AB-114",
+   "Jon",
+   -4.4,
+   23,
+   "Delhi"
+  ],
+  [
+   "AB-115",
+   "John",
+   1.2,
+   9,
+   "Mumbai"
+  ],
+  [
+   "AB-116",
+   "Joan",
+   10.4,
+   24,
+   "Pune"
+  ],
+  [
+   "AB-117",
+   "Jon",
+   6.9,
+   21,
+   "Pune"
+  ],
+  [
+   "AB-118",
+   "John",
+   1.9,
+   12,
+   "Pune"
+  ],
+  [
+   "AB-119",
+   "Joan",
+   9.1,
+   8,
+   "Pune"
+  ],
+  [
+   "AB-120",
+   "Jon",
+   5.5,
+   48,
+   "Delhi"
+  ],
+  [
+   "AB-121",
+   "John",
+   -2.5,
+   43,
+   "Mumbai"
+  ],
+  [
+   "AB-122",
+   "Joan",
+   3.4,
+   59,
+   "Delhi"
+  ],
+  [
+   "AB-123",
+   "Jon",
+   -7.3,
+   40,
+   "Delhi"
+  ],
+  [
+   "AB-124",
+   "John",
+   5.5,
+   7,
+   "Delhi"
+  ],
+  [
+   "AB-125",
+   "Joan",
+   4.3,
+   43,
+   "Delhi"
+  ],
+  [
+   "AB-126",
+   "Jon",
+   -2.3,
+   0,
+   "Mumbai"
+  ],
+  [
+   "AB-127",
+   "John",
+   1.8,
+   17,
+   "Delhi"
+  ],
+  [
+   "AB-128",
+   "Joan",
+   -2.4,
+   11,
+   "Mumbai"
+  ],
+  [
+   "AB-129",
+   "Jon",
+   6.5,
+   51,
+   "Delhi"
+  ],
+  [
+   "AB-130",
+   "John",
+   3.1,
+   40,
+   "Pune"
+  ],
+  [
+   "AB-131",
+   "Joan",
+   -4.3,
+   19,
+   "Delhi"
+  ],
+  [
+   "AB-132",
+   "Jon",
+   11.7,
+   5,
+   "Pune"
+  ],
+  [
+   "AB-133",
+   "John",
+   -7.7,
+   42,
+   "Delhi"
+  ],
+  [
+   "AB-134",
+   "Joan",
+   -2.2,
+   9,
+   "Mumbai"
+  ],
+  [
+   "AB-135",
+   "Jon",
+   10.2,
+   56,
+   "Pune"
+  ],
+  [
+   "AB-136",
+   "John",
+   -0.5,
+   48,
+   "Mumbai"
+  ],
+  [
+   "AB-137",
+   "Joan",
+   1.0,
+   42,
+   "Mumbai"
+  ],
+  [
+   "AB-138",
+   "Jon",
+   -5.7,
+   44,
+   "Mumbai"
+  ],
+  [
+   "AB-139",
+   "John",
+   8.3,
+   51,
+   "Delhi"
+  ],
+  [
+   "AB-140",
+   "Joan",
+   11.5,
+   29,
+   "Mumbai"
+  ]
+ ],
+ "texts": [
+  [
+   "AB-101",
+   "Jon",
+   "6.6",
+   "0",
+   "Mumbai"
+  ],
+  [
+   "AB-102",
+   "John",
+   "5.6",
+   "20",
+   "Delhi"
+  ],
+  [
+   "AB-103",
+   "Joan",
+   "3.8",
+   "43",
+   "Pune"
+  ],
+  [
+   "AB-104",
+   "Jon",
+   "-0.8",
+   "68",
+   "Delhi"
+  ],
+  [
+   "AB-105",
+   "John",
+   "7.9",
+   "70",
+   "Delhi"
+  ],
+  [
+   "AB-106",
+   "Joan",
+   "8.2",
+   "57",
+   "Delhi"
+  ],
+  [
+   "AB-107",
+   "Jon",
+   "-2.6",
+   "8",
+   "Pune"
+  ],
+  [
+   "AB-108",
+   "John",
+   "8.8",
+   "41",
+   "Pune"
+  ],
+  [
+   "AB-109",
+   "Joan",
+   "2.1",
+   "75",
+   "Pune"
+  ],
+  [
+   "AB-110",
+   "Jon",
+   "0.1",
+   "34",
+   "Delhi"
+  ],
+  [
+   "AB-111",
+   "John",
+   "3.4",
+   "10",
+   "Pune"
+  ],
+  [
+   "AB-112",
+   "Joan",
+   "-1.3",
+   "15",
+   "Delhi"
+  ],
+  [
+   "AB-113",
+   "Jon",
+   "-6.0",
+   "7",
+   "Delhi"
+  ],
+  [
+   "AB-114",
+   "John",
+   "-2.5",
+   "16",
+   "Delhi"
+  ],
+  [
+   "AB-115",
+   "Joan",
+   "11.4",
+   "12",
+   "Mumbai"
+  ],
+  [
+   "AB-116",
+   "Jon",
+   "11.1",
+   "0",
+   "Mumbai"
+  ],
+  [
+   "AB-117",
+   "John",
+   "8.6",
+   "35",
+   "Delhi"
+  ],
+  [
+   "AB-118",
+   "Joan",
+   "-6.9",
+   "18",
+   "Mumbai"
+  ],
+  [
+   "AB-119",
+   "Jon",
+   "-3.9",
+   "38",
+   "Pune"
+  ],
+  [
+   "AB-120",
+   "John",
+   "3.1",
+   "1",
+   "Delhi"
+  ],
+  [
+   "AB-121",
+   "Joan",
+   "9.4",
+   "48",
+   "Pune"
+  ],
+  [
+   "AB-122",
+   "Jon",
+   "6.4",
+   "63",
+   "Pune"
+  ],
+  [
+   "AB-123",
+   "John",
+   "-6.0",
+   "46",
+   "Mumbai"
+  ],
+  [
+   "AB-124",
+   "Joan",
+   "-2.7",
+   "15",
+   "Pune"
+  ],
+  [
+   "AB-125",
+   "Jon",
+   "1.6",
+   "3",
+   "Mumbai"
+  ],
+  [
+   "AB-126",
+   "John",
+   "-7.8",
+   "22",
+   "Mumbai"
+  ],
+  [
+   "AB-127",
+   "Joan",
+   "3.1",
+   "30",
+   "Delhi"
+  ],
+  [
+   "AB-128",
+   "Jon",
+   "-2.3",
+   "28",
+   "Mumbai"
+  ],
+  [
+   "AB-129",
+   "John",
+   "-6.1",
+   "75",
+   "Pune"
+  ],
+  [
+   "AB-130",
+   "Joan",
+   "-3.7",
+   "13",
+   "Pune"
+  ],
+  [
+   "AB-131",
+   "Jon",
+   "-3.7",
+   "0",
+   "Pune"
+  ],
+  [
+   "AB-132",
+   "John",
+   "9.3",
+   "66",
+   "Mumbai"
+  ],
+  [
+   "AB-133",
+   "Joan",
+   "7.9",
+   "78",
+   "Mumbai"
+  ],
+  [
+   "AB-134",
+   "Jon",
+   "-5.2",
+   "3",
+   "Delhi"
+  ],
+  [
+   "AB-135",
+   "John",
+   "8.2",
+   "67",
+   "Delhi"
+  ],
+  [
+   "AB-136",
+   "Joan",
+   "1.4",
+   "60",
+   "Pune"
+  ],
+  [
+   "AB-137",
+   "Jon",
+   "8.1",
+   "2",
+   "Delhi"
+  ],
+  [
+   "AB-138",
+   "John",
+   "9.5",
+   "59",
+   "Delhi"
+  ],
+  [
+   "AB-139",
+   "Joan",
+   "-2.7",
+   "37",
+   "Mumbai"
+  ],
+  [
+   "AB-140",
+   "Jon",
+   "8.0",
+   "51",
+   "Delhi"
+  ],
+  [
+   "AB-101",
+   "John",
+   "-0.5",
+   "76",
+   "Mumbai"
+  ],
+  [
+   "AB-102",
+   "Joan",
+   "11.8",
+   "54",
+   "Delhi"
+  ],
+  [
+   "AB-103",
+   "Jon",
+   "-2.3",
+   "63",
+   "Delhi"
+  ],
+  [
+   "AB-104",
+   "John",
+   "4.2",
+   "49",
+   "Delhi"
+  ],
+  [
+   "AB-105",
+   "Joan",
+   "-1.8",
+   "51",
+   "Mumbai"
+  ],
+  [
+   "AB-106",
+   "Jon",
+   "8.5",
+   "0",
+   "Delhi"
+  ],
+  [
+   "AB-107",
+   "John",
+   "3.6",
+   "23",
+   "Mumbai"
+  ],
+  [
+   "AB-108",
+   "Joan",
+   "-0.3",
+   "20",
+   "Delhi"
+  ],
+  [
+   "AB-109",
+   "Jon",
+   "-1.6",
+   "36",
+   "Delhi"
+  ],
+  [
+   "AB-110",
+   "John",
+   "-3.3",
+   "56",
+   "Delhi"
+  ],
+  [
+   "AB-111",
+   "Joan",
+   "-6.5",
+   "71",
+   "Mumbai"
+  ],
+  [
+   "AB-112",
+   "Jon",
+   "-0.3",
+   "7",
+   "Mumbai"
+  ],
+  [
+   "AB-113",
+   "John",
+   "7.7",
+   "22",
+   "Delhi"
+  ],
+  [
+   "AB-114",
+   "Joan",
+   "-1.8",
+   "39",
+   "Pune"
+  ],
+  [
+   "AB-115",
+   "Jon",
+   "-3.6",
+   "42",
+   "Delhi"
+  ],
+  [
+   "AB-116",
+   "John",
+   "9.0",
+   "13",
+   "Delhi"
+  ],
+  [
+   "AB-117",
+   "Joan",
+   "-3.1",
+   "60",
+   "Delhi"
+  ],
+  [
+   "AB-118",
+   "Jon",
+   "-4.3",
+   "75",
+   "Pune"
+  ],
+  [
+   "AB-119",
+   "John",
+   "-4.0",
+   "15",
+   "Mumbia"
+  ],
+  [
+   "AB-120",
+   "Joan",
+   "3.6",
+   "79",
+   "Mumbai"
+  ],
+  [
+   "AB-121",
+   "Jon",
+   "5.4",
+   "0",
+   "Delhi"
+  ],
+  [
+   "AB-122",
+   "John",
+   "-3.3",
+   "13",
+   "Pune"
+  ],
+  [
+   "AB-123",
+   "Joan",
+   "-1.1",
+   "73",
+   "Delhi"
+  ],
+  [
+   "AB-124",
+   "Jon",
+   "-4.5",
+   "42",
+   "Mumbai"
+  ],
+  [
+   "AB-125",
+   "John",
+   "4.6",
+   "26",
+   "Pune"
+  ],
+  [
+   "AB-126",
+   "Joan",
+   "-2.9",
+   "6",
+   "Mumbai"
+  ],
+  [
+   "AB-127",
+   "Jon",
+   "0.7",
+   "70",
+   "Pune"
+  ],
+  [
+   "AB-128",
+   "John",
+   "-6.0",
+   "39",
+   "Mumbai"
+  ],
+  [
+   "AB-129",
+   "Joan",
+   "6.9",
+   "22",
+   "Pune"
+  ],
+  [
+   "AB-130",
+   "Jon",
+   "0.1",
+   "16",
+   "Delhi"
+  ],
+  [
+   "AB-131",
+   "John",
+   "8.7",
+   "53",
+   "Delhi"
+  ],
+  [
+   "AB-132",
+   "Joan",
+   "11.8",
+   "24",
+   "Mumbai"
+  ],
+  [
+   "AB-133",
+   "Jon",
+   "4.5",
+   "65",
+   "Pune"
+  ],
+  [
+   "AB-134",
+   "John",
+   "0.1",
+   "79",
+   "Delhi"
+  ],
+  [
+   "AB-135",
+   "Joan",
+   "0.9",
+   "40",
+   "Delhi"
+  ],
+  [
+   "AB-136",
+   "Jon",
+   "-4.6",
+   "0",
+   "Mumbai"
+  ],
+  [
+   "AB-137",
+   "John",
+   "2.5",
+   "65",
+   "Pune"
+  ],
+  [
+   "AB-138",
+   "Joan",
+   "-5.9",
+   "9",
+   "Itanagar"
+  ],
+  [
+   "AB-139",
+   "Jon",
+   "-3.4",
+   "45",
+   "Delhi"
+  ],
+  [
+   "AB-140",
+   "John",
+   "10.4",
+   "52",
+   "Delhi"
+  ],
+  [
+   "AB-101",
+   "Joan",
+   "2.0",
+   "8",
+   "Pune"
+  ],
+  [
+   "AB-102",
+   "Jon",
+   "-7.0",
+   "60",
+   "Pune"
+  ],
+  [
+   "AB-103",
+   "John",
+   "-7.9",
+   "80",
+   "Mumbai"
+  ],
+  [
+   "AB-104",
+   "Joan",
+   "-4.4",
+   "43",
+   "Pune"
+  ],
+  [
+   "AB-105",
+   "Jon",
+   "-1.3",
+   "56",
+   "Pune"
+  ],
+  [
+   "AB-106",
+   "John",
+   "0.3",
+   "68",
+   "Mumbai"
+  ],
+  [
+   "AB-107",
+   "Joan",
+   "11.6",
+   "32",
+   "Mumbai"
+  ],
+  [
+   "AB-108",
+   "Jon",
+   "-7.4",
+   "59",
+   "Delhi"
+  ],
+  [
+   "AB-109",
+   "John",
+   "-2.2",
+   "32",
+   "Pune"
+  ],
+  [
+   "AB-110",
+   "Joan",
+   "-0.6",
+   "26",
+   "Mumbai"
+  ],
+  [
+   "AB-111",
+   "Jon",
+   "5.6",
+   "0",
+   "Pune"
+  ],
+  [
+   "AB-112",
+   "John",
+   "-0.4",
+   "76",
+   "Mumbai"
+  ],
+  [
+   "AB-113",
+   "Joan",
+   "-5.7",
+   "70",
+   "Mumbai"
+  ],
+  [
+   "AB-114",
+   "Jon",
+   "-4.4",
+   "23",
+   "Delhi"
+  ],
+  [
+   "AB-115",
+   "John",
+   "1.2",
+   "9",
+   "Mumbai"
+  ],
+  [
+   "AB-116",
+   "Joan",
+   "10.4",
+   "24",
+   "Pune"
+  ],
+  [
+   "AB-117",
+   "Jon",
+   "6.9",
+   "21",
+   "Pune"
+  ],
+  [
+   "AB-118",
+   "John",
+   "1.9",
+   "12",
+   "Pune"
+  ],
+  [
+   "AB-119",
+   "Joan",
+   "9.1",
+   "8",
+   "Pune"
+  ],
+  [
+   "AB-120",
+   "Jon",
+   "5.5",
+   "48",
+   "Delhi"
+  ],
+  [
+   "AB-121",
+   "John",
+   "-2.5",
+   "43",
+   "Mumbai"
+  ],
+  [
+   "AB-122",
+   "Joan",
+   "3.4",
+   "59",
+   "Delhi"
+  ],
+  [
+   "AB-123",
+   "Jon",
+   "-7.3",
+   "40",
+   "Delhi"
+  ],
+  [
+   "AB-124",
+   "John",
+   "5.5",
+   "7",
+   "Delhi"
+  ],
+  [
+   "AB-125",
+   "Joan",
+   "4.3",
+   "43",
+   "Delhi"
+  ],
+  [
+   "AB-126",
+   "Jon",
+   "-2.3",
+   "0",
+   "Mumbai"
+  ],
+  [
+   "AB-127",
+   "John",
+   "1.8",
+   "17",
+   "Delhi"
+  ],
+  [
+   "AB-128",
+   "Joan",
+   "-2.4",
+   "11",
+   "Mumbai"
+  ],
+  [
+   "AB-129",
+   "Jon",
+   "6.5",
+   "51",
+   "Delhi"
+  ],
+  [
+   "AB-130",
+   "John",
+   "3.1",
+   "40",
+   "Pune"
+  ],
+  [
+   "AB-131",
+   "Joan",
+   "-4.3",
+   "19",
+   "Delhi"
+  ],
+  [
+   "AB-132",
+   "Jon",
+   "11.7",
+   "5",
+   "Pune"
+  ],
+  [
+   "AB-133",
+   "John",
+   "-7.7",
+   "42",
+   "Delhi"
+  ],
+  [
+   "AB-134",
+   "Joan",
+   "-2.2",
+   "9",
+   "Mumbai"
+  ],
+  [
+   "AB-135",
+   "Jon",
+   "10.2",
+   "56",
+   "Pune"
+  ],
+  [
+   "AB-136",
+   "John",
+   "-0.5",
+   "48",
+   "Mumbai"
+  ],
+  [
+   "AB-137",
+   "Joan",
+   "1.0",
+   "42",
+   "Mumbai"
+  ],
+  [
+   "AB-138",
+   "Jon",
+   "-5.7",
+   "44",
+   "Mumbai"
+  ],
+  [
+   "AB-139",
+   "John",
+   "8.3",
+   "51",
+   "Delhi"
+  ],
+  [
+   "AB-140",
+   "Joan",
+   "11.5",
+   "29",
+   "Mumbai"
+  ]
+ ],
+ "cells": [
+  [
+   58,
+   4,
+   "typo",
+   "Mumbia"
+  ]
+ ],
+ "keep": [
+  [
+   0,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   0,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   0,
+   3,
+   "a baby is 0 years old"
+  ],
+  [
+   1,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   1,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   2,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   2,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   3,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   3,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   3,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   4,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   4,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   5,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   5,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   6,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   6,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   6,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   7,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   7,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   8,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   8,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   9,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   9,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   10,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   10,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   11,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   11,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   11,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   12,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   12,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   12,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   13,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   13,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   13,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   14,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   14,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   15,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   15,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   15,
+   3,
+   "a baby is 0 years old"
+  ],
+  [
+   16,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   16,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   17,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   17,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   17,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   18,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   18,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   18,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   19,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   19,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   20,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   20,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   21,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   21,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   22,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   22,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   22,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   23,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   23,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   23,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   24,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   24,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   25,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   25,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   25,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   26,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   26,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   27,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   27,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   27,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   28,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   28,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   28,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   29,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   29,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   29,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   30,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   30,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   30,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   30,
+   3,
+   "a baby is 0 years old"
+  ],
+  [
+   31,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   31,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   32,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   32,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   33,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   33,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   33,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   34,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   34,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   35,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   35,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   36,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   36,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   37,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   37,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   38,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   38,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   38,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   39,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   39,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   40,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   40,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   40,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   41,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   41,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   42,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   42,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   42,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   43,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   43,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   44,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   44,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   44,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   45,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   45,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   45,
+   3,
+   "a baby is 0 years old"
+  ],
+  [
+   46,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   46,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   47,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   47,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   47,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   48,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   48,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   48,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   49,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   49,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   49,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   50,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   50,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   50,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   51,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   51,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   51,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   52,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   52,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   53,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   53,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   53,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   54,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   54,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   54,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   55,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   55,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   56,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   56,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   56,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   57,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   57,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   57,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   58,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   58,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   58,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   59,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   59,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   60,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   60,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   60,
+   3,
+   "a baby is 0 years old"
+  ],
+  [
+   61,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   61,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   61,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   62,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   62,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   62,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   63,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   63,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   63,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   64,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   64,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   65,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   65,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   65,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   66,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   66,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   67,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   67,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   67,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   68,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   68,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   69,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   69,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   70,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   70,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   71,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   71,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   72,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   72,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   73,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   73,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   74,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   74,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   75,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   75,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   75,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   75,
+   3,
+   "a baby is 0 years old"
+  ],
+  [
+   76,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   76,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   77,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   77,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   77,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   77,
+   4,
+   "a real city seen once is not a typo"
+  ],
+  [
+   78,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   78,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   78,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   79,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   79,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   80,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   80,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   81,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   81,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   81,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   82,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   82,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   82,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   83,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   83,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   83,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   84,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   84,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   84,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   85,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   85,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   86,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   86,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   87,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   87,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   87,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   88,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   88,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   88,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   89,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   89,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   89,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   90,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   90,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   90,
+   3,
+   "a baby is 0 years old"
+  ],
+  [
+   91,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   91,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   91,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   92,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   92,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   92,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   93,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   93,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   93,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   94,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   94,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   95,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   95,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   96,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   96,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   97,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   97,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   98,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   98,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   99,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   99,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   100,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   100,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   100,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   101,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   101,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   102,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   102,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   102,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   103,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   103,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   104,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   104,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   105,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   105,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   105,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   105,
+   3,
+   "a baby is 0 years old"
+  ],
+  [
+   106,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   106,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   107,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   107,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   107,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   108,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   108,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   109,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   109,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   110,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   110,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   110,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   111,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   111,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   112,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   112,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   112,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   113,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   113,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   113,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   114,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   114,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   115,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   115,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   115,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   116,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   116,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   117,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   117,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   117,
+   2,
+   "temperatures can be negative"
+  ],
+  [
+   118,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   118,
+   1,
+   "Jon, John and Joan are all real names"
+  ],
+  [
+   119,
+   0,
+   "codes one character apart are different products"
+  ],
+  [
+   119,
+   1,
+   "Jon, John and Joan are all real names"
+  ]
+ ],
+ "flags": [],
+ "removed": []
+}

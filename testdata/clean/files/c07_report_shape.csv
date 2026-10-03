@@ -1,0 +1,39 @@
+Zone-wise Sales Report,,
+Period: Q1 2026,,
+,,
+Product,Units Sold,Revenue (Rs.)
+North Zone,,
+Rice 5kg,723,176412
+Atta 10kg,897,459264
+Dal 1kg,182,69524
+Oil 1L,125,29625
+Sugar 1kg,720,423360
+Tea 250g,512,141312
+Salt 1kg,137,70144
+South Zone,,
+Rice 5kg,734,223136
+Atta 10kg,306,119034
+Dal 1kg,348,205320
+Oil 1L,436,191404
+Sugar 1kg,523,38702
+Tea 250g,581,300377
+Salt 1kg,453,111438
+East Zone,,
+Rice 5kg,501,240981
+Atta 10kg,235,135830
+Dal 1kg,317,122679
+Oil 1L,609,312417
+Sugar 1kg,410,159900
+Tea 250g,233,125587
+Salt 1kg,461,61313
+West Zone,,
+Rice 5kg,802,206916
+Atta 10kg,529,315813
+Dal 1kg,637,256711
+Oil 1L,482,282934
+Sugar 1kg,438,59568
+Tea 250g,846,393390
+Salt 1kg,164,22960
+Total,13341,5256051
+,,
+Source: internal ERP export,,

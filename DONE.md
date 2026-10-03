@@ -293,13 +293,31 @@ Written 2026-10-03, before building. Research: docs/research/notes/cleaning.md. 
 6. Everything stays on this computer
 
 ## Step 1 — test pairs with known clean answers
-- [ ] Generated dirty files, each with its true clean table and the list of every cell that must
-      change; every kind of fix below appears, and so do traps that must NOT change (leading zeros,
-      real rare values, legitimate extremes); split dev / holdout
-- [ ] Raha's 6 dirty/clean pairs split in half by name hash (build / check), like the other benchmarks
-- [ ] A grader for cell-by-cell comparison: harm (right cells made wrong), precision of changes, recall
-      by error type; the "change nothing" cleaner scores harm 0 and is the floor
-- [ ] Tests prove each answer key is true of its file
+- [x] Generated dirty files, each with its true clean table and the exact text of every cell
+      (`testdata/build_clean_cases.py` -> `testdata/clean/`): 10 dev and 3 holdout files, 2,800+ rows.
+      Every kind of fix appears (money formats 5 ways, percent, units, missing codes, date and time
+      formats, yes/no codes, case and space variants, typos, entity conflicts, impossible values,
+      section rows, duplicates, wide to long, Excel text and dates), and so do traps that must not
+      change (leading zeros, a rare real city, a 101-year-old, a huge real bill; in the holdout:
+      codes one letter apart, Jon/John/Joan, negative temperatures, age 0)
+- [x] The generator refuses a key where a dirty cell has no error kind, or an error kind sits on a
+      plainly written cell; the same check runs on every saved key. Building twice gives identical files
+- [x] Raha's 6 pairs split by the same name-hash rule as the other benchmarks: build = rayyan, tax;
+      check = beers, flights, hospital, movies. Uneven (the format-heavy and typo-heavy sets landed in
+      the check half), kept anyway: choosing the split by hand after seeing the data would bias it.
+      Run without a person, duplicates kept so rows line up with the clean files
+- [x] A grader (`tools/clean_grading.py`; `grade.py --suite clean|clean-holdout|raha|raha-check`):
+      kept_right (1 - harm), traps_kept, fix:<kind>, found:<kind>, changes_right, flags, shape. A
+      case with the wrong shape counts every cell wrong. The true table scores 100% and the dirty
+      text scores 0% on every fix (tested). A grader bug found on the first run (an empty cell counted
+      as "changed" by a cleaner that changed nothing) is fixed
+- [x] Tests prove each answer key is true of its file (read with plain csv/openpyxl); deliberately
+      broken keys fail the tests: 6 of 6 caught (2 were missed at first; the check above was added)
+- [x] The floor, `analyst/clean.py` doing nothing but naming columns: dev kept_right 83.6% (cells
+      left as text), every fix 0%, 3 of 10 tables the wrong shape; Raha build kept_right 100%, fixed
+      0%. Saved as the baseline. Note for Step 3: Excel dates must come from the reader's typed
+      values, not its text
+- 438 tests pass
 
 ## Step 2 — table shape
 - [ ] Totals and footer notes out; section rows become a group column; empty columns dropped

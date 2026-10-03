@@ -1,0 +1,592 @@
+{
+ "name": "c07_report_shape.csv",
+ "split": "dev",
+ "trap": "A report: title lines, zone names as section rows, a Total row and a source note. The zones must become a column; title, totals and note must go.",
+ "file": "c07_report_shape.csv",
+ "answers": {},
+ "reshaped": false,
+ "columns": [
+  {
+   "raw": "",
+   "name": "section",
+   "type": "string",
+   "unit": null
+  },
+  {
+   "raw": "Product",
+   "name": "product",
+   "type": "string",
+   "unit": null
+  },
+  {
+   "raw": "Units Sold",
+   "name": "units_sold",
+   "type": "integer",
+   "unit": null
+  },
+  {
+   "raw": "Revenue (Rs.)",
+   "name": "revenue_rs",
+   "type": "integer",
+   "unit": "INR"
+  }
+ ],
+ "rows": [
+  [
+   "North Zone",
+   "Rice 5kg",
+   723,
+   176412
+  ],
+  [
+   "North Zone",
+   "Atta 10kg",
+   897,
+   459264
+  ],
+  [
+   "North Zone",
+   "Dal 1kg",
+   182,
+   69524
+  ],
+  [
+   "North Zone",
+   "Oil 1L",
+   125,
+   29625
+  ],
+  [
+   "North Zone",
+   "Sugar 1kg",
+   720,
+   423360
+  ],
+  [
+   "North Zone",
+   "Tea 250g",
+   512,
+   141312
+  ],
+  [
+   "North Zone",
+   "Salt 1kg",
+   137,
+   70144
+  ],
+  [
+   "South Zone",
+   "Rice 5kg",
+   734,
+   223136
+  ],
+  [
+   "South Zone",
+   "Atta 10kg",
+   306,
+   119034
+  ],
+  [
+   "South Zone",
+   "Dal 1kg",
+   348,
+   205320
+  ],
+  [
+   "South Zone",
+   "Oil 1L",
+   436,
+   191404
+  ],
+  [
+   "South Zone",
+   "Sugar 1kg",
+   523,
+   38702
+  ],
+  [
+   "South Zone",
+   "Tea 250g",
+   581,
+   300377
+  ],
+  [
+   "South Zone",
+   "Salt 1kg",
+   453,
+   111438
+  ],
+  [
+   "East Zone",
+   "Rice 5kg",
+   501,
+   240981
+  ],
+  [
+   "East Zone",
+   "Atta 10kg",
+   235,
+   135830
+  ],
+  [
+   "East Zone",
+   "Dal 1kg",
+   317,
+   122679
+  ],
+  [
+   "East Zone",
+   "Oil 1L",
+   609,
+   312417
+  ],
+  [
+   "East Zone",
+   "Sugar 1kg",
+   410,
+   159900
+  ],
+  [
+   "East Zone",
+   "Tea 250g",
+   233,
+   125587
+  ],
+  [
+   "East Zone",
+   "Salt 1kg",
+   461,
+   61313
+  ],
+  [
+   "West Zone",
+   "Rice 5kg",
+   802,
+   206916
+  ],
+  [
+   "West Zone",
+   "Atta 10kg",
+   529,
+   315813
+  ],
+  [
+   "West Zone",
+   "Dal 1kg",
+   637,
+   256711
+  ],
+  [
+   "West Zone",
+   "Oil 1L",
+   482,
+   282934
+  ],
+  [
+   "West Zone",
+   "Sugar 1kg",
+   438,
+   59568
+  ],
+  [
+   "West Zone",
+   "Tea 250g",
+   846,
+   393390
+  ],
+  [
+   "West Zone",
+   "Salt 1kg",
+   164,
+   22960
+  ]
+ ],
+ "texts": [
+  [
+   "",
+   "Rice 5kg",
+   "723",
+   "176412"
+  ],
+  [
+   "",
+   "Atta 10kg",
+   "897",
+   "459264"
+  ],
+  [
+   "",
+   "Dal 1kg",
+   "182",
+   "69524"
+  ],
+  [
+   "",
+   "Oil 1L",
+   "125",
+   "29625"
+  ],
+  [
+   "",
+   "Sugar 1kg",
+   "720",
+   "423360"
+  ],
+  [
+   "",
+   "Tea 250g",
+   "512",
+   "141312"
+  ],
+  [
+   "",
+   "Salt 1kg",
+   "137",
+   "70144"
+  ],
+  [
+   "",
+   "Rice 5kg",
+   "734",
+   "223136"
+  ],
+  [
+   "",
+   "Atta 10kg",
+   "306",
+   "119034"
+  ],
+  [
+   "",
+   "Dal 1kg",
+   "348",
+   "205320"
+  ],
+  [
+   "",
+   "Oil 1L",
+   "436",
+   "191404"
+  ],
+  [
+   "",
+   "Sugar 1kg",
+   "523",
+   "38702"
+  ],
+  [
+   "",
+   "Tea 250g",
+   "581",
+   "300377"
+  ],
+  [
+   "",
+   "Salt 1kg",
+   "453",
+   "111438"
+  ],
+  [
+   "",
+   "Rice 5kg",
+   "501",
+   "240981"
+  ],
+  [
+   "",
+   "Atta 10kg",
+   "235",
+   "135830"
+  ],
+  [
+   "",
+   "Dal 1kg",
+   "317",
+   "122679"
+  ],
+  [
+   "",
+   "Oil 1L",
+   "609",
+   "312417"
+  ],
+  [
+   "",
+   "Sugar 1kg",
+   "410",
+   "159900"
+  ],
+  [
+   "",
+   "Tea 250g",
+   "233",
+   "125587"
+  ],
+  [
+   "",
+   "Salt 1kg",
+   "461",
+   "61313"
+  ],
+  [
+   "",
+   "Rice 5kg",
+   "802",
+   "206916"
+  ],
+  [
+   "",
+   "Atta 10kg",
+   "529",
+   "315813"
+  ],
+  [
+   "",
+   "Dal 1kg",
+   "637",
+   "256711"
+  ],
+  [
+   "",
+   "Oil 1L",
+   "482",
+   "282934"
+  ],
+  [
+   "",
+   "Sugar 1kg",
+   "438",
+   "59568"
+  ],
+  [
+   "",
+   "Tea 250g",
+   "846",
+   "393390"
+  ],
+  [
+   "",
+   "Salt 1kg",
+   "164",
+   "22960"
+  ]
+ ],
+ "cells": [
+  [
+   0,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   1,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   2,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   3,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   4,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   5,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   6,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   7,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   8,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   9,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   10,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   11,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   12,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   13,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   14,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   15,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   16,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   17,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   18,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   19,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   20,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   21,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   22,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   23,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   24,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   25,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   26,
+   0,
+   "section_row",
+   ""
+  ],
+  [
+   27,
+   0,
+   "section_row",
+   ""
+  ]
+ ],
+ "keep": [],
+ "flags": [],
+ "removed": [
+  {
+   "line": 0,
+   "why": "title"
+  },
+  {
+   "line": 1,
+   "why": "title"
+  },
+  {
+   "line": 2,
+   "why": "blank"
+  },
+  {
+   "line": 3,
+   "why": "header"
+  },
+  {
+   "line": 4,
+   "why": "section row"
+  },
+  {
+   "line": 12,
+   "why": "section row"
+  },
+  {
+   "line": 20,
+   "why": "section row"
+  },
+  {
+   "line": 28,
+   "why": "section row"
+  },
+  {
+   "line": 36,
+   "why": "totals"
+  },
+  {
+   "line": 37,
+   "why": "blank"
+  },
+  {
+   "line": 38,
+   "why": "note"
+  }
+ ]
+}
