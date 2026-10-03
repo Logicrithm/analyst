@@ -36,6 +36,8 @@ from analyst.columns import profile_columns  # noqa: E402
 from analyst.meaning import label_columns  # noqa: E402
 from analyst.table import describe_table  # noqa: E402
 from analyst.read import read_file  # noqa: E402
+from clean_grading import grade_case, grade_raha, load_keys, raha_jobs  # noqa: E402
+from clean_grading import CLEAN as CLEAN_CASES  # noqa: E402
 from truth import STEP2_FLAGS, STEP3A_FLAGS, STEP3B_FLAGS, STEP4_FLAGS, load_expected, path_of  # noqa: E402
 
 BASELINE = ROOT / "results" / "baseline.json"
@@ -370,6 +372,32 @@ def grade_goals(half: str) -> Card:
     return card
 
 
+def grade_clean(split: str) -> Card:
+    from analyst.clean import clean
+    card = Card()
+    for key in load_keys(split):
+        try:
+            out = clean(CLEAN_CASES / "files" / key["file"], answers=key["answers"], confirm_all=True)
+        except Exception as exc:  # a crash counts against every cell of the case
+            print(f"  {key['name']}: {type(exc).__name__}: {exc}")
+            out = None
+        grade_case(card, key, out)
+    return card
+
+
+def grade_raha_suite(half: str) -> Card:
+    from analyst.clean import clean, clean_name
+    card = Card()
+    for d in raha_jobs(half, _half):
+        try:
+            out = clean(ROOT / "external" / "raha" / "datasets" / d / "dirty.csv", answers={"duplicates": "no"})
+        except Exception as exc:
+            print(f"  {d}: {type(exc).__name__}: {exc}")
+            out = None
+        grade_raha(card, d, out, clean_name)
+    return card
+
+
 def _half(name: str) -> str:
     return "build" if hashlib.md5(name.encode()).hexdigest()[0] in "01234567" else "check"
 
@@ -540,7 +568,8 @@ def main():
                              "deco", "deco-check", "columns", "columns-holdout", "columns-real",
                              "openml", "openml-check", "meaning-openml", "meaning-openml-check",
                              "sotab", "sotab-check", "table", "table-holdout", "table-real",
-                             "target-openml", "target-openml-check", "goals", "goals-check"])
+                             "target-openml", "target-openml-check", "goals", "goals-check",
+                             "clean", "clean-holdout", "raha", "raha-check"])
     ap.add_argument("--save", action="store_true", help="store these scores as the new baseline")
     ap.add_argument("--show", type=int, default=8, help="how many misses to list per field")
     args = ap.parse_args()
@@ -569,10 +598,15 @@ def main():
         "target-openml-check": lambda: grade_parallel(_openml_target_one, openml_jobs("check")),
         "goals": lambda: grade_goals("build"),
         "goals-check": lambda: grade_goals("check"),
+        "clean": lambda: grade_clean("dev"),
+        "clean-holdout": lambda: grade_clean("holdout"),
+        "raha": lambda: grade_raha_suite("build"),
+        "raha-check": lambda: grade_raha_suite("check"),
     }
     card = suites.get(args.suite, lambda: grade_cases(args.suite))()
     hide = args.suite.endswith(("-check", "-holdout", "-real")) or args.suite in ("holdout", "real")
-    step = ("Step 5" if args.suite.startswith("goals") else
+    step = ("Part 2" if args.suite.startswith(("clean", "raha")) else
+            "Step 5" if args.suite.startswith("goals") else
             "Step 4" if args.suite.startswith(("table", "target")) else
             "Step 3b" if args.suite.startswith(("meaning", "sotab")) else
             "Step 3" if args.suite.startswith(("columns", "openml")) else "Step 2")

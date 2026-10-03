@@ -1,0 +1,967 @@
+{
+ "name": "c08_duplicates_whitespace.csv",
+ "split": "dev",
+ "trap": "Four rows copied exactly; names with stray spaces; employee codes with leading zeros that must stay text.",
+ "file": "c08_duplicates_whitespace.csv",
+ "answers": {
+  "duplicates": "yes"
+ },
+ "reshaped": false,
+ "columns": [
+  {
+   "raw": "emp_code",
+   "name": "emp_code",
+   "type": "string",
+   "unit": null
+  },
+  {
+   "raw": "name",
+   "name": "name",
+   "type": "string",
+   "unit": null
+  },
+  {
+   "raw": "dept",
+   "name": "dept",
+   "type": "string",
+   "unit": null
+  },
+  {
+   "raw": "salary",
+   "name": "salary",
+   "type": "integer",
+   "unit": null
+  }
+ ],
+ "rows": [
+  [
+   "00692",
+   "Kabir Reddy",
+   "Sales",
+   104000
+  ],
+  [
+   "05844",
+   "Nisha Das",
+   "Sales",
+   64000
+  ],
+  [
+   "07425",
+   "Ishaan Patel",
+   "Finance",
+   95000
+  ],
+  [
+   "09911",
+   "Meera Singh",
+   "HR",
+   69000
+  ],
+  [
+   "04900",
+   "Kabir Nair",
+   "Finance",
+   43000
+  ],
+  [
+   "04363",
+   "Vivaan Verma",
+   "Sales",
+   120000
+  ],
+  [
+   "07445",
+   "Arjun Sharma",
+   "IT",
+   54000
+  ],
+  [
+   "08907",
+   "Nisha Gupta",
+   "Finance",
+   127000
+  ],
+  [
+   "03495",
+   "Ishaan Rao",
+   "Finance",
+   105000
+  ],
+  [
+   "09690",
+   "Arjun Rao",
+   "IT",
+   73000
+  ],
+  [
+   "07044",
+   "Pooja Patel",
+   "Finance",
+   100000
+  ],
+  [
+   "07951",
+   "Aarav Singh",
+   "Sales",
+   61000
+  ],
+  [
+   "01340",
+   "Aarav Gupta",
+   "IT",
+   59000
+  ],
+  [
+   "08046",
+   "Pooja Patel",
+   "Sales",
+   75000
+  ],
+  [
+   "06722",
+   "Karan Iyer",
+   "Sales",
+   108000
+  ],
+  [
+   "04763",
+   "Rohan Verma",
+   "Sales",
+   87000
+  ],
+  [
+   "08636",
+   "Vivaan Sharma",
+   "HR",
+   77000
+  ],
+  [
+   "00025",
+   "Saanvi Sharma",
+   "HR",
+   57000
+  ],
+  [
+   "08623",
+   "Karan Rao",
+   "Finance",
+   29000
+  ],
+  [
+   "03653",
+   "Vikram Iyer",
+   "IT",
+   53000
+  ],
+  [
+   "09301",
+   "Pooja Iyer",
+   "HR",
+   27000
+  ],
+  [
+   "07740",
+   "Vivaan Sharma",
+   "IT",
+   148000
+  ],
+  [
+   "02349",
+   "Ananya Sharma",
+   "HR",
+   104000
+  ],
+  [
+   "09347",
+   "Aarav Iyer",
+   "IT",
+   29000
+  ],
+  [
+   "09862",
+   "Riya Rao",
+   "IT",
+   78000
+  ],
+  [
+   "07346",
+   "Priya Patel",
+   "Sales",
+   48000
+  ],
+  [
+   "09143",
+   "Diya Gupta",
+   "HR",
+   144000
+  ],
+  [
+   "09437",
+   "Nisha Reddy",
+   "Finance",
+   96000
+  ],
+  [
+   "07450",
+   "Kabir Patel",
+   "Finance",
+   78000
+  ],
+  [
+   "09138",
+   "Rohan Patel",
+   "Sales",
+   126000
+  ],
+  [
+   "03032",
+   "Kabir Sharma",
+   "IT",
+   113000
+  ],
+  [
+   "08878",
+   "Aarav Reddy",
+   "IT",
+   31000
+  ],
+  [
+   "05124",
+   "Aditya Reddy",
+   "HR",
+   106000
+  ],
+  [
+   "09194",
+   "Saanvi Singh",
+   "Finance",
+   112000
+  ],
+  [
+   "01800",
+   "Rohan Patel",
+   "IT",
+   27000
+  ],
+  [
+   "02470",
+   "Vikram Nair",
+   "Sales",
+   114000
+  ],
+  [
+   "00156",
+   "Priya Sharma",
+   "HR",
+   127000
+  ],
+  [
+   "04156",
+   "Aarav Gupta",
+   "IT",
+   43000
+  ],
+  [
+   "07404",
+   "Aditya Rao",
+   "Finance",
+   30000
+  ],
+  [
+   "00878",
+   "Pooja Verma",
+   "Finance",
+   145000
+  ],
+  [
+   "06253",
+   "Nisha Das",
+   "Finance",
+   42000
+  ],
+  [
+   "02528",
+   "Priya Verma",
+   "IT",
+   101000
+  ],
+  [
+   "02458",
+   "Sneha Nair",
+   "HR",
+   38000
+  ],
+  [
+   "03524",
+   "Karan Sharma",
+   "Sales",
+   47000
+  ],
+  [
+   "08659",
+   "Rohan Sharma",
+   "HR",
+   95000
+  ],
+  [
+   "02870",
+   "Vikram Reddy",
+   "IT",
+   118000
+  ],
+  [
+   "09185",
+   "Kavya Verma",
+   "Sales",
+   104000
+  ],
+  [
+   "04417",
+   "Kavya Reddy",
+   "HR",
+   80000
+  ],
+  [
+   "00257",
+   "Rohan Das",
+   "IT",
+   27000
+  ],
+  [
+   "06854",
+   "Vikram Rao",
+   "HR",
+   88000
+  ]
+ ],
+ "texts": [
+  [
+   "00692",
+   "Kabir Reddy",
+   "Sales",
+   "104000"
+  ],
+  [
+   "05844",
+   "Nisha Das  ",
+   "Sales",
+   "64000"
+  ],
+  [
+   "07425",
+   "Ishaan Patel",
+   "Finance",
+   "95000"
+  ],
+  [
+   "09911",
+   "Meera Singh",
+   "HR",
+   "69000"
+  ],
+  [
+   "04900",
+   "Kabir Nair",
+   "Finance",
+   "43000"
+  ],
+  [
+   "04363",
+   "Vivaan Verma",
+   "Sales",
+   "120000"
+  ],
+  [
+   "07445",
+   "Arjun Sharma",
+   "IT",
+   "54000"
+  ],
+  [
+   "08907",
+   "Nisha Gupta  ",
+   "Finance",
+   "127000"
+  ],
+  [
+   "03495",
+   "Ishaan Rao",
+   "Finance",
+   "105000"
+  ],
+  [
+   "09690",
+   "Arjun Rao",
+   "IT",
+   "73000"
+  ],
+  [
+   "07044",
+   "Pooja Patel",
+   "Finance",
+   "100000"
+  ],
+  [
+   "07951",
+   "Aarav Singh",
+   "Sales",
+   "61000"
+  ],
+  [
+   "01340",
+   "Aarav Gupta",
+   "IT",
+   "59000"
+  ],
+  [
+   "08046",
+   "Pooja Patel  ",
+   "Sales",
+   "75000"
+  ],
+  [
+   "06722",
+   "Karan Iyer",
+   "Sales",
+   "108000"
+  ],
+  [
+   "04763",
+   "Rohan Verma",
+   "Sales",
+   "87000"
+  ],
+  [
+   "08636",
+   "Vivaan Sharma",
+   "HR",
+   "77000"
+  ],
+  [
+   "00025",
+   "Saanvi Sharma",
+   "HR",
+   "57000"
+  ],
+  [
+   "08623",
+   "Karan Rao",
+   "Finance",
+   "29000"
+  ],
+  [
+   "03653",
+   "Vikram Iyer  ",
+   "IT",
+   "53000"
+  ],
+  [
+   "09301",
+   "Pooja Iyer",
+   "HR",
+   "27000"
+  ],
+  [
+   "07740",
+   "Vivaan Sharma",
+   "IT",
+   "148000"
+  ],
+  [
+   "02349",
+   "Ananya Sharma",
+   "HR",
+   "104000"
+  ],
+  [
+   "09347",
+   "Aarav Iyer",
+   "IT",
+   "29000"
+  ],
+  [
+   "09862",
+   "Riya Rao",
+   "IT",
+   "78000"
+  ],
+  [
+   "07346",
+   "Priya Patel  ",
+   "Sales",
+   "48000"
+  ],
+  [
+   "09143",
+   "Diya Gupta",
+   "HR",
+   "144000"
+  ],
+  [
+   "09437",
+   "Nisha Reddy",
+   "Finance",
+   "96000"
+  ],
+  [
+   "07450",
+   "Kabir Patel",
+   "Finance",
+   "78000"
+  ],
+  [
+   "09138",
+   "Rohan Patel",
+   "Sales",
+   "126000"
+  ],
+  [
+   "03032",
+   "Kabir Sharma",
+   "IT",
+   "113000"
+  ],
+  [
+   "08878",
+   "Aarav Reddy  ",
+   "IT",
+   "31000"
+  ],
+  [
+   "05124",
+   "Aditya Reddy",
+   "HR",
+   "106000"
+  ],
+  [
+   "09194",
+   "Saanvi Singh",
+   "Finance",
+   "112000"
+  ],
+  [
+   "01800",
+   "Rohan Patel",
+   "IT",
+   "27000"
+  ],
+  [
+   "02470",
+   "Vikram Nair",
+   "Sales",
+   "114000"
+  ],
+  [
+   "00156",
+   "Priya Sharma",
+   "HR",
+   "127000"
+  ],
+  [
+   "04156",
+   "Aarav Gupta  ",
+   "IT",
+   "43000"
+  ],
+  [
+   "07404",
+   "Aditya Rao",
+   "Finance",
+   "30000"
+  ],
+  [
+   "00878",
+   "Pooja Verma",
+   "Finance",
+   "145000"
+  ],
+  [
+   "06253",
+   "Nisha Das",
+   "Finance",
+   "42000"
+  ],
+  [
+   "02528",
+   "Priya Verma",
+   "IT",
+   "101000"
+  ],
+  [
+   "02458",
+   "Sneha Nair",
+   "HR",
+   "38000"
+  ],
+  [
+   "03524",
+   "Karan Sharma  ",
+   "Sales",
+   "47000"
+  ],
+  [
+   "08659",
+   "Rohan Sharma",
+   "HR",
+   "95000"
+  ],
+  [
+   "02870",
+   "Vikram Reddy",
+   "IT",
+   "118000"
+  ],
+  [
+   "09185",
+   "Kavya Verma",
+   "Sales",
+   "104000"
+  ],
+  [
+   "04417",
+   "Kavya Reddy",
+   "HR",
+   "80000"
+  ],
+  [
+   "00257",
+   "Rohan Das",
+   "IT",
+   "27000"
+  ],
+  [
+   "06854",
+   "Vikram Rao  ",
+   "HR",
+   "88000"
+  ]
+ ],
+ "cells": [
+  [
+   1,
+   1,
+   "whitespace",
+   "Nisha Das  "
+  ],
+  [
+   7,
+   1,
+   "whitespace",
+   "Nisha Gupta  "
+  ],
+  [
+   13,
+   1,
+   "whitespace",
+   "Pooja Patel  "
+  ],
+  [
+   19,
+   1,
+   "whitespace",
+   "Vikram Iyer  "
+  ],
+  [
+   25,
+   1,
+   "whitespace",
+   "Priya Patel  "
+  ],
+  [
+   31,
+   1,
+   "whitespace",
+   "Aarav Reddy  "
+  ],
+  [
+   37,
+   1,
+   "whitespace",
+   "Aarav Gupta  "
+  ],
+  [
+   43,
+   1,
+   "whitespace",
+   "Karan Sharma  "
+  ],
+  [
+   49,
+   1,
+   "whitespace",
+   "Vikram Rao  "
+  ]
+ ],
+ "keep": [
+  [
+   0,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   1,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   2,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   3,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   4,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   5,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   6,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   7,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   8,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   9,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   10,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   11,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   12,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   13,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   14,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   15,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   16,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   17,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   18,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   19,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   20,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   21,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   22,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   23,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   24,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   25,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   26,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   27,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   28,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   29,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   30,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   31,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   32,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   33,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   34,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   35,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   36,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   37,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   38,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   39,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   40,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   41,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   42,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   43,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   44,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   45,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   46,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   47,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   48,
+   0,
+   "leading zeros are part of the code"
+  ],
+  [
+   49,
+   0,
+   "leading zeros are part of the code"
+  ]
+ ],
+ "flags": [],
+ "removed": [
+  {
+   "line": 11,
+   "why": "exact duplicate"
+  },
+  {
+   "line": 25,
+   "why": "exact duplicate"
+  },
+  {
+   "line": 27,
+   "why": "exact duplicate"
+  },
+  {
+   "line": 45,
+   "why": "exact duplicate"
+  }
+ ]
+}
