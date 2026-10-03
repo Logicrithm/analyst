@@ -274,3 +274,62 @@ records; 396 tests pass.
 Done. Its single output is the intake record (docs/INTAKE.md). Known weak spots that Part 2 must not
 trust blindly: column meaning on unfamiliar data (SOTAB unseen 65.8%: places, prices, person names),
 non-English headers, Excel header rows (DECO 60.3%), and anything in `open_questions`.
+
+---
+
+# Part 2 (cleaning) — definition of done
+Written 2026-10-03, before building. Research: docs/research/notes/cleaning.md. Input: one intake record.
+
+## Rules (decided now; the owner can overrule any of them)
+1. The original file is never changed. Every changed cell is logged (row, column, before, after, rule,
+   evidence) and the log can undo the whole cleaning
+2. Mechanical fixes that Part 1 found are applied: formats, missing codes, types, table shape. Where
+   the person did not confirm a suggestion, the suggestion is used and logged as an assumption
+3. Judgement fixes (typos, conflicting values, impossible values) are proposed with evidence and applied
+   only when the person confirms. With `--defaults`, only proposals above a strict bar are applied; the
+   bar is set on the build half so that applied changes stay at least 95% right
+4. Missing values are never filled here (filling belongs to modelling, fitted on training rows only)
+5. Outliers are flagged, never removed
+6. Everything stays on this computer
+
+## Step 1 — test pairs with known clean answers
+- [ ] Generated dirty files, each with its true clean table and the list of every cell that must
+      change; every kind of fix below appears, and so do traps that must NOT change (leading zeros,
+      real rare values, legitimate extremes); split dev / holdout
+- [ ] Raha's 6 dirty/clean pairs split in half by name hash (build / check), like the other benchmarks
+- [ ] A grader for cell-by-cell comparison: harm (right cells made wrong), precision of changes, recall
+      by error type; the "change nothing" cleaner scores harm 0 and is the floor
+- [ ] Tests prove each answer key is true of its file
+
+## Step 2 — table shape
+- [ ] Totals and footer notes out; section rows become a group column; empty columns dropped
+- [ ] Column names made clean and unique (snake_case), with the original names kept in the record
+- [ ] Exact duplicate rows removed when confirmed; wide to long when confirmed
+
+## Step 3 — values to types
+- [ ] Missing codes become empty; numbers (Indian and European grouping, decimal comma, ₹/Rs./$, %,
+      units like "12.0 oz" with the unit recorded) become numbers; dates and times parse with the
+      confirmed format and order; yes/no codes become true/false; ids keep leading zeros
+- [ ] Every column ends with the type the intake record says, or the cells that could not convert are
+      listed (never silently emptied)
+
+## Step 4 — suspicious values (detect, propose)
+- [ ] Spelling variants of the same category (case, spaces, typos of a frequent value)
+- [ ] Conflicts with facts that belong to an entity (zip -> city)
+- [ ] Impossible values (negative counts, ages over 120, dates in the future or before 1900)
+- [ ] Outliers flagged with a robust rule, never removed
+
+## Step 5 — ask the person
+- [ ] Proposals grouped (one question per pattern, not per cell), each with evidence and a default
+
+## Step 6 — output
+- [ ] `python -m analyst clean <intake record>`: the cleaned table (Parquet, keeps types, plus CSV),
+      the change log, and a cleaning record with a fixed schema, in output/clean/
+- [ ] Same input gives identical output; applying the log backwards gives back the original values
+
+## Measured, with targets set now
+- Harm: 0 right cells made wrong on the generated dev files; on Raha, at least 95% of applied changes right
+- Mechanical errors (formats, missing codes, units, types) fixed: at least 90% on generated files and
+  Raha beers-type errors. Typos and conflicts: reported, no target. Source conflicts (flights): expected
+  near 0, reported
+- Final exam: the generated holdout and the Raha check half, run once, rules written first
