@@ -133,6 +133,11 @@ def _replay(previous: Answers, ask):
 
 def build_record(path, sheet: str | None = None, ask=None) -> dict:
     """Run Part 1 on a file and return its intake record. ask=None keeps every suggestion (not confirmed)."""
+    return build_record_and_table(path, sheet, ask)[0]
+
+
+def build_record_and_table(path, sheet: str | None = None, ask=None):
+    """The record and the reader's result it was made from, so a caller doesn't read the file twice."""
     path = Path(path).resolve()
     ask = ask or from_answers({})
     res, cols, info = _understand(path, sheet)
@@ -184,7 +189,7 @@ def build_record(path, sheet: str | None = None, ask=None) -> dict:
     problems = check_record(record)
     if problems:                      # a bug in this file, not in the data: fail loudly
         raise AssertionError("intake record breaks its schema: " + "; ".join(problems[:5]))
-    return record
+    return record, res
 
 
 def _apply_person(record: dict) -> None:

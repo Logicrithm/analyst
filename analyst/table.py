@@ -49,6 +49,9 @@ _PERIOD_HEADER = [
     (re.compile(r"^\d{4}[-/]\d{1,2}$"), "month", "MS"),
     (re.compile(r"^(Q[1-4][- ]?\d{2,4}|\d{4}[- ]?Q[1-4])$", re.I), "quarter", "QS"),
     (re.compile(r"^(FY)?\s?(19|20)\d{2}(-\d{2})?$", re.I), "year", "YS"),
+    # bare month names ("Jan", "February"); at least three such columns are needed, as for the others
+    (re.compile(r"^(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|"
+                r"oct(ober)?|nov(ember)?|dec(ember)?)\.?$", re.I), "month", "MS"),
 ]
 
 

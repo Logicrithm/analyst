@@ -1,9 +1,18 @@
 """Part 2: cleaning.
 
-    cleaned = clean(path, answers={...}, confirm_all=False)
+    cleaned = clean(path, answers={...})          # runs the intake (Part 1) first, then cleans
+    cleaned = clean_record(record)                # from an intake record
 
-Step 1 state: the interface and the floor. It reads the file and tidies the column names, and
-changes no values. Steps 2-4 fill it in; tools/grade.py --suite clean|raha measures it.
+The original file is never changed. Every step that changes the table's shape is logged in
+`steps` with what it removed, so nothing is lost; every changed cell will be logged in `changes`.
+
+Step 2 (table shape), in this order:
+  1. section rows ('North Zone' alone on a line) become a 'section' column    (if not answered "no")
+  2. empty columns are dropped
+  3. column names become lowercase snake_case and unique; the file's names are kept in `names`
+  4. exact duplicate rows are removed                                         (if answered "yes")
+  5. wide tables become long: one row per id per period, with a 'value' column (if answered "yes")
+Totals rows and footer notes are already left out by the reader (Part 1).
 """
 from __future__ import annotations
 
@@ -12,17 +21,21 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 
-from .read import read_file
+from .ask import from_answers
+from .intake import build_record_and_table, open_table
 
 
 @dataclass
 class Cleaned:
     frame: pd.DataFrame                                 # the clean table: clean names, typed values
     units: dict = field(default_factory=dict)          # column -> unit removed from its values ("%", "kg", "INR")
-    names: dict = field(default_factory=dict)          # clean name -> name in the file
+    names: dict = field(default_factory=dict)          # clean name -> the file's name(s) it came from
+    steps: list[dict] = field(default_factory=list)    # shape changes, with everything they removed
     changes: list[dict] = field(default_factory=list)  # every changed cell: row, column, before, after, rule, evidence
     proposals: list[dict] = field(default_factory=list)  # judgement fixes: row, column, value, proposed, kind, evidence, applied
     flags: list[dict] = field(default_factory=list)    # row, column, flag, evidence (outliers: flagged, never changed)
+    origin: list = field(default_factory=list)         # for each clean row, the reader's row it came from
+    raw: pd.DataFrame | None = field(default=None, repr=False)   # typed cells (Excel, JSON, Parquet), same shape
 
 
 def clean_name(name: str) -> str:
@@ -39,12 +52,140 @@ def _unique(names: list[str]) -> list[str]:
     return out
 
 
-def clean(path, answers: dict | None = None, confirm_all: bool = False) -> Cleaned:
-    res = read_file(str(path))
-    if res.error:
-        raise ValueError(f"could not read {path}: {res.error}")
-    frame = res.frame.copy()
-    new = _unique([clean_name(c) for c in frame.columns])
-    names = dict(zip(new, frame.columns))
-    frame.columns = new
-    return Cleaned(frame=frame.reset_index(drop=True), names=names)
+def clean(path, answers: dict | None = None, confirm_all: bool = False, sheet: str | None = None) -> Cleaned:
+    record, res = build_record_and_table(path, sheet=sheet, ask=from_answers(answers or {}))
+    return clean_record(record, confirm_all=confirm_all, res=res)
+
+
+def clean_record(record: dict, confirm_all: bool = False, res=None) -> Cleaned:
+    """res: the reader's result the record was just made from; otherwise the file is reopened and checked."""
+    res = res if res is not None else open_table(record)
+    out = Cleaned(frame=res.frame.reset_index(drop=True).astype(object),
+                  raw=None if res.raw is None else res.raw.reset_index(drop=True).astype(object),
+                  origin=list(range(len(res.frame))))
+    out.names = {c: c for c in out.frame.columns}
+    _shape(out, record, res)
+    return out
+
+
+# ---------------------------------------------------------------- Step 2: table shape
+
+def _blank(v) -> bool:
+    return v is None or (isinstance(v, float) and v != v) or (isinstance(v, str) and v.strip() == "") or v is pd.NA
+
+
+def _keep_rows(out: Cleaned, keep: list[int]) -> None:
+    out.frame = out.frame.iloc[keep].reset_index(drop=True)
+    if out.raw is not None:
+        out.raw = out.raw.iloc[keep].reset_index(drop=True)
+    out.origin = [out.origin[i] for i in keep]
+
+
+def _section_positions(frame: pd.DataFrame, res) -> list[int] | None:
+    """Where the reader's section rows sit in the frame. Lines map to rows from data_start; each match
+    must have text in the first cell only. None if they can't all be matched (then nothing is moved)."""
+    lines = res.table.get("section_rows") or []
+    start = res.table.get("data_start")
+    if not lines or start is None:
+        return None
+    first, rest = frame.columns[0], frame.columns[1:]
+
+    def only_first(i):
+        return 0 <= i < len(frame) and not _blank(frame.at[i, first]) and all(_blank(frame.at[i, c]) for c in rest)
+
+    by_line = [line - start for line in lines]
+    if all(only_first(i) for i in by_line):
+        return by_line
+    found = [i for i in range(len(frame)) if only_first(i)]       # blank lines inside the table shift rows
+    return found if len(found) == len(lines) else None
+
+
+def _shape(out: Cleaned, record: dict, res) -> None:
+    said = record["person"]["followups"]
+    frame = out.frame
+
+    # 1. Section rows become a column.
+    if res.table.get("section_rows") and said.get("sections", "yes") != "no":
+        pos = _section_positions(frame, res)
+        if pos is None:
+            out.steps.append({"step": "sections", "done": False,
+                              "why": "the section rows could not be matched to table rows; left as rows"})
+        else:
+            first = frame.columns[0]
+            labels, current = [], None
+            for i in range(len(frame)):
+                if i in pos:
+                    current = str(frame.at[i, first]).strip()
+                labels.append(current)
+            removed = [{"row": out.origin[i], "values": list(frame.iloc[i])} for i in pos]
+            # A heading straight above another heading ('Scheduled Commercial Banks' over 'Public Sector
+            # Banks') labels no row itself, and the file doesn't show where it ends: kept in the log only.
+            over = [str(frame.at[i, first]).strip() for i in pos if i + 1 in pos]
+            keep = [i for i in range(len(frame)) if i not in set(pos)]
+            for f in ("frame", "raw"):
+                t = getattr(out, f)
+                if t is not None:
+                    t.insert(0, "section", labels)
+            out.names["section"] = None                    # made by cleaning, not in the file
+            _keep_rows(out, keep)
+            out.steps.append({"step": "sections", "done": True, "removed_rows": removed, "headings_over_headings": over,
+                              "why": f"{len(pos)} rows name a group for the rows under them; now a 'section' column"
+                                     + (f". Not in any row: {over} (a heading over other headings; where it "
+                                        "ends can't be read from the file)" if over else "")})
+
+    # 2. Empty columns go.
+    empty = [c for c in out.frame.columns
+             if (out.frame[c].isna() | out.frame[c].astype(str).str.strip().eq("")).all()]
+    if empty and len(empty) < len(out.frame.columns):
+        out.frame = out.frame.drop(columns=empty)
+        if out.raw is not None:
+            out.raw = out.raw.drop(columns=empty)
+        out.steps.append({"step": "empty_columns", "done": True, "columns": [str(c) for c in empty],
+                          "why": "no value in any row"})
+        for c in empty:
+            out.names.pop(c, None)
+
+    # 3. Clean, unique names; the file's names are kept.
+    old = list(out.frame.columns)
+    new = _unique([c if c == "section" and out.names.get(c, "") is None else clean_name(c) for c in old])
+    out.names = {n: out.names.get(o, o) for n, o in zip(new, old)}
+    out.frame.columns = new
+    if out.raw is not None:
+        out.raw.columns = new
+    renamed = {o: n for o, n in zip(old, new) if o != n}
+    if renamed:
+        out.steps.append({"step": "names", "done": True, "renamed": {str(k): v for k, v in renamed.items()},
+                          "why": "lowercase snake_case, unique"})
+
+    # 4. Exact duplicate rows go, if the person agreed (the intake's suggestion is "yes").
+    dup = out.frame.duplicated(keep="first")
+    if dup.any():
+        if said.get("duplicates", "yes") == "yes":
+            gone = [i for i, d in enumerate(dup) if d]
+            removed = [{"row": out.origin[i], "values": list(out.frame.iloc[i])} for i in gone]
+            _keep_rows(out, [i for i, d in enumerate(dup) if not d])
+            out.steps.append({"step": "duplicates", "done": True, "removed_rows": removed,
+                              "why": f"{len(gone)} rows are exact copies of an earlier row"})
+        else:
+            out.steps.append({"step": "duplicates", "done": False, "why": "the person said keep them"})
+
+    # 5. Wide to long, if the person agreed.
+    plan = record["dataset"]["reshape"]
+    if plan and said.get("reshape", "yes") == "yes":
+        to_clean = {v: k for k, v in out.names.items() if v is not None}
+        ids = [to_clean[c] for c in plan["id_columns"] if c in to_clean]
+        values = [to_clean[c] for c in plan["value_columns"] if c in to_clean]
+        var = clean_name(plan["variable_name"])
+        if len(values) == len(plan["value_columns"]) and var not in ids and "value" not in ids:
+            def melt(t):
+                rows = [[*(t.at[i, c] for c in ids), out.names[v], t.at[i, v]] for i in range(len(t)) for v in values]
+                return pd.DataFrame(rows, columns=ids + [var, "value"], dtype=object)
+            origin = [o for o in out.origin for _ in values]
+            out.frame = melt(out.frame)
+            out.raw = None if out.raw is None else melt(out.raw)
+            out.origin = origin
+            out.names = {**{c: out.names[c] for c in ids}, var: None, "value": [out.names[v] for v in values]}
+            out.steps.append({"step": "reshape", "done": True, "id_columns": ids, "period_columns": list(plan["value_columns"]),
+                              "why": plan["why"] + "; now one row per " + ", ".join(ids) + f" per {var}"})
+        else:
+            out.steps.append({"step": "reshape", "done": False, "why": "the planned columns are no longer all there"})
