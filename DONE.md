@@ -242,3 +242,35 @@ tables) and 2 real files (Titanic, 630k-row irrigation), each with an answer key
 | Crashes | none | none | none |
 Weaknesses by the rule written above: column meaning on real data (75.8% vs 92.3% on dev), ordinal order
 (1/3), and dataset kind on the holdout (one file wrong).
+
+### The misses, and what was done after the exam (these five files no longer count as unseen)
+11 misses, in four groups:
+- Needs knowledge the data doesn't hold: Embarked S/C/Q are ports (geo); Humidity is a percentage;
+  crop stages run Sowing < Vegetative < Flowering < Harvest. Not fixed by rules. This is what asking
+  is for, and checking it showed three gaps in Step 5, now fixed:
+  - [x] answers about a column now change the record's column (meaning, order, `meaning_from: person`,
+        "you said ..." as evidence); before, "SibSp is a count" was stored but the column still said code
+  - [x] "Is Low < Medium < High right?" -> "no" now asks for the right order (checked: every value
+        once, else asked again in the terminal / left unconfirmed from a file), instead of stopping
+  - [x] the codes question offers "ordered categories" (Pclass 1/2/3), not just categories vs amounts
+- Order named only by the header: [x] a text column whose header says stage, level, grade, phase,
+  tier, rank, severity or priority, with 3-10 repeating word values, is ordinal with the order
+  unknown, and Step 5 asks for it (Crop_Growth_Stage). Not "class": in prepared datasets that is
+  usually an unordered target. Pclass (one word, "Pclass") stays a miss unless the person answers
+- Short codes called free text: [x] short values with digits that mostly differ row to row
+  ('A/5 21171', 'C85') are reference codes (id), not prose. Fixes Ticket; Cabin's key says nominal,
+  so it moves from one wrong label to another
+- German headers (file 26: betrag = amount, verwendungszweck = purpose, so the kind "transactional"
+  was missed): not fixed. A word list built from the one file I've now seen would be tuning to the exam
+- Small counts with cryptic headers (SibSp, Parch) look like codes: not fixed by a rule (counts and
+  codes 0-8 look the same); Step 5 asks, and the answer now reaches the record
+After these changes: real meaning 25 -> 27/33 (81.8%), holdout unchanged (10/12, kind 2/3), ordinal
+order still 1/3 until the person answers. Checked against the large benchmarks so the fixes don't just
+fit these files: SOTAB build 473 -> 474 (ids 13 -> 14/21, free text still 89/89); SOTAB unseen half,
+OpenML build and unseen halves, and the dev suites all unchanged. All 37 files still give valid
+records; 396 tests pass.
+
+## Part 1 status
+Done. Its single output is the intake record (docs/INTAKE.md). Known weak spots that Part 2 must not
+trust blindly: column meaning on unfamiliar data (SOTAB unseen 65.8%: places, prices, person names),
+non-English headers, Excel header rows (DECO 60.3%), and anything in `open_questions`.

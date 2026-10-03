@@ -85,6 +85,7 @@ class Question:
     default: str | None = None
     kind: str = "fixed"                # fixed or follow-up
     column: str | None = None
+    check: object = None               # free text: a function saying whether a reply is usable
 
 
 @dataclass
@@ -99,6 +100,7 @@ class Answers:
     pii: dict = field(default_factory=dict)
     last_period_complete: str | None = None
     followups: dict = field(default_factory=dict)
+    columns: dict = field(default_factory=dict)         # what the person said a column is: {name: {meaning, levels, said}}
     asked: list[dict] = field(default_factory=list)     # every question, its answer, and whether confirmed
     not_confirmed: list[str] = field(default_factory=list)
 
@@ -131,9 +133,10 @@ def ask_in_terminal(q: Question):
             reply = input("> ").strip()
         except EOFError:
             return None
-        if not reply or _match_option(reply, q.options) is not None:
+        if not reply or (_match_option(reply, q.options) is not None and (q.check is None or q.check(reply))):
             return reply or None
-        print("  Sorry, that matches none of the choices. Type one of them, or press Enter.")
+        print("  Sorry, I can't use that. " + ("Type one of the choices, or press Enter." if q.options else
+                                               "Please follow the format above, or press Enter."))
 
 
 def from_answers(saved: dict):
@@ -151,6 +154,8 @@ def interview(res, cols, info, ask) -> Answers:
         raw = ask(q)
         given = None if raw is None or str(raw).strip() == "" else str(raw).strip()
         answer = q.default if given is None else _match_option(given, q.options)
+        if answer is not None and given is not None and q.check is not None and not q.check(given):
+            answer = None
         confirmed = given is not None and answer is not None
         if answer is None:              # a reply that fits none of the options is kept, not trusted
             answer = q.default
@@ -223,10 +228,68 @@ def interview(res, cols, info, ask) -> Answers:
             "a part-finished last period looks like a sudden drop", options=["yes", "no", "not sure"],
             default="not sure"))
 
-    # 8. Follow-ups, only for what the earlier steps flagged.
+    # 8. Follow-ups, only for what the earlier steps flagged. Answers about a column are kept
+    # in out.columns so the record can show what the person said the column is.
+    by_name = {c.name: c for c in cols}
     for q in _followups(res, cols, info, flags):
-        out.followups[q.id] = put(q)
+        out.followups[q.id] = answer = put(q)
+        if not out.asked[-1]["confirmed"] or q.column not in by_name:
+            continue
+        col = by_name[q.column]
+        if q.id.startswith("codes:"):
+            meaning = {"categories": "nominal", "ordered categories": "ordinal",
+                       "counts or amounts": "count" if col.storage == "integer" else "measure"}[answer]
+            levels = (col.levels or _numeric_order(_values(res, col))) if meaning == "ordinal" else None
+            out.columns[col.name] = {"meaning": meaning, "levels": levels, "said": answer}
+        elif q.id.startswith("order:") and col.levels and answer == "yes":
+            out.columns[col.name] = {"meaning": "ordinal", "levels": col.levels, "said": "the order is right"}
+        elif q.id.startswith("order:") and (answer == "no" or not col.levels):
+            reply = answer
+            if answer == "no":       # wrong order: ask for the right one rather than stopping at "no"
+                reply = put(_order_question(f"order_fix:{col.name}", col, _values(res, col),
+                                            f"What is the right order for {col.name!r}?"))
+                out.followups[f"order_fix:{col.name}"] = reply
+                if not out.asked[-1]["confirmed"]:
+                    continue
+            if reply.strip().lower() == "none":
+                out.columns[col.name] = {"meaning": "nominal", "levels": None, "said": "the values have no order"}
+            else:
+                out.columns[col.name] = {"meaning": "ordinal", "levels": _parse_order(reply, _values(res, col)),
+                                         "said": reply}
     return out
+
+
+def _values(res, col) -> list[str]:
+    """The distinct non-missing values of a column, as written in the file."""
+    if res.frame is None or col.name not in res.frame.columns:
+        return []
+    skip = set(col.missing_tokens) | {""}
+    return sorted({v for v in res.frame[col.name].astype("string").str.strip().dropna().tolist() if v not in skip})
+
+
+def _numeric_order(values: list[str]) -> list:
+    try:
+        return sorted({int(float(v)) for v in values})
+    except ValueError:
+        return sorted(values)
+
+
+def _parse_order(reply: str, values: list[str]) -> list[str] | None:
+    """'low < medium < high' -> the column's own spellings in that order; None unless it names
+    every value exactly once."""
+    parts = [p.strip().lower() for p in re.split(r"[<,]", reply) if p.strip()]
+    spelled = {v.lower(): v for v in values}
+    if len(parts) != len(values) or set(parts) != set(spelled):
+        return None
+    return [spelled[p] for p in parts]
+
+
+def _order_question(qid, col, values, lead) -> Question:
+    shown = ", ".join(values)
+    return Question(qid, f"{lead} Type all of its values lowest first, separated by '<' "
+                         f"(they are: {shown}), or type 'none' if they have no order.",
+                    col.semantic_evidence or "the order can't be read from the data", None, None, "follow-up",
+                    col.name, check=lambda r: r.strip().lower() == "none" or _parse_order(r, values) is not None)
 
 
 def _followups(res, cols, info, flags):
@@ -238,17 +301,23 @@ def _followups(res, cols, info, flags):
                            "(month first)?", "every date in the column reads both ways",
                            ["day first", "month first"], "day first", "follow-up", c.name))
     for c in by_flag.get("confirm_ordinal_order", []):
-        qs.append(Question(f"order:{c.name}", f"Is this the right order for {c.name!r}, lowest first: "
-                           f"{' < '.join(map(str, c.levels or []))}?", "the order came from a known scale",
-                           ["yes", "no"], "yes", "follow-up", c.name))
+        if c.levels:
+            qs.append(Question(f"order:{c.name}", f"Is this the right order for {c.name!r}, lowest first: "
+                               f"{' < '.join(map(str, c.levels))}?", "the order came from a known scale",
+                               ["yes", "no"], "yes", "follow-up", c.name))
+        else:                    # the header says ordered, but no known scale gives the order
+            qs.append(_order_question(f"order:{c.name}", c, _values(res, c),
+                                      f"{c.name!r} looks ordered, but the data can't say in which order."))
     for c in by_flag.get("missing_sentinel", []):
         codes = [t for t in c.missing_tokens if t != ""]
         qs.append(Question(f"missing:{c.name}", f"In {c.name!r}, do these values mean 'missing': {codes}?",
                            (c.evidence or [""])[0], ["yes", "no"], "yes", "follow-up", c.name))
     for c in by_flag.get("numeric_coded_category", []):
-        qs.append(Question(f"codes:{c.name}", f"{c.name!r} holds numbers that look like codes "
-                           f"({c.semantic}). Are they categories rather than amounts?", c.semantic_evidence or "",
-                           ["yes", "no"], "yes", "follow-up", c.name))
+        ordered = c.semantic == "ordinal"
+        qs.append(Question(f"codes:{c.name}", f"{c.name!r} holds a few whole numbers that look like codes. Are "
+                           "they categories, ordered categories (in number order), or real counts/amounts?",
+                           c.semantic_evidence or "", ["categories", "ordered categories", "counts or amounts"],
+                           "ordered categories" if ordered else "categories", "follow-up", c.name))
     for c in by_flag.get("mixed_formats", []):
         qs.append(Question(f"formats:{c.name}", f"{c.name!r} writes the same thing in several ways. "
                            "Standardise it during cleaning?", (c.evidence or [""])[0], ["yes", "no"], "yes",

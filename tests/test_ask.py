@@ -97,7 +97,11 @@ def test_terminal_asks_again_until_the_reply_is_clear(monkeypatch, capsys):
     monkeypatch.setattr("builtins.input", lambda prompt="": next(replies))
     q = Question("population", "All of them or a sample?", "why", options=["all", "sample", "not sure"], default="not sure")
     assert ask_in_terminal(q) == "SAM"
-    assert "matches none" in capsys.readouterr().out
+    assert "can't use that" in capsys.readouterr().out
+    replies = iter(["low < high", "low < medium < high"])          # free text is checked too
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(replies))
+    q = Question("order:x", "Order?", "why", check=lambda r: r.count("<") == 2)
+    assert ask_in_terminal(q) == "low < medium < high"
 
 
 def test_command_line_with_saved_answers(tmp_path):
