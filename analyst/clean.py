@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 from .ask import from_answers
+from .clean_types import convert_types
 from .intake import build_record_and_table, open_table
 
 
@@ -65,6 +66,7 @@ def clean_record(record: dict, confirm_all: bool = False, res=None) -> Cleaned:
                   origin=list(range(len(res.frame))))
     out.names = {c: c for c in out.frame.columns}
     _shape(out, record, res)
+    convert_types(out, record)
     return out
 
 

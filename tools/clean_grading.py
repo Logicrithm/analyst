@@ -13,6 +13,8 @@ Scores (all higher-is-better, so the baseline ratchet works):
     fix:<kind>      error cells of that kind that now hold the true value
     found:<kind>    judgement errors that were proposed or fixed
     changes_right   of the cells the cleaner changed, the share now right
+    (Raha only) raha_changes_right counts corrections that claim a value; raha_emptied_were_wrong
+    counts cells emptied as missing or unreadable that really were wrong in the dirty file
     flags_found     expected flags (outliers) raised
     columns, units, rows   the table's shape
 A case whose shape is wrong can't be compared cell by cell: all its cells count as wrong.
@@ -151,14 +153,19 @@ def grade_case(card, key, out) -> None:
 _TIME12 = re.compile(r"(\d{1,2}):(\d{2})\s*([ap])\.?\s*m\.?", re.I)
 
 
+_YES, _NO = {"y", "yes", "true", "t"}, {"n", "no", "false", "f"}
+
+
 def raha_norm(v):
-    """Raha's clean files are text; compare meaning, not spelling: numbers as numbers, '10:30 p.m.' as 22:30."""
+    """Raha's clean files are text; compare meaning, not spelling: numbers as numbers, '10:30 p.m.' as
+    22:30, Y and True as yes, 'NaN' as missing, and case ignored (measured 2026-10-06: Raha corrects
+    no error by case alone, 0 of 122,167 in the build half, so ignoring case hides no error there)."""
     if _missing(v):
         return None
     if hasattr(v, "item") and not isinstance(v, str):
         v = v.item()
     if isinstance(v, bool):
-        return str(v).lower()
+        return "yes" if v else "no"
     if isinstance(v, (int, float)):
         return round(float(v), 6) if math.isfinite(float(v)) else None
     if isinstance(v, (pd.Timestamp, dt.datetime)):
@@ -168,7 +175,7 @@ def raha_norm(v):
     if isinstance(v, dt.time):
         return v.strftime("%H:%M")
     s = str(v).strip()
-    if s == "":
+    if s == "" or s.casefold() == "nan":
         return None
     if _FLOAT.fullmatch(s):
         return round(float(s), 6)
@@ -176,7 +183,8 @@ def raha_norm(v):
     if m:
         h = int(m.group(1)) % 12 + (12 if m.group(3).lower() == "p" else 0)
         return f"{h:02d}:{m.group(2)}"
-    return s
+    folded = s.casefold()
+    return "yes" if folded in _YES else "no" if folded in _NO else folded
 
 
 def raha_jobs(half: str, half_of) -> list[str]:
@@ -202,5 +210,7 @@ def grade_raha(card, dataset: str, out, snake) -> None:
                 card.check(f"raha_kept_right:{dataset}", dataset, nc, no)
             else:
                 card.check(f"raha_fixed:{dataset}", dataset, nc, no)
-            if no != nd:
+            if no != nd and no is not None:      # a claimed correction: is it the right value?
                 card.check("raha_changes_right", f"{dataset} :: {header} {d!r}", nc, no)
+            elif no != nd:                        # emptied (missing code or unreadable): was it really wrong?
+                card.check("raha_emptied_were_wrong", f"{dataset} :: {header} {d!r}", True, nd != nc)
