@@ -214,3 +214,17 @@ def grade_raha(card, dataset: str, out, snake) -> None:
                 card.check("raha_changes_right", f"{dataset} :: {header} {d!r}", nc, no)
             elif no != nd:                        # emptied (missing code or unreadable): was it really wrong?
                 card.check("raha_emptied_were_wrong", f"{dataset} :: {header} {d!r}", True, nd != nc)
+    if not ok:
+        return
+    # Step 4's proposals (not applied without a person): was the cell really wrong, and is the
+    # proposed value the right one?
+    by_name = {snake(h): j for j, h in enumerate(dirty.columns)}
+    for p in out.proposals:
+        j = by_name.get(p["column"])
+        if j is None:
+            continue
+        d, c = dirty.iat[p["row"], j], clean.iat[p["row"], j]
+        where = f"{dataset} :: {p['kind']} {p['column']} {d!r} -> {p['proposed']!r}"
+        card.check(f"raha_proposed_cell_wrong:{p['kind']}", where, True, raha_norm(d) != raha_norm(c))
+        if p["proposed"] is not None:
+            card.check(f"raha_proposed_value_right:{p['kind']}", where, raha_norm(c), raha_norm(p["proposed"]))

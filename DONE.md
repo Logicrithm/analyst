@@ -378,13 +378,39 @@ Written 2026-10-03, before building. Research: docs/research/notes/cleaning.md. 
 - [x] A number column stored as text only because of a few odd values ('12x' among scores) is read as
       numbers when 95% of rows are plain numbers (rows, not distinct spellings: a test caught that);
       never for ids, free text, personal data or codes with leading zeros
-- 489 tests pass (plus the 7 symbol-only values added after)
+- 489 tests pass (plus the 7 symbol-only values added after); 502 after Step 4
 
 ## Step 4 — suspicious values (detect, propose)
-- [ ] Spelling variants of the same category (case, spaces, typos of a frequent value)
-- [ ] Conflicts with facts that belong to an entity (zip -> city)
-- [ ] Impossible values (negative counts, ages over 120, dates in the future or before 1900)
-- [ ] Outliers flagged with a robust rule, never removed
+`analyst/clean_suspicious.py`. Every finding is a proposal with evidence and a group (one question per
+pattern for Step 5); nothing is changed unless the person confirms. Decided: no judgement fix is applied
+by default, because the evidence for a safe automatic bar is one real dataset (tax) plus my own files.
+- [x] Spelling: case and spacing variants are unified in Step 3 (mechanical). Typos: a rare value 1-2
+      letters from a value at least 5 times as common, only in small-vocabulary columns (95% of rows hold
+      a frequent value); never names, ids or free text, never codes differing in digits, never a real
+      place name. Real data forced the vocabulary rule: on tax's city column (a long tail of US small
+      towns) the first version made 883 proposals holding 5 real errors. Now 0 there
+- [x] Entity conflicts: found without Part 1's exact facts (pincode 600028 is Chennai in 8 of 9 rows). The
+      usual value must stand on 3+ agreeing rows; when both cells disagree with each other's usual partner,
+      the row's other columns vote (the state settles pincode vs city), and a tie is listed with no value
+      and never applied. A proposal that is the same letters plus junk ('ARCADIA' -> 'ARCADIA-*') is never
+      made: on tax, whole zip groups carried the same injected junk
+- [x] Impossible: ages below 0 or over 120, negative counts (header words or Part 1's 'count'; skipped if
+      the column has many negatives), dates before 1900 or more than a year ahead (unless the header says
+      due/expiry/planned...). Proposed: empty
+- [x] Outliers: robust z over 5 (log scale for positive numbers) on measures, money and counts; flagged,
+      never changed
+- [x] Also mechanical (Step 3): an apostrophe escaped twice on its way out of a database ('O''Haver')
+- [x] Dev: typo 1/1, conflicts 3/3, impossible 5/5 found and right when confirmed; outlier 1/1 flagged;
+      no false proposal; traps 53/53 (101-year-old, a rare real city, a huge real bill); nothing right
+      made wrong. My own trap file (codes one character apart, Ana/Anna/Ann, negative temperatures,
+      age 0, a rare real city) gives exactly one proposal: the real typo
+- [x] Raha build half (not applied, measured as proposals): entity conflicts 600 of 600 right (the wrong
+      states, each with the right state); the doubled-apostrophe fix 948 of tax's errors, all right;
+      nothing right made wrong in tax; rayyan unchanged (2 cells, '-' as missing)
+- [x] Found while building: answers to cleaning questions never reached Step 4 (clean() passed them only
+      to Part 1's interview, which keeps its own questions); fixed. Speed: conflicts and typos are
+      looked up, not compared pairwise (typo index by letters deleted: same proposals, 36 s -> 6.6 s on
+      5,000 tax rows)
 
 ## Step 5 — ask the person
 - [ ] Proposals grouped (one question per pattern, not per cell), each with evidence and a default

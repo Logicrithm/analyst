@@ -187,14 +187,14 @@
     "fix:time_format": 1.0,
     "fix:case_variant": 1.0,
     "fix:whitespace": 1.0,
-    "fix:typo": 0.0,
-    "found:typo": 0.0,
+    "fix:typo": 1.0,
+    "found:typo": 1.0,
     "traps_kept": 1.0,
-    "fix:entity_conflict": 0.0,
-    "found:entity_conflict": 0.0,
-    "fix:impossible": 0.0,
-    "found:impossible": 0.0,
-    "flags_found": 0.0,
+    "fix:entity_conflict": 1.0,
+    "found:entity_conflict": 1.0,
+    "fix:impossible": 1.0,
+    "found:impossible": 1.0,
+    "flags_found": 1.0,
     "fix:section_row": 1.0,
     "reshape": 1.0
   },
@@ -204,6 +204,9 @@
     "raha_fixed:rayyan": 0.0,
     "raha_emptied_were_wrong": 0.9950248756218906,
     "raha_kept_right:tax": 1.0,
-    "raha_fixed:tax": 0.0
+    "raha_fixed:tax": 0.3196223870532704,
+    "raha_changes_right": 1.0,
+    "raha_proposed_cell_wrong:entity_conflict": 1.0,
+    "raha_proposed_value_right:entity_conflict": 1.0
   }
 }
