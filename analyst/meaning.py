@@ -21,7 +21,10 @@ from collections import Counter
 
 from analyst.columns import DATE_FORMATS, DATETIME_FORMATS, _as_float, _date_format, looks_like_dates
 from analyst.places import place_codes, place_names
+from analyst.values import NUMBER_UNIT as _NUMBER_UNIT
 from analyst.vocab import CATEGORY_WORDS, GIVEN_NAMES, ORDERED_SCALES, YES_NO
+
+_PLAIN_NUM = re.compile(r"[-+]?\d+(\.\d+)?")
 
 LABELS = ["id", "measure", "count", "currency", "percentage", "nominal", "ordinal", "boolean", "date",
           "datetime", "time", "text", "geo", "pii_name", "pii_email", "pii_phone", "pii_aadhaar", "pii_pan"]
@@ -328,6 +331,13 @@ def _label(col, values):
 
     # text: long or wordy values; nominal: a small set of repeated labels
     avg_words = sum(len(v.split()) for v in distinct) / nd
+    # A number followed by a unit ('24.9 kg', '12.0 oz.', '5 pcs') is a measurement, whatever the header.
+    with_unit = _share(sample, lambda v: bool(_NUMBER_UNIT.fullmatch(v.strip())))
+    number_or_unit = _share(sample, lambda v: bool(_NUMBER_UNIT.fullmatch(v.strip()) or _PLAIN_NUM.fullmatch(v.strip())))
+    if with_unit >= 0.3 and number_or_unit >= 0.9:   # '24.9 kg' and '3.0' in one column: still weights
+        unit = Counter(_NUMBER_UNIT.fullmatch(v.strip()).group(1).lower().rstrip(".") for v in sample
+                       if _NUMBER_UNIT.fullmatch(v.strip())).most_common(1)[0][0]
+        return "measure", f"{with_unit:.0%} are numbers with a unit ({unit!r})", None
     # Short codes with digits that mostly differ row to row ('A/5 21171', 'PC 17599', 'C85') are
     # references, not prose, however many there are.
     codey = _share(sample, lambda v: any(ch.isdigit() for ch in v) and len(v.split()) <= 2 and len(v) <= 20)

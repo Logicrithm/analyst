@@ -344,11 +344,41 @@ Written 2026-10-03, before building. Research: docs/research/notes/cleaning.md. 
 - 457 tests pass
 
 ## Step 3 — values to types
-- [ ] Missing codes become empty; numbers (Indian and European grouping, decimal comma, ₹/Rs./$, %,
+- [x] Missing codes become empty; numbers (Indian and European grouping, decimal comma, ₹/Rs./$/€, %,
       units like "12.0 oz" with the unit recorded) become numbers; dates and times parse with the
-      confirmed format and order; yes/no codes become true/false; ids keep leading zeros
-- [ ] Every column ends with the type the intake record says, or the cells that could not convert are
-      listed (never silently emptied)
+      confirmed format and order; yes/no in any spelling (even mixed in one column) becomes true/false;
+      ids keep leading zeros; text loses stray spaces; in category columns, spellings that differ only
+      in case or spacing become the column's usual spelling (`analyst/values.py`, `analyst/clean_types.py`)
+- [x] A column converts only if 95% of its rows read cleanly; the cells that don't are emptied, logged
+      and flagged 'unreadable' (never silently). Below 95% the column stays text, and the log says why
+- [x] Every change that isn't a plain reading is logged cell by cell (before, after, rule, file row);
+      plain readings ('1200' -> 1200) are summarised per column
+- [x] The person's answers are obeyed: 'missing: no' keeps the code as a value, 'month first' reads
+      dates month first (a test found Part 1's own day-first format overriding that answer; fixed),
+      'formats: no' and 'text numbers: no' keep the text
+- [x] Dev: every mechanical fix 100% (formats 77/77, percent 80/80, units 60/60, yes/no 155/155, missing
+      codes 36/36, dates 105/105, times 30/30, case 18/18, spaces 18/18), units 5/5, right cells kept
+      right 1964/1964, every change right 614/614, traps 53/53
+- [x] Raha build half: tax, nothing right made wrong (2,997,034 cells); rayyan, 2 of 10,052 cells made
+      different: '-' in article_pagination is a missing code by Part 1's rules, Raha keeps it as a value.
+      Recorded, not tuned away. 400 tax cells like '0-*' were emptied as unreadable: all 400 really were
+      wrong (Raha's answer is 0), but emptying is not fixing. Fixed: 0, because the build half's errors
+      are garbled characters and doubled apostrophes, not formats (the format-heavy beers set is in the
+      unseen half); the dev files are the evidence for Step 3
+- [x] Grader made fairer, each change measured first: Raha's text is compared by meaning (Y = True,
+      'NaN' = missing, case ignored: Raha corrects no error by case alone, 0 of 122,167 in the build
+      half); an emptied cell is scored by whether it really was wrong, apart from corrections
+- [x] Found while building: Part 1 called '24.9 kg' weights reference codes (the post-exam digit-code
+      rule); numbers with a unit are now measures. Part 1 suites unchanged (columns, SOTAB build and
+      unseen, OpenML meaning build and unseen)
+- [x] Runs on all 37 Part 1 files. The first run crashed on the German bank export: a value that is
+      only a symbol ('€', '%', '-') left nothing to read and the sign check failed on the empty text
+      ('' in '+-' is True in Python). Fixed and pinned by tests; that file now cleans fully (dates,
+      decimal-comma amounts). The 630k-row file: about 2.5 min on a busy machine (mostly Part 1)
+- [x] A number column stored as text only because of a few odd values ('12x' among scores) is read as
+      numbers when 95% of rows are plain numbers (rows, not distinct spellings: a test caught that);
+      never for ids, free text, personal data or codes with leading zeros
+- 489 tests pass (plus the 7 symbol-only values added after)
 
 ## Step 4 — suspicious values (detect, propose)
 - [ ] Spelling variants of the same category (case, spaces, typos of a frequent value)
