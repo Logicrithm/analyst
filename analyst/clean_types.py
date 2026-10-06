@@ -24,6 +24,7 @@ NUMERIC_MEANINGS = {"currency", "measure", "count", "percentage"}
 CATEGORY_MEANINGS = {"nominal", "ordinal", "geo", "boolean"}
 CONVERT_SHARE = 0.95
 _PLAIN_NUMBER = re.compile(r"-?\d+(\.\d+)?")
+_DOUBLED_QUOTE = re.compile(r"(?<=\w)''(?=\w)")      # O''Haver -> O'Haver
 
 
 def _blank(v) -> bool:
@@ -232,6 +233,12 @@ def _tidy_text(values, original, meaning, unify, col, log):
     for i, (v, o) in enumerate(zip(tidy, original)):
         if v is not None and isinstance(o, str) and o != v:
             log(i, col, o, v, "spaces", "spaces at the start or end")
+    for i, v in enumerate(tidy):
+        if v is not None and "''" in v:
+            fixed = _DOUBLED_QUOTE.sub("'", v)
+            if fixed != v:                 # O''Haver: an apostrophe escaped twice on its way out of a database
+                log(i, col, v, fixed, "doubled apostrophe", "two apostrophes inside a word are one escaped twice")
+                tidy[i] = fixed
     if unify and meaning in CATEGORY_MEANINGS:
         groups = {}
         for v in tidy:

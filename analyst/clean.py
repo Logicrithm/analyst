@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 from .ask import from_answers
+from .clean_suspicious import find_suspicious
 from .clean_types import convert_types
 from .intake import build_record_and_table, open_table
 
@@ -55,10 +56,10 @@ def _unique(names: list[str]) -> list[str]:
 
 def clean(path, answers: dict | None = None, confirm_all: bool = False, sheet: str | None = None) -> Cleaned:
     record, res = build_record_and_table(path, sheet=sheet, ask=from_answers(answers or {}))
-    return clean_record(record, confirm_all=confirm_all, res=res)
+    return clean_record(record, confirm_all=confirm_all, res=res, answers=answers)
 
 
-def clean_record(record: dict, confirm_all: bool = False, res=None) -> Cleaned:
+def clean_record(record: dict, confirm_all: bool = False, res=None, answers: dict | None = None) -> Cleaned:
     """res: the reader's result the record was just made from; otherwise the file is reopened and checked."""
     res = res if res is not None else open_table(record)
     out = Cleaned(frame=res.frame.reset_index(drop=True).astype(object),
@@ -67,6 +68,8 @@ def clean_record(record: dict, confirm_all: bool = False, res=None) -> Cleaned:
     out.names = {c: c for c in out.frame.columns}
     _shape(out, record, res)
     convert_types(out, record)
+    # Answers to cleaning questions (typo:..., entity:...) come straight from the person, not the intake.
+    find_suspicious(out, record, confirm_all=confirm_all, answers={**record["person"]["followups"], **(answers or {})})
     return out
 
 
