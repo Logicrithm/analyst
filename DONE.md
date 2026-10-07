@@ -478,3 +478,24 @@ hospital, movies), real dirty files with hand-cleaned answers.
   any fix afterwards is marked "after the exam", and these files stop counting as unseen
 - Said now: 3 generated files and 4 real ones is a small exam; Raha's check half holds the
   format-heavy beers file and the typo-heavy hospital file, which nothing so far was tuned on
+
+### Exam result (first and only blind run, 2026-10-08; raw output in results/exam/clean-holdout.txt, raha-check.txt)
+| Measure | Holdout (3 generated files) | Raha check half (4 real files) |
+|---|---|---|
+| Right cells kept right (harm) | 7,900/7,900 | beers 22,148/22,148; flights 11,713/11,713; hospital 19,491/19,491; movies 118,629/118,629 |
+| Traps left alone | 305/305 | - |
+| Changes that were right | 400/400 | 6,198/6,198 (target 95%) |
+| Cells emptied that really were wrong | - | 1,200/1,200 |
+| Dates / case / missing codes / yes-no | 185/185, 56/56, 37/37, 60/60 | - |
+| Number formats | **60/160 = 37.5%** | - |
+| Units recorded | **1/2** | - |
+| Typos (found, fixed when confirmed) | 2/2, 2/2 | proposals: 72 of 72 flagged cells wrong, 71 of 72 values right |
+| Entity conflicts (proposals) | - | 317/388 = **81.7%** right |
+| Errors fixed, no person | - | beers 38.9%, flights 0% (expected), hospital 0%, movies 78.6% |
+By the marks written before the run:
+1. Harm: **passed** on both (nothing right made wrong; every applied change right)
+2. Mechanical fixes at least 90% on the holdout: **failed**. All kinds at 100% except number formats,
+   37.5%, which brings the holdout's mechanical total to 398/498 = 79.9%. Beers: 38.9% of all its
+   errors fixed; how many of those are mechanical is looked at below
+3. Reported: typos proposed right on real data (71/72); conflicts less precise on real data (81.7%,
+   against 600/600 on the build half)

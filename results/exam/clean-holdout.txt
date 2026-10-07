@@ -1,0 +1,21 @@
+
+Part 2 scorecard — clean-holdout (4.7s)
+  columns              3/3      100.0%
+  units                1/2       50.0%
+  rows                 3/3      100.0%
+  kept_right        7900/7900   100.0%
+  fix:date_format    185/185    100.0%
+  changes_right      400/400    100.0%
+  fix:case_variant    56/56     100.0%
+  fix:number_format    60/160     37.5%
+  fix:missing_code    37/37     100.0%
+  fix:typo             2/2      100.0%
+  found:typo           2/2      100.0%
+  traps_kept         305/305    100.0%
+  fix:boolean_code    60/60     100.0%
+
+  wrong units:
+    ... and 1 more
+
+  wrong fix:number_format:
+    ... and 100 more

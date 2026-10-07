@@ -1,0 +1,38 @@
+
+Part 2 scorecard — raha-check (86.7s)
+  raha_rows            4/4      100.0%
+  raha_kept_right:beers 22148/22148  100.0%
+  raha_fixed:beers  1698/4362    38.9%
+  raha_changes_right  6198/6198   100.0%
+  raha_emptied_were_wrong  1200/1200   100.0%
+  raha_proposed_cell_wrong:typo    72/72     100.0%
+  raha_proposed_value_right:typo    71/72      98.6%
+  raha_proposed_cell_wrong:entity_conflict   317/388     81.7%
+  raha_proposed_value_right:entity_conflict   317/388     81.7%
+  raha_kept_right:flights 11713/11713  100.0%
+  raha_fixed:flights     0/4919     0.0%
+  raha_kept_right:hospital 19491/19491  100.0%
+  raha_fixed:hospital     0/509      0.0%
+  raha_kept_right:movies_1 118629/118629  100.0%
+  raha_fixed:movies_1  5505/7001    78.6%
+
+  wrong raha_fixed:beers:
+    ... and 2664 more
+
+  wrong raha_proposed_value_right:typo:
+    ... and 1 more
+
+  wrong raha_proposed_cell_wrong:entity_conflict:
+    ... and 71 more
+
+  wrong raha_proposed_value_right:entity_conflict:
+    ... and 71 more
+
+  wrong raha_fixed:flights:
+    ... and 4919 more
+
+  wrong raha_fixed:hospital:
+    ... and 509 more
+
+  wrong raha_fixed:movies_1:
+    ... and 1496 more
