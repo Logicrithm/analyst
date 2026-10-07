@@ -139,6 +139,7 @@ def convert_types(out, record: dict) -> None:
 
     summary = {}
     for col in list(out.frame.columns):
+        first_log = len(out.changes)
         src = out.names.get(col)
         sources = src if isinstance(src, list) else [] if src is None else [src]
         infos = [by_name[s] for s in sources if s in by_name]
@@ -221,9 +222,30 @@ def convert_types(out, record: dict) -> None:
         if unit:
             out.units[col] = unit
         summary[col] = {"type": kind, "unit": unit, "read": round(share, 4), "date_order": order}
+        mapping = _as_mapping(out.changes[first_log:], f"{kind} written as text")
+        if mapping is not None:          # Yes -> true on 630,000 rows: said once, not 630,000 times
+            out.changes[first_log:] = [x for x in out.changes[first_log:] if x["rule"] != f"{kind} written as text"]
+            summary[col]["mapping"] = mapping
     out.steps.append({"step": "types", "done": True, "columns": summary,
                       "why": "every column read as its type; plain readings are not logged cell by cell"})
     out.raw = None
+
+
+MAX_MAPPING = 20
+
+
+def _as_mapping(entries, rule):
+    """If a column's readings are a small one-to-one mapping ('Yes' -> true, 'No' -> false), the mapping
+    itself, as [[text, value], ...]: it gives back every original value, so the cells need no lines.
+    None when two spellings meet in one value ('Y' and 'yes' -> true) or there are many spellings."""
+    pairs = {}
+    for x in entries:
+        if x["rule"] == rule:
+            if pairs.setdefault(x["before"], x["after"]) != x["after"]:
+                return None
+    if not pairs or len(pairs) > MAX_MAPPING or len({repr(v) for v in pairs.values()}) != len(pairs):
+        return None
+    return [[t, v] for t, v in sorted(pairs.items())]
 
 
 def _tidy_text(values, original, meaning, unify, col, log):

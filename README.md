@@ -7,8 +7,8 @@ Different models handle different jobs; code does the measuring.
 
 | Part | What it does | Status |
 |---|---|---|
-| 1. Pre-analysis | Works out what the data is before any analysis: file, columns, grain, goal | **in progress** |
-| 2. Cleaning | | not started |
+| 1. Pre-analysis | Works out what the data is before any analysis: file, columns, grain, goal | done |
+| 2. Cleaning | Formats, missing codes and types fixed; typos, conflicts and impossible values proposed and applied only with your yes; every change logged | **in progress** (final exam left) |
 | 3. Exploration | | not started |
 | 4. Features | | not started |
 | 5. Modelling | | not started |
@@ -25,6 +25,8 @@ person is asked only what the data can't show.
 python -m analyst intake data.csv          # reads it, works out what it is, asks you a few questions
 python -m analyst intake data.csv --defaults   # no questions; every suggestion kept and marked "not confirmed"
 python tools/show.py data.csv              # just print what it understood
+python -m analyst clean data.csv           # Part 1, then cleaning: asks, cleans, writes output/clean/<file>/
+python -m analyst clean data.csv --defaults   # no questions: nothing judged is changed
 ```
 
 The result is one intake record per file in `output/intake/`; its fixed schema is in

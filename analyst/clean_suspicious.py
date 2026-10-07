@@ -141,13 +141,15 @@ def _typos(out, record):
                          f"almost the same", f"typo:{col}:{rare}")
 
 
-def _entity_conflicts(out):
+def _entity_conflicts(out, record=None):
     frame = out.frame
     n = len(frame)
     if n < 20:
         return
     keyish = [c for c in frame.columns if frame[c].dtype == object or str(frame[c].dtype) == "Int64"]
-    cats = [c for c in frame.columns if frame[c].dtype == object]
+    personal = {c for c in frame.columns if record and str(_meaning(out, record, c)[0]).startswith("pii_")}
+    keyish = [c for c in keyish if c not in personal]
+    cats = [c for c in frame.columns if frame[c].dtype == object and c not in personal]   # never propose names
     seen = {(p["row"], p["column"]) for p in out.proposals}
     memo = {}
 
@@ -298,7 +300,7 @@ def _outliers(out, record):
 
 def find_suspicious(out, record, confirm_all: bool = False, answers: dict | None = None) -> None:
     _typos(out, record)
-    _entity_conflicts(out)
+    _entity_conflicts(out, record)
     _impossible(out, record)
     _outliers(out, record)
     for p in out.proposals:

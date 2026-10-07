@@ -4,8 +4,10 @@
     python -m analyst intake <file> --answers a.json   answers from a saved file (missing ones keep the suggestion)
     python -m analyst intake <file> --defaults         ask nothing, keep every suggestion (all "not confirmed")
     python -m analyst ask <file> [--answers a.json] [--save out.json]   Step 5 alone
+    python -m analyst clean <file>                     Parts 1 and 2: asks, cleans, writes output/clean/<file>/
+    python -m analyst clean <file> --defaults          ask nothing: Part 1's suggestions, no judgement fixes
 
-Records go to output/intake/ inside the project folder unless --out says otherwise.
+Records go to output/intake/ (cleanings to output/clean/) inside the project folder unless --out says otherwise.
 Nothing leaves this computer.
 """
 from __future__ import annotations
@@ -64,6 +66,29 @@ def _ask(args) -> int:
     return 0
 
 
+def _clean(args) -> int:
+    from .clean_ask import clean_with_person
+    from .clean_output import save_cleaning
+    try:
+        cleaned = clean_with_person(args.file, _asker(args), sheet=args.sheet)
+    except (IntakeError, ValueError) as exc:
+        print(f"Stopped: {exc}", file=sys.stderr)
+        return 1
+    folder = save_cleaning(cleaned, args.out)
+    applied = sum(p["applied"] for p in cleaned.proposals)
+    unasked = sum(not a["confirmed"] for a in cleaned.asked)
+    print()
+    print(f"{cleaned.intake['file']['name']}: {len(cleaned.frame):,} rows x {len(cleaned.frame.columns)} columns "
+          f"after cleaning; {len(cleaned.changes):,} cells changed (each in changes.csv)")
+    print(f"Fixes proposed: {len(cleaned.proposals)}, applied with your yes: {applied}"
+          + (f"; {unasked} question(s) left at 'no' without your answer" if unasked else ""))
+    outliers = sum(f["flag"] == "outlier" for f in cleaned.flags)
+    if outliers:
+        print(f"Unusual values flagged (not changed): {outliers}")
+    print(f"Saved in {folder}")
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="python -m analyst")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -79,8 +104,15 @@ def main(argv=None) -> int:
     p_ask.add_argument("--sheet")
     p_ask.add_argument("--answers", help="JSON file of {question id: answer}")
     p_ask.add_argument("--save", help="write the questions and answers here as JSON")
+    p_cl = sub.add_parser("clean", help="Parts 1 and 2: intake, cleaning, questions, and the cleaned files")
+    p_cl.add_argument("file")
+    p_cl.add_argument("--sheet")
+    how = p_cl.add_mutually_exclusive_group()
+    how.add_argument("--answers", help="JSON file of {question id: answer}, for Part 1 and cleaning questions")
+    how.add_argument("--defaults", action="store_true", help="ask nothing; no judgement fix is applied")
+    p_cl.add_argument("--out", help="folder to write into (default: output/clean/)")
     args = parser.parse_args(argv)
-    return _intake(args) if args.command == "intake" else _ask(args)
+    return {"intake": _intake, "ask": _ask, "clean": _clean}[args.command](args)
 
 
 if __name__ == "__main__":

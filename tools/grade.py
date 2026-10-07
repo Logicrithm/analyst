@@ -377,7 +377,10 @@ def grade_clean(split: str) -> Card:
     card = Card()
     for key in load_keys(split):
         try:
-            out = clean(CLEAN_CASES / "files" / key["file"], answers=key["answers"], confirm_all=True)
+            # The keys hold personal values as written: this measures value cleaning, so the person
+            # keeps personal columns (masking has its own tests).
+            out = clean(CLEAN_CASES / "files" / key["file"], answers={"pii": "keep", **key["answers"]},
+                        confirm_all=True)
         except Exception as exc:  # a crash counts against every cell of the case
             print(f"  {key['name']}: {type(exc).__name__}: {exc}")
             out = None
@@ -390,7 +393,7 @@ def grade_raha_suite(half: str) -> Card:
     card = Card()
     for d in raha_jobs(half, _half):
         try:
-            out = clean(ROOT / "external" / "raha" / "datasets" / d / "dirty.csv", answers={"duplicates": "no"})
+            out = clean(ROOT / "external" / "raha" / "datasets" / d / "dirty.csv", answers={"duplicates": "no", "pii": "keep"})
         except Exception as exc:
             print(f"  {d}: {type(exc).__name__}: {exc}")
             out = None

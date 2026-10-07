@@ -432,10 +432,27 @@ by default, because the evidence for a safe automatic bar is one real dataset (t
   cleaning tests pass after it
 
 ## Step 6 — output
-- [ ] `python -m analyst clean <intake record>`: the cleaned table (Parquet, keeps types, plus CSV),
-      the change log, and a cleaning record with a fixed schema, in output/clean/
-- [ ] Same input gives identical output; applying the log backwards gives back the original values
-
+- [x] `python -m analyst clean <file>` (Part 1's questions, cleaning, the cleaning questions; `--answers`,
+      `--defaults`, `--out`): one folder in output/clean/ per file with table.parquet (types kept: dates,
+      date-times, times, whole numbers, decimals, yes/no), table.csv, changes.csv, cleaning.json (fixed
+      schema, checked on writing and loading; refuses a table changed after writing) and intake.json
+- [x] Same input, same bytes: the table and log files are byte-identical across runs (tested)
+- [x] Every original value comes back from the clean table, the change log and `origin`, checked against
+      what the reader saw on every dev file; a broken log (a line dropped, a wrong 'before', rows mixed
+      up) fails that test (3 of 3 caught). Removed rows are kept whole in the steps
+- [x] Found while building: the person's Part 1 answer about personal columns was not acted on (the
+      cleaned table and log held real names). Now 'mask' (the default) gives each person a stable code
+      (full_name_0001), 'leave out' drops the column, 'keep' keeps it; the log never quotes those values;
+      names are never proposed as fixes. The grader plays a person who keeps them (it measures values)
+- [x] A column whose readings are a small one-to-one mapping (Yes -> true, No -> false) records the mapping
+      once instead of a line per cell: irrigation's change log went from 630,000 lines (42 MB) to none,
+      and every value still comes back. Several spellings for one value (Y, yes, TRUE) keep their lines
+- [x] Working run: `clean` with no questions on all 37 Part 1 files and the owner's 3 RBI files, every
+      output written and read back: 0 problems. Titanic's 2 changes are stray spaces in (masked) names;
+      each RBI file has one ('JIO PAYMENTS BANK ' had a trailing space)
+- 519 tests pass. Speed, honestly: the machine was heavily loaded on 2026-10-07 (the test suite took
+  3.5 h against 4 min on an idle day; the dev grade 43 s against 5-15 s), so the 630k-row file's 20 min
+  that day says little; on 2026-10-06 the same work took about 11 min
 ## Measured, with targets set now
 - Harm: 0 right cells made wrong on the generated dev files; on Raha, at least 95% of applied changes right
 - Mechanical errors (formats, missing codes, units, types) fixed: at least 90% on generated files and

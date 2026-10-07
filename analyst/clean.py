@@ -68,11 +68,42 @@ def clean_record(record: dict, confirm_all: bool = False, res=None, answers: dic
                   raw=None if res.raw is None else res.raw.reset_index(drop=True).astype(object),
                   origin=list(range(len(res.frame))))
     out.names = {c: c for c in out.frame.columns}
+    out.intake = record
     _shape(out, record, res)
     convert_types(out, record)
     # Answers to cleaning questions (typo:..., entity:...) come straight from the person, not the intake.
     find_suspicious(out, record, confirm_all=confirm_all, answers={**record["person"]["followups"], **(answers or {})})
+    _personal(out, record)
     return out
+
+
+def _personal(out: Cleaned, record: dict) -> None:
+    """Act on the person's Part 1 answer about personal columns: 'mask' replaces each value with a
+    stable code (customer_0001, same person same code), 'leave out' drops the column, 'keep' keeps it.
+    Either way the change log stops quoting those values."""
+    pii = record["person"]["pii"]
+    if not pii or pii.get("handling") == "keep":
+        return
+    files = set(pii.get("columns", []))
+    cols = [c for c in out.frame.columns if out.names.get(c) in files]
+    for x in out.changes:
+        if x["column"] in cols:
+            x["before"], x["after"] = "[personal data]", "[personal data]"
+    if pii["handling"] == "leave out":
+        out.frame = out.frame.drop(columns=cols)
+        for c in cols:
+            out.names.pop(c, None)
+        out.steps.append({"step": "personal", "done": True, "columns": cols,
+                          "why": "the person said leave personal columns out"})
+        return
+    for c in cols:
+        codes = {}
+        for v in out.frame[c]:
+            if v is not None and not (isinstance(v, float) and v != v) and v not in codes:
+                codes[v] = f"{c}_{len(codes) + 1:04d}"
+        out.frame[c] = pd.Series([codes.get(v) if v is not None else None for v in out.frame[c]], dtype=object)
+    out.steps.append({"step": "personal", "done": True, "columns": cols,
+                      "why": "masked as the person said: each value replaced by a code, the same value by the same code"})
 
 
 # ---------------------------------------------------------------- Step 2: table shape
