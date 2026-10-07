@@ -16,7 +16,14 @@ CURRENCIES = {"₹": "INR", "rs": "INR", "rs.": "INR", "inr": "INR", "rupees": "
 UNITS = {"kg", "g", "gm", "gms", "mg", "lb", "lbs", "oz", "t", "km", "m", "cm", "mm", "mi", "ft", "in", "l", "ltr",
          "ml", "sqft", "sq ft", "sq m", "sqm", "acre", "acres", "ha", "hrs", "hr", "h", "min", "mins", "sec", "s",
          "days", "yrs", "years", "pcs", "nos", "units", "kwh", "w", "kw", "mw", "°c", "c", "mbps", "gb", "mb"}
-_UNIT_WORDS = "|".join(sorted((re.escape(u) for u in UNITS), key=len, reverse=True))
+# Spelled-out units are the same unit ('12.0 ounce' and '12.0 oz.' in one column are both oz).
+UNIT_SYNONYMS = {"ounce": "oz", "ounces": "oz", "fl oz": "oz", "kilogram": "kg", "kilograms": "kg", "kgs": "kg",
+                 "gram": "g", "grams": "g", "litre": "l", "litres": "l", "liter": "l", "liters": "l", "ltrs": "l",
+                 "millilitre": "ml", "milliliter": "ml", "pound": "lb", "pounds": "lb", "inch": "in", "inches": "in",
+                 "metre": "m", "metres": "m", "meter": "m", "meters": "m", "kilometre": "km", "kilometer": "km",
+                 "centimetre": "cm", "centimeter": "cm", "hour": "hr", "hours": "hr", "minute": "min",
+                 "minutes": "min", "second": "sec", "seconds": "sec", "piece": "pcs", "pieces": "pcs"}
+_UNIT_WORDS = "|".join(sorted((re.escape(u) for u in UNITS | set(UNIT_SYNONYMS)), key=len, reverse=True))
 NUMBER_UNIT = re.compile(rf"[-+]?[\d.,]*\d\s*({_UNIT_WORDS})\.?", re.I)
 
 _PREFIX = re.compile(r"^(₹|rs\.?|inr|\$|usd|€|eur|£|gbp)\s*", re.I)
@@ -46,7 +53,7 @@ def parse_number(text: str, decimal: str | None = None):
     m = _SUFFIX.search(s)
     if m and m.start() > 0:
         word = m.group(1).lower()
-        found = CURRENCIES.get(word) or ("%" if word == "%" else word)
+        found = CURRENCIES.get(word) or ("%" if word == "%" else UNIT_SYNONYMS.get(word, word))
         if unit and found != unit:
             return None                                   # '₹12 kg': two units, not a plain number
         unit, s = found, s[:m.start()]

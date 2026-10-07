@@ -22,6 +22,7 @@ from collections import Counter
 from analyst.columns import DATE_FORMATS, DATETIME_FORMATS, _as_float, _date_format, looks_like_dates
 from analyst.places import place_codes, place_names
 from analyst.values import NUMBER_UNIT as _NUMBER_UNIT
+from analyst.values import parse_number
 from analyst.vocab import CATEGORY_WORDS, GIVEN_NAMES, ORDERED_SCALES, YES_NO
 
 _PLAIN_NUM = re.compile(r"[-+]?\d+(\.\d+)?")
@@ -312,6 +313,20 @@ def _label(col, values):
         nums = sorted(int(v) for v in distinct)
         if nums[-1] - nums[0] == n - 1:
             return "id", "unique whole numbers counting up one by one", None
+    if storage == "string" and n >= 10 and "leading_zeros" not in col.flags:
+        # Numbers written with symbols ('₹19,875.46' among plain amounts) are quantities, however
+        # unique: a value with a fraction or a currency is never an identifier (Part 2 exam, h1).
+        read = [parse_number(v) for v in sample]
+        ok = [r for r in read if r is not None]
+        if ok and len(ok) >= 0.95 * len(sample):
+            units = {u for _, u, _ in ok if u}
+            fractions = sum(1 for _, _, whole in ok if not whole)
+            if units or fractions >= 0.5 * len(ok):
+                if units & {"INR", "USD", "EUR", "GBP"} or words & _MONEY_WORDS:
+                    return "currency", f"{len(ok)}/{len(sample)} values are amounts once ₹, Rs., $ or grouping is removed", None
+                if units == {"%"} or words & _PCT_WORDS:
+                    return "percentage", "values are numbers with a % sign", None
+                return "measure", f"{len(ok)}/{len(sample)} values are numbers once symbols are removed", None
     if storage == "string" and n >= 10 and nd >= 0.9 * n and _share(
             distinct, lambda v: bool(re.search(r"\d", v)) and len(v.split()) <= 2 and len(v) <= 24) >= 0.9:
         return "id", "unique short codes containing digits", None
@@ -332,8 +347,10 @@ def _label(col, values):
     # text: long or wordy values; nominal: a small set of repeated labels
     avg_words = sum(len(v.split()) for v in distinct) / nd
     # A number followed by a unit ('24.9 kg', '12.0 oz.', '5 pcs') is a measurement, whatever the header.
-    with_unit = _share(sample, lambda v: bool(_NUMBER_UNIT.fullmatch(v.strip())))
-    number_or_unit = _share(sample, lambda v: bool(_NUMBER_UNIT.fullmatch(v.strip()) or _PLAIN_NUM.fullmatch(v.strip())))
+    # Shares of rows, not of spellings: beers has 25 spellings of its can sizes, 8 of them with a
+    # product name after the unit, but those 8 are 6% of the rows (Part 2 exam).
+    with_unit = _share(rows_sample, lambda v: bool(_NUMBER_UNIT.fullmatch(v.strip())))
+    number_or_unit = _share(rows_sample, lambda v: bool(_NUMBER_UNIT.fullmatch(v.strip()) or _PLAIN_NUM.fullmatch(v.strip())))
     if with_unit >= 0.3 and number_or_unit >= 0.9:   # '24.9 kg' and '3.0' in one column: still weights
         unit = Counter(_NUMBER_UNIT.fullmatch(v.strip()).group(1).lower().rstrip(".") for v in sample
                        if _NUMBER_UNIT.fullmatch(v.strip())).most_common(1)[0][0]

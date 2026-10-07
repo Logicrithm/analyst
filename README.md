@@ -8,7 +8,7 @@ Different models handle different jobs; code does the measuring.
 | Part | What it does | Status |
 |---|---|---|
 | 1. Pre-analysis | Works out what the data is before any analysis: file, columns, grain, goal | done |
-| 2. Cleaning | Formats, missing codes and types fixed; typos, conflicts and impossible values proposed and applied only with your yes; every change logged | **in progress** (final exam left) |
+| 2. Cleaning | Formats, missing codes and types fixed; typos, conflicts and impossible values proposed and applied only with your yes; every change logged | done |
 | 3. Exploration | | not started |
 | 4. Features | | not started |
 | 5. Modelling | | not started |
