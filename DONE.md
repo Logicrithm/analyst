@@ -459,3 +459,22 @@ by default, because the evidence for a safe automatic bar is one real dataset (t
   Raha beers-type errors. Typos and conflicts: reported, no target. Source conflicts (flights): expected
   near 0, reported
 - Final exam: the generated holdout and the Raha check half, run once, rules written first
+
+## Part 2 final exam (rules written 2026-10-08, before any run)
+What Part 2 was never tuned on: the 3 generated holdout files (h1 combined 1,500 rows with dirt after
+row 1,000; h2 look-alike traps; h3 European semicolon file) and Raha's check half (beers, flights,
+hospital, movies), real dirty files with hand-cleaned answers.
+- Suites, each run exactly once: `clean-holdout` (as a person who says yes to every proposal and keeps
+  personal columns: measures what a confirmed cleaning gets right) and `raha-check` (no person:
+  duplicates kept so rows line up, personal columns kept, judgement fixes proposed but not applied)
+- Pass marks, from the targets above, decided before building and not changed now:
+  1. Harm: holdout, right cells made wrong = 0 (kept_right 100%, traps 100%). Raha, applied changes
+     at least 95% right (raha_changes_right), and kept_right per dataset reported
+  2. Mechanical fixes (formats, missing codes, units, dates, yes/no, case, spaces) at least 90% on the
+     holdout, each kind reported
+  3. Reported, no mark: typos, conflicts, impossible values; Raha fixed per dataset (flights is mostly
+     conflicting sources, expected near 0); Raha proposals' precision
+- The first numbers are the result and are written here unchanged. Only then are misses looked at;
+  any fix afterwards is marked "after the exam", and these files stop counting as unseen
+- Said now: 3 generated files and 4 real ones is a small exam; Raha's check half holds the
+  format-heavy beers file and the typo-heavy hospital file, which nothing so far was tuned on
