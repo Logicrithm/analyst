@@ -258,6 +258,10 @@ def _impossible(out, record):
 
 
 def _outliers(out, record):
+    """Values far from the rest, flagged only. Non-negative numbers are compared on a log scale
+    (log(1+x), so zeros are fine): money and counts spread over orders of magnitude. If more than a
+    very few values in a column look far out, the column is heavy-tailed, not full of outliers:
+    one note for the column instead of a flag per cell (the owner's RBI file had 311 such flags)."""
     marked = {(p["row"], p["column"]) for p in out.proposals}
     for col in out.frame.columns:
         meaning, _ = _meaning(out, record, col)
@@ -266,22 +270,30 @@ def _outliers(out, record):
         s = out.frame[col].dropna().astype(float)
         if len(s) < 20 or s.nunique() < 10:
             continue
-        logged = bool((s > 0).all())
-        x = s.map(math.log10) if logged else s
+        # A log scale only for values spread over orders of magnitude: on an even 0-590 column, a log
+        # makes 0 look extreme.
+        logged = bool((s >= 0).all()) and s.quantile(0.99) >= 10 * max(s.median(), 1e-9)
+        x = s.map(math.log1p) if logged else s
         med = x.median()
         mad = (x - med).abs().median() * 1.4826
         if not mad:
             continue
+        z = (x - med).abs() / mad
+        far = [i for i in z[z > OUTLIER_Z].index if (i, col) not in marked]
+        if not far:
+            continue
+        if len(far) > max(1, 0.005 * len(s)):
+            out.steps.append({"step": "outliers", "done": False, "column": col,
+                              "why": f"{len(far)} values are far from the usual {s.median():g}: the column is "
+                                     "heavy-tailed, so no single value is flagged"})
+            continue
         typical = s.median()
-        for i, v in out.frame[col].items():
-            if pd.isna(v) or (i, col) in marked:
-                continue
-            z = abs((math.log10(v) if logged else v) - med) / mad
-            if z > OUTLIER_Z:
-                ratio = v / typical if typical else float("inf")
-                out.flags.append({"row": i, "column": col, "flag": "outlier",
-                                  "evidence": f"{v:g} is far from the usual {typical:g} (about {ratio:.3g} times; "
-                                              f"robust z {z:.1f}); flagged, not changed"})
+        for i in far:
+            v = float(out.frame.at[i, col])
+            ratio = v / typical if typical else float("inf")
+            out.flags.append({"row": i, "column": col, "flag": "outlier",
+                              "evidence": f"{v:g} is far from the usual {typical:g} (about {ratio:.3g} times; "
+                                          f"robust z {float(z[i]):.1f}); flagged, not changed"})
 
 
 def find_suspicious(out, record, confirm_all: bool = False, answers: dict | None = None) -> None:
@@ -289,16 +301,31 @@ def find_suspicious(out, record, confirm_all: bool = False, answers: dict | None
     _entity_conflicts(out)
     _impossible(out, record)
     _outliers(out, record)
-    said = answers or {}
     for p in out.proposals:
-        yes = confirm_all or said.get(p["group"]) == "yes"
-        if not yes or (p["proposed"] is None and p["kind"] == "entity_conflict"):
+        p.setdefault("family", p["group"] if p["kind"] == "entity_conflict" else f"{p['kind']}s:{p['column']}")
+    apply_proposals(out, answers or {}, confirm_all)
+
+
+def apply_proposals(out, answers: dict, confirm_all: bool = False) -> int:
+    """Apply the proposals the person said yes to, by their own group ('typo:city:Bangaluru') or by
+    their family ('typos:city', every typo in that column). Returns how many were applied now."""
+    applied = 0
+    for p in out.proposals:
+        if p["applied"]:
+            continue
+        yes = confirm_all or answers.get(p["group"]) == "yes" or answers.get(p.get("family")) == "yes"
+        if not yes or p["proposed"] is None and p["kind"] == "entity_conflict":
             continue                                       # unclear conflicts are never applied
         before = out.frame.at[p["row"], p["column"]]
         out.frame.at[p["row"], p["column"]] = p["proposed"]
         p["applied"] = True
+        applied += 1
         out.changes.append({"row": p["row"], "origin": p["origin"], "column": p["column"], "before": before,
                             "after": p["proposed"], "rule": f"{p['kind']} (confirmed)", "evidence": p["evidence"]})
-    out.steps.append({"step": "suspicious", "done": True,
-                      "why": f"{len(out.proposals)} proposals ({sum(p['applied'] for p in out.proposals)} applied), "
-                             f"{sum(f['flag'] == 'outlier' for f in out.flags)} outliers flagged"})
+    step = next((x for x in out.steps if x["step"] == "suspicious"), None)
+    if step is None:
+        step = {"step": "suspicious", "done": True}
+        out.steps.append(step)
+    step["why"] = (f"{len(out.proposals)} proposals ({sum(p['applied'] for p in out.proposals)} applied), "
+                   f"{sum(f['flag'] == 'outlier' for f in out.flags)} outliers flagged")
+    return applied
