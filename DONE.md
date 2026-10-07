@@ -499,3 +499,43 @@ By the marks written before the run:
    errors fixed; how many of those are mechanical is looked at below
 3. Reported: typos proposed right on real data (71/72); conflicts less precise on real data (81.7%,
    against 600/600 on the build half)
+
+### The misses, and what was done after the exam (these files no longer count as unseen)
+- Holdout number formats (100 misses, one column): h1's amounts are almost all different, so Part 1
+  called the column an id ("unique short codes containing digits"), and cleaning never turns ids into
+  numbers. [x] Fixed in Part 1: values that are numbers once ₹, %, units or grouping are removed, with a
+  currency/unit on some or fractions on most, are money / percent / measure, never ids. After: number
+  formats 160/160, units 2/2, the whole holdout 100%
+- Beers can sizes ('12.0 ounce', '16.0 oz.'): [x] spelled-out units are the same unit (ounce = oz,
+  litre = l, ...); [x] Part 1's unit rule counted spellings, not rows (17 of 25 spellings, but 94% of
+  rows): now rows, the same lesson as Step 3's '12x'. Still kept as text by cleaning, on purpose: 6% of
+  the rows carry a product name after the unit ('12.0 oz. Alumi-Tek'), under the 95% bar, and the log
+  says so. Lowering the bar would empty more cells to force it through
+- Beers 'Aurora IN' in city with the state cell empty: a value that spilled into the next column. A new
+  kind of fix; not built. Hospital: typos where letters became 'x' were proposed 72 times, 71 right,
+  and not applied (no person in this run: by design); typos inside numbers (phone, zip) are not
+  looked for. Movies and flights: different sources disagree; out of reach, as expected
+- Entity conflicts were 81.7% right on real data: a city name is not an entity (Springfield is in
+  several states), and a few Alaska rows in an Alabama file are real. [x] No proposal when the same
+  combination appears in 2+ rows, or when another strong fact of the table backs the current value
+  (the brewery's state, the hospital's state). After: unseen half 294/321 = 91.6%, build half 373/373.
+  The cost, honestly: fewer right proposals (build 600 -> 373, unseen 317 -> 294)
+- The grader had to be made fair on units, and checked before trusting it: Raha's answers turn beers'
+  '12.0 oz' into '12' but keep movies' '109 min' as written. Reading units everywhere would have hidden
+  2,963 real beers errors (measured); not reading them counted 6,901 movies cells as harmed when the
+  cleaner had turned '109 min' into 109 with the unit 'min'. Now whether a cell is an error is decided
+  from the text as written, whether an output is right by meaning, and a cell counts as fixed only if
+  the output changed
+- After all of the above (not blind): holdout 100% on every measure (number formats 160/160, units 2/2,
+  harm 0, traps 305/305). Raha check half: right cells kept right on all four (beers 22,148, flights
+  11,713, hospital 19,491, movies 118,629), changes right 13,099/13,099, emptied cells that were wrong
+  1,307/1,307, typo proposals 71/71, conflicts 294/321 = 91.6%; fixed without a person: beers 38.9%,
+  movies 78.6%, flights 0%, hospital 0% (its typos wait for a yes). Build half: tax unharmed, conflicts
+  373/373. Part 1 benchmarks unchanged. 519 tests pass
+
+## Part 2 status
+Done. `python -m analyst clean <file>` gives a typed, logged, reversible cleaning that never made a right
+cell wrong on any test or benchmark file. Known limits Part 3 must not trust blindly: judgement fixes
+are only proposals (hospital-style typos stay until someone says yes); values spilled into the next
+column ('Aurora IN'), typos inside numbers, and different sources disagreeing are not handled; a column
+with more than 5% unreadable values stays text (beers can sizes); anything listed in open questions

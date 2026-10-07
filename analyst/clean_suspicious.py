@@ -195,9 +195,18 @@ def _entity_conflicts(out, record=None):
             # the same way ('ARCADIA-*' twice), the majority is the error.
             clear = (fa.map(size * share).fillna(0) >= 3) & (fa.map(share).fillna(0) >= 0.75)
             odd = (fa.notna() & fb.notna() & clear & (fb.astype(object) != usual_b.astype(object))).fillna(False)
+            pairs = frame.groupby([a, b], dropna=True).size() if odd.any() else None
             for i in odd[odd].index:
                 va, vb = _plain(frame.at[i, a]), _plain(frame.at[i, b])
                 if (i, b) in seen or (i, a) in seen:
+                    continue
+                # A combination seen in several rows is real, not a slip (several Alaska rows in a mostly
+                # Alabama file; Springfield in two states). And if another strong fact of the table backs
+                # the current value (the brewery's state), the evidence is split: no proposal either.
+                if pairs.get((frame.at[i, a], frame.at[i, b]), 0) >= 2:
+                    continue
+                rest = [c for c in frame.columns if c not in (a, b) and pd.notna(frame.at[i, c])]
+                if any(usual(c, b, _plain(frame.at[i, c])) == vb for c in rest):
                     continue
                 evidence = f"{a} {va!r} goes with {b} {top[va]!r} in {share[va]:.0%} of its {size[va]} rows"
                 other = _plain(usual(b, a, vb))

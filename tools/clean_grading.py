@@ -29,6 +29,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from analyst.values import parse_number
+
 ROOT = Path(__file__).resolve().parents[1]
 CLEAN = ROOT / "testdata" / "clean"
 RAHA = ROOT / "external" / "raha" / "datasets"
@@ -156,10 +158,13 @@ _TIME12 = re.compile(r"(\d{1,2}):(\d{2})\s*([ap])\.?\s*m\.?", re.I)
 _YES, _NO = {"y", "yes", "true", "t"}, {"n", "no", "false", "f"}
 
 
-def raha_norm(v):
+def raha_norm(v, units: bool = False):
     """Raha's clean files are text; compare meaning, not spelling: numbers as numbers, '10:30 p.m.' as
     22:30, Y and True as yes, 'NaN' as missing, and case ignored (measured 2026-10-06: Raha corrects
-    no error by case alone, 0 of 122,167 in the build half, so ignoring case hides no error there)."""
+    no error by case alone, 0 of 122,167 in the build half, so ignoring case hides no error there).
+    units=True also reads '109 min' as 109: Raha is inconsistent about units (its beers answers turn
+    '12.0 oz' into '12', its movies answers keep '109 min'), so whether a cell is an error is decided
+    without units, and whether an output is right is decided with them."""
     if _missing(v):
         return None
     if hasattr(v, "item") and not isinstance(v, str):
@@ -183,6 +188,9 @@ def raha_norm(v):
     if m:
         h = int(m.group(1)) % 12 + (12 if m.group(3).lower() == "p" else 0)
         return f"{h:02d}:{m.group(2)}"
+    with_unit = parse_number(s) if units else None      # '109 min' is 109 minutes, '$12' is 12 dollars
+    if with_unit is not None and with_unit[1] is not None:
+        return round(float(with_unit[0]), 6)
     folded = s.casefold()
     return "yes" if folded in _YES else "no" if folded in _NO else folded
 
@@ -204,14 +212,15 @@ def grade_raha(card, dataset: str, out, snake) -> None:
         o_col = out.frame[col].tolist() if ok and col is not None else d_col   # a dropped column changed nothing
         for d, c, o in zip(d_col, c_col, o_col if ok else d_col):
             nd, nc, no = raha_norm(d), raha_norm(c), raha_norm(o)
+            uc, uo = raha_norm(c, units=True), raha_norm(o, units=True)     # right or not: by meaning
             if not ok:
-                no = ("shape wrong",)
+                no = uo = ("shape wrong",)
             if nd == nc:
-                card.check(f"raha_kept_right:{dataset}", dataset, nc, no)
-            else:
-                card.check(f"raha_fixed:{dataset}", dataset, nc, no)
+                card.check(f"raha_kept_right:{dataset}", dataset, uc, uo)
+            else:                                 # an error is fixed only if the output changed
+                card.check(f"raha_fixed:{dataset}", dataset, uc, uo if no != nd else ("unchanged", d))
             if no != nd and no is not None:      # a claimed correction: is it the right value?
-                card.check("raha_changes_right", f"{dataset} :: {header} {d!r}", nc, no)
+                card.check("raha_changes_right", f"{dataset} :: {header} {d!r}", uc, uo)
             elif no != nd:                        # emptied (missing code or unreadable): was it really wrong?
                 card.check("raha_emptied_were_wrong", f"{dataset} :: {header} {d!r}", True, nd != nc)
     if not ok:
@@ -227,4 +236,5 @@ def grade_raha(card, dataset: str, out, snake) -> None:
         where = f"{dataset} :: {p['kind']} {p['column']} {d!r} -> {p['proposed']!r}"
         card.check(f"raha_proposed_cell_wrong:{p['kind']}", where, True, raha_norm(d) != raha_norm(c))
         if p["proposed"] is not None:
-            card.check(f"raha_proposed_value_right:{p['kind']}", where, raha_norm(c), raha_norm(p["proposed"]))
+            card.check(f"raha_proposed_value_right:{p['kind']}", where, raha_norm(c, units=True),
+                       raha_norm(p["proposed"], units=True))
