@@ -413,7 +413,23 @@ by default, because the evidence for a safe automatic bar is one real dataset (t
       5,000 tax rows)
 
 ## Step 5 — ask the person
-- [ ] Proposals grouped (one question per pattern, not per cell), each with evidence and a default
+- [x] Proposals grouped (one question per pattern, not per cell), each with evidence, examples, the
+      number of rows and a default (`analyst/clean_ask.py`). Patterns: each misspelling, or all of a
+      column's misspellings when there are more than 5; all rows where one column disagrees with another;
+      all impossible values of a column. The default is always "no": nothing changes without a yes
+- [x] `clean_with_person(path, ask)`: Part 1's questions first, then the cleaning questions, with the same
+      `ask` (terminal, re-asking unclear replies, or a saved answers file). Every question, answer and
+      whether it was confirmed is kept in `asked`; conflicts the table can't settle are listed, not asked
+- [x] Step 4 split into finding and applying, so answers can come after the questions are seen
+- [x] Working check on real files: Titanic, the owner's RBI file and Raha rayyan get no cleaning questions;
+      the 5,000-row tax slice gets one ('AK-*' -> 'AK', 4 rows). The same check showed the outlier flags
+      were noise (311 on the 63-row RBI file, 140 on Titanic): heavy-tailed columns are now one note
+      each, cells are flagged only when at most 1 (or 0.5% of rows) is far out, on a log(1+x) scale for
+      non-negative numbers spread over orders of magnitude (99th percentile at least 10x the median: a
+      test caught a log scale making 0 look extreme in an even 0-590 column). Now 0 cell flags on those
+      files; the planted huge bill is still flagged
+- Tests: 506 of 507 passed in the full run; the one failure was the false flag above, fixed; the 111
+  cleaning tests pass after it
 
 ## Step 6 — output
 - [ ] `python -m analyst clean <intake record>`: the cleaned table (Parquet, keeps types, plus CSV),

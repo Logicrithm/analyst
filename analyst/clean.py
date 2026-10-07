@@ -38,6 +38,8 @@ class Cleaned:
     flags: list[dict] = field(default_factory=list)    # row, column, flag, evidence (outliers: flagged, never changed)
     origin: list = field(default_factory=list)         # for each clean row, the reader's row it came from
     raw: pd.DataFrame | None = field(default=None, repr=False)   # typed cells (Excel, JSON, Parquet), same shape
+    asked: list[dict] = field(default_factory=list)    # cleaning questions: id, question, answer, confirmed
+    intake: dict | None = field(default=None, repr=False)        # the intake record this cleaning started from
 
 
 def clean_name(name: str) -> str:
