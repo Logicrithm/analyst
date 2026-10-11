@@ -539,3 +539,62 @@ cell wrong on any test or benchmark file. Known limits Part 3 must not trust bli
 are only proposals (hospital-style typos stay until someone says yes); values spilled into the next
 column ('Aurora IN'), typos inside numbers, and different sources disagreeing are not handled; a column
 with more than 5% unreadable values stays text (beers can sizes); anything listed in open questions
+
+---
+
+# Part 3 (exploration) — definition of done
+Written 2026-10-11, before building. Research: docs/research/notes/exploration.md. Input: the clean,
+typed table and records from Part 2 (`output/clean/<file>/`), and the person's goal from Part 1.
+
+## Rules (decided now; the owner can overrule any of them)
+1. The plan is fixed by rules before results are seen: the goal type (descriptive, diagnostic,
+   predictive, prescriptive, causal) and the column types decide which summaries and comparisons run.
+   Nothing is added because it "looks interesting"
+2. Every relationship tested is counted; the false discovery rate is held at 5% across all of them
+3. Predictive goals: split first (by time if there is a time column, else at random, 80/20, fixed seed),
+   explore the training part only, record the split for Part 5. Other goals use all rows
+4. Every number carries its count; every comparison an effect size and a 95% interval
+5. A relationship is reported only after checks: a rank-based measure agrees, it survives without the
+   most extreme 1% of rows, it does not reverse inside the groups of a likely confounder; small groups
+   (under 30 rows) are labelled
+6. Words follow the design: "goes with", never "causes", except for a randomised experiment
+7. Missing values are described (how many, and whether they go with other columns), never filled
+8. Everything stays on this computer
+
+## Step 1 — test tables with planted findings
+- [ ] Generated tables where the true findings are known: a group difference, a numeric correlation, a
+      category association, a trend, a seasonal pattern, an experiment effect, missing values that go
+      with a group; traps: a Simpson reversal, a correlation made by one extreme point, a confounded
+      correlation, and pure-noise tables (many columns, nothing real); split dev / holdout
+- [ ] Real facts to reproduce exactly: Titanic survival by sex and by class (published figures)
+- [ ] A grader: planted findings found with the right direction, false findings on noise, traps caught,
+      every number checked against an independent reference computation
+
+## Step 2 — profile every column
+- [ ] Counts, missing, centre, spread, quantiles, top values, units carried from Part 2, time coverage;
+      every number equal to the reference computation
+
+## Step 3 — relationships
+- [ ] The right measure for each pair of column types, with an effect size, a 95% interval and a
+      p-value; the false discovery rate held at 5% across all pairs tested
+
+## Step 4 — checks before reporting
+- [ ] Rank-based agreement, the extreme-1% test, Simpson reversals inside likely confounders, small groups
+
+## Step 5 — the goal decides the plan
+- [ ] Descriptive: totals, shares and trends by the grain and the columns the goal names. Diagnostic:
+      what differs between groups / what goes with the outcome. Predictive: the split, then the target
+      and what goes with it in the training part. Causal: the experiment's difference with its interval,
+      or associations with the causal warning
+
+## Step 6 — findings and output
+- [ ] Findings in plain words, ranked by size and relevance to the goal, each with its numbers and
+      caveats; an exploration record with a fixed schema; `python -m analyst explore <file>`
+
+## Measured, with targets set now
+- Numbers: 100% equal to independent reference computations on the dev tables
+- Planted findings found with the right direction: at least 90% on dev
+- Pure noise: tables where any relationship is reported, at most 5% (that is what a 5% rate allows)
+- Traps: Simpson reversals and one-point correlations caught, at least 90% each
+- Titanic's published survival figures reproduced exactly
+- Final exam: the generated holdout, run once, rules written first
