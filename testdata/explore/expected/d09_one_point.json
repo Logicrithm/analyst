@@ -1,0 +1,64 @@
+{
+ "name": "d09_one_point",
+ "file": "d09_one_point.csv",
+ "split": "dev",
+ "trap": "no relationship at all; one extreme row makes Pearson r about 0.9",
+ "goal": "Does rainfall go with yield?",
+ "answers": {
+  "goal": "Does rainfall go with yield?",
+  "pii": "keep"
+ },
+ "findings": [],
+ "must_not": [
+  {
+   "kind": "correlation",
+   "columns": [
+    "rainfall_mm",
+    "yield_kg"
+   ]
+  }
+ ],
+ "traps": [
+  {
+   "kind": "one_point",
+   "columns": [
+    "rainfall_mm",
+    "yield_kg"
+   ]
+  }
+ ],
+ "reference": {
+  "id": {
+   "type": "category",
+   "n": 120,
+   "missing": 0,
+   "distinct": 120,
+   "top": "R000",
+   "top_count": 1
+  },
+  "rainfall_mm": {
+   "type": "number",
+   "n": 120,
+   "missing": 0,
+   "mean": 52.93833333333334,
+   "median": 49.8,
+   "std": 33.61680297971583,
+   "min": 21.5,
+   "max": 400.0,
+   "q25": 43.4,
+   "q75": 57.075
+  },
+  "yield_kg": {
+   "type": "number",
+   "n": 120,
+   "missing": 0,
+   "mean": 217.23,
+   "median": 202.85,
+   "std": 166.59089658060373,
+   "min": 129.3,
+   "max": 2000.0,
+   "q25": 183.02499999999998,
+   "q75": 222.475
+  }
+ }
+}

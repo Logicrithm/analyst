@@ -1,0 +1,45 @@
+{
+ "name": "d05_seasonal",
+ "file": "d05_seasonal.csv",
+ "split": "dev",
+ "trap": "use peaks every June and dips every December; no trend",
+ "goal": "What is the pattern in monthly electricity use?",
+ "answers": {
+  "goal": "What is the pattern in monthly electricity use?",
+  "pii": "keep"
+ },
+ "findings": [
+  {
+   "kind": "seasonal",
+   "columns": [
+    "month",
+    "electricity_kwh"
+   ],
+   "period": "year"
+  }
+ ],
+ "must_not": [],
+ "traps": [],
+ "reference": {
+  "month": {
+   "type": "category",
+   "n": 72,
+   "missing": 0,
+   "distinct": 72,
+   "top": "2019-01-01",
+   "top_count": 1
+  },
+  "electricity_kwh": {
+   "type": "number",
+   "n": 72,
+   "missing": 0,
+   "mean": 992.1097222222221,
+   "median": 968.75,
+   "std": 177.29305981644256,
+   "min": 722.4,
+   "max": 1299.2,
+   "q25": 814.5,
+   "q75": 1163.6
+  }
+ }
+}

@@ -1,0 +1,101 @@
+{
+ "name": "d02_correlations",
+ "file": "d02_correlations.csv",
+ "split": "dev",
+ "trap": "ad spend goes with visits (r about 0.7), price against units (r about -0.5)",
+ "goal": "Which factors are associated with more visits and units sold?",
+ "answers": {
+  "goal": "Which factors are associated with more visits and units sold?",
+  "pii": "keep"
+ },
+ "findings": [
+  {
+   "kind": "correlation",
+   "columns": [
+    "ad_spend",
+    "visits"
+   ],
+   "direction": "+"
+  },
+  {
+   "kind": "correlation",
+   "columns": [
+    "price",
+    "units"
+   ],
+   "direction": "-"
+  }
+ ],
+ "must_not": [
+  {
+   "kind": "correlation",
+   "columns": [
+    "ad_spend",
+    "price"
+   ]
+  }
+ ],
+ "traps": [],
+ "reference": {
+  "week": {
+   "type": "number",
+   "n": 300,
+   "missing": 0,
+   "mean": 150.5,
+   "median": 150.5,
+   "std": 86.74675786448736,
+   "min": 1.0,
+   "max": 300.0,
+   "q25": 75.75,
+   "q75": 225.25
+  },
+  "ad_spend": {
+   "type": "number",
+   "n": 300,
+   "missing": 0,
+   "mean": 49.54553333333333,
+   "median": 49.400000000000006,
+   "std": 27.738272137719324,
+   "min": 1.18,
+   "max": 99.6,
+   "q25": 27.14,
+   "q75": 72.475
+  },
+  "visits": {
+   "type": "number",
+   "n": 300,
+   "missing": 0,
+   "mean": 170.47566666666665,
+   "median": 168.45,
+   "std": 120.59353982440419,
+   "min": -134.1,
+   "max": 508.3,
+   "q25": 90.375,
+   "q75": 238.875
+  },
+  "price": {
+   "type": "number",
+   "n": 300,
+   "missing": 0,
+   "mean": 100.96633333333334,
+   "median": 99.655,
+   "std": 29.11318329142468,
+   "min": 50.16,
+   "max": 149.13,
+   "q25": 75.385,
+   "q75": 127.66499999999999
+  },
+  "units": {
+   "type": "number",
+   "n": 300,
+   "missing": 0,
+   "mean": 252.69800000000004,
+   "median": 250.10000000000002,
+   "std": 64.84121688677548,
+   "min": 90.9,
+   "max": 427.0,
+   "q25": 209.325,
+   "q75": 299.1
+  }
+ }
+}

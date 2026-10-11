@@ -1,0 +1,125 @@
+{
+ "name": "h1_mixed",
+ "file": "h1_mixed.csv",
+ "split": "holdout",
+ "trap": "three planted findings among noise columns",
+ "goal": "What goes with higher revenue and renewals?",
+ "answers": {
+  "goal": "What goes with higher revenue and renewals?",
+  "pii": "keep"
+ },
+ "findings": [
+  {
+   "kind": "correlation",
+   "columns": [
+    "spend",
+    "revenue"
+   ],
+   "direction": "+"
+  },
+  {
+   "kind": "group_difference",
+   "columns": [
+    "zone",
+    "revenue"
+   ],
+   "direction": "+",
+   "high": "C"
+  },
+  {
+   "kind": "association",
+   "columns": [
+    "tier",
+    "renewed"
+   ]
+  }
+ ],
+ "must_not": [
+  {
+   "kind": "association",
+   "columns": [
+    "noise_2",
+    "renewed"
+   ]
+  }
+ ],
+ "traps": [],
+ "reference": {
+  "account": {
+   "type": "category",
+   "n": 800,
+   "missing": 0,
+   "distinct": 800,
+   "top": "A0000",
+   "top_count": 1
+  },
+  "zone": {
+   "type": "category",
+   "n": 800,
+   "missing": 0,
+   "distinct": 3,
+   "top": "A",
+   "top_count": 271
+  },
+  "spend": {
+   "type": "number",
+   "n": 800,
+   "missing": 0,
+   "mean": 49.5111,
+   "median": 49.435,
+   "std": 23.75649921302744,
+   "min": 10.03,
+   "max": 89.97,
+   "q25": 29.285,
+   "q75": 70.30250000000001
+  },
+  "revenue": {
+   "type": "number",
+   "n": 800,
+   "missing": 0,
+   "mean": 238.50383749999997,
+   "median": 238.315,
+   "std": 87.13662596968234,
+   "min": -3.09,
+   "max": 488.73,
+   "q25": 173.26500000000001,
+   "q75": 300.74
+  },
+  "tier": {
+   "type": "category",
+   "n": 800,
+   "missing": 0,
+   "distinct": 2,
+   "top": "silver",
+   "top_count": 546
+  },
+  "renewed": {
+   "type": "category",
+   "n": 800,
+   "missing": 0,
+   "distinct": 2,
+   "top": "Y",
+   "top_count": 510
+  },
+  "noise_1": {
+   "type": "number",
+   "n": 800,
+   "missing": 0,
+   "mean": 0.021981249999999994,
+   "median": 0.022,
+   "std": 0.969818292412971,
+   "min": -3.302,
+   "max": 3.258,
+   "q25": -0.612,
+   "q75": 0.644
+  },
+  "noise_2": {
+   "type": "category",
+   "n": 800,
+   "missing": 0,
+   "distinct": 3,
+   "top": "r",
+   "top_count": 297
+  }
+ }
+}

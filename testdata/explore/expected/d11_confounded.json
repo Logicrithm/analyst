@@ -1,0 +1,90 @@
+{
+ "name": "d11_confounded",
+ "file": "d11_confounded.csv",
+ "split": "dev",
+ "trap": "ice cream and drownings go together only through temperature",
+ "goal": "Do ice cream sales go with drownings?",
+ "answers": {
+  "goal": "Do ice cream sales go with drownings?",
+  "pii": "keep"
+ },
+ "findings": [
+  {
+   "kind": "correlation",
+   "columns": [
+    "temperature_c",
+    "ice_cream_sales"
+   ],
+   "direction": "+"
+  },
+  {
+   "kind": "correlation",
+   "columns": [
+    "temperature_c",
+    "drownings"
+   ],
+   "direction": "+"
+  }
+ ],
+ "must_not": [],
+ "traps": [
+  {
+   "kind": "confounded",
+   "columns": [
+    "ice_cream_sales",
+    "drownings"
+   ],
+   "by": "temperature_c"
+  }
+ ],
+ "reference": {
+  "day": {
+   "type": "number",
+   "n": 365,
+   "missing": 0,
+   "mean": 183.0,
+   "median": 183.0,
+   "std": 105.5106629682517,
+   "min": 1.0,
+   "max": 365.0,
+   "q25": 92.0,
+   "q75": 274.0
+  },
+  "temperature_c": {
+   "type": "number",
+   "n": 365,
+   "missing": 0,
+   "mean": 27.882465753424658,
+   "median": 27.6,
+   "std": 7.882936046711514,
+   "min": 15.1,
+   "max": 41.9,
+   "q25": 20.9,
+   "q75": 35.1
+  },
+  "ice_cream_sales": {
+   "type": "number",
+   "n": 365,
+   "missing": 0,
+   "mean": 131.26027397260273,
+   "median": 129.0,
+   "std": 34.339300602353546,
+   "min": 61.0,
+   "max": 212.0,
+   "q25": 106.0,
+   "q75": 159.0
+  },
+  "drownings": {
+   "type": "number",
+   "n": 365,
+   "missing": 0,
+   "mean": 3.8445753424657534,
+   "median": 3.77,
+   "std": 1.2888028553428124,
+   "min": 0.41,
+   "max": 7.2,
+   "q25": 2.99,
+   "q75": 4.79
+  }
+ }
+}

@@ -562,13 +562,27 @@ typed table and records from Part 2 (`output/clean/<file>/`), and the person's g
 8. Everything stays on this computer
 
 ## Step 1 — test tables with planted findings
-- [ ] Generated tables where the true findings are known: a group difference, a numeric correlation, a
-      category association, a trend, a seasonal pattern, an experiment effect, missing values that go
-      with a group; traps: a Simpson reversal, a correlation made by one extreme point, a confounded
-      correlation, and pure-noise tables (many columns, nothing real); split dev / holdout
-- [ ] Real facts to reproduce exactly: Titanic survival by sex and by class (published figures)
-- [ ] A grader: planted findings found with the right direction, false findings on noise, traps caught,
-      every number checked against an independent reference computation
+- [x] `testdata/build_explore_cases.py` -> `testdata/explore/`: 12 dev and 4 holdout tables with planted
+      findings (group difference, correlations, category association, trend, yearly cycle, a randomised
+      A/B effect, missing values that go with a district, a churn target with two real drivers) and
+      traps (Simpson's reversal with the real kidney-stone counts, a correlation made by one row, ice
+      cream and drownings through temperature, noise tables with 66 and 325 pairs); reference numbers
+      for every column. Deterministic
+- [x] Every key proved true of its table with textbook formulas in numpy, independent of the explorer
+      (planted: p < 0.001 and the right direction; must-nots weak; traps really traps; noise tables:
+      nothing survives a 5% false discovery rate). The checks found three wrong keys while being
+      written, all fixed: my first Simpson table did not reverse at all, the A/B effect was too small
+      for its size in this draw (p = 0.025), and a 13-week smoothing erased the yearly cycle it was
+      meant to reveal. Broken keys: 6 of 6 caught
+- [x] Titanic's published figures checked against the file: women 233/314, men 109/577; classes 136/216,
+      87/184, 119/491
+- [x] Grader (`tools/explore_grading.py`, `grade.py --suite explore|explore-holdout`): planted findings
+      with the right direction or group, no false claims, traps noticed (a trap counts only if the pair
+      was looked at, not merely left alone), numbers equal to the reference. Fair both ways: an ideal
+      output scores 100%, finding nothing scores 0 on findings, traps and numbers, and a naive explorer
+      that reports everything plainly fails the traps. The floor (`analyst/explore.py`) is the baseline
+- Not yet installed: scipy (statistics). Asked 2026-10-11; the question was cut off when the app quit.
+  Step 1 needed none (numpy only); Steps 2-4 do
 
 ## Step 2 — profile every column
 - [ ] Counts, missing, centre, spread, quantiles, top values, units carried from Part 2, time coverage;

@@ -1,0 +1,111 @@
+{
+ "name": "d12_predictive",
+ "file": "d12_predictive.csv",
+ "split": "dev",
+ "trap": "churners have shorter tenure and more tickets; score_a and segment are noise",
+ "goal": "Predict which customers will churn next month",
+ "answers": {
+  "goal": "Predict which customers will churn next month",
+  "pii": "keep",
+  "target": "churned"
+ },
+ "findings": [
+  {
+   "kind": "group_difference",
+   "columns": [
+    "churned",
+    "tenure_months"
+   ],
+   "direction": "-",
+   "high": "No"
+  },
+  {
+   "kind": "group_difference",
+   "columns": [
+    "churned",
+    "support_tickets"
+   ],
+   "direction": "+",
+   "high": "Yes"
+  }
+ ],
+ "must_not": [
+  {
+   "kind": "group_difference",
+   "columns": [
+    "churned",
+    "score_a"
+   ]
+  },
+  {
+   "kind": "association",
+   "columns": [
+    "segment",
+    "churned"
+   ]
+  }
+ ],
+ "traps": [],
+ "reference": {
+  "customer": {
+   "type": "category",
+   "n": 1000,
+   "missing": 0,
+   "distinct": 1000,
+   "top": "K0000",
+   "top_count": 1
+  },
+  "tenure_months": {
+   "type": "number",
+   "n": 1000,
+   "missing": 0,
+   "mean": 35.67,
+   "median": 36.0,
+   "std": 20.901434639037817,
+   "min": 1.0,
+   "max": 71.0,
+   "q25": 17.0,
+   "q75": 53.0
+  },
+  "support_tickets": {
+   "type": "number",
+   "n": 1000,
+   "missing": 0,
+   "mean": 2.037,
+   "median": 2.0,
+   "std": 1.4743828555720542,
+   "min": 0.0,
+   "max": 8.0,
+   "q25": 1.0,
+   "q75": 3.0
+  },
+  "score_a": {
+   "type": "number",
+   "n": 1000,
+   "missing": 0,
+   "mean": 0.026773999999999985,
+   "median": 0.0185,
+   "std": 0.9695705265373582,
+   "min": -2.859,
+   "max": 3.36,
+   "q25": -0.606,
+   "q75": 0.693
+  },
+  "segment": {
+   "type": "category",
+   "n": 1000,
+   "missing": 0,
+   "distinct": 2,
+   "top": "x",
+   "top_count": 517
+  },
+  "churned": {
+   "type": "category",
+   "n": 1000,
+   "missing": 0,
+   "distinct": 2,
+   "top": "No",
+   "top_count": 630
+  }
+ }
+}

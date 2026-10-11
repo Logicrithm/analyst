@@ -1,0 +1,65 @@
+{
+ "name": "d07_missing_with_group",
+ "file": "d07_missing_with_group.csv",
+ "split": "dev",
+ "trap": "income is missing in 45% of Gaya households against 5% elsewhere",
+ "goal": "Summarise household income by district",
+ "answers": {
+  "goal": "Summarise household income by district",
+  "pii": "keep"
+ },
+ "findings": [
+  {
+   "kind": "missing_with",
+   "columns": [
+    "income",
+    "district"
+   ],
+   "high": "Gaya"
+  }
+ ],
+ "must_not": [],
+ "traps": [],
+ "reference": {
+  "household": {
+   "type": "category",
+   "n": 600,
+   "missing": 0,
+   "distinct": 600,
+   "top": "H0000",
+   "top_count": 1
+  },
+  "district": {
+   "type": "category",
+   "n": 600,
+   "missing": 0,
+   "distinct": 3,
+   "top": "Ranchi",
+   "top_count": 213
+  },
+  "income": {
+   "type": "number",
+   "n": 492,
+   "missing": 108,
+   "mean": 30508.130081300813,
+   "median": 30300.0,
+   "std": 7902.659775470065,
+   "min": 1200.0,
+   "max": 59200.0,
+   "q25": 25350.0,
+   "q75": 36000.0
+  },
+  "members": {
+   "type": "number",
+   "n": 600,
+   "missing": 0,
+   "mean": 4.448333333333333,
+   "median": 4.0,
+   "std": 2.287513588940665,
+   "min": 1.0,
+   "max": 8.0,
+   "q25": 2.75,
+   "q75": 7.0
+  }
+ }
+}

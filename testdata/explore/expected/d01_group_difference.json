@@ -1,0 +1,66 @@
+{
+ "name": "d01_group_difference",
+ "file": "d01_group_difference.csv",
+ "split": "dev",
+ "trap": "North stores sell about 60 more (sd 80); staff numbers are unrelated",
+ "goal": "Why do some regions sell more than others?",
+ "answers": {
+  "goal": "Why do some regions sell more than others?",
+  "pii": "keep"
+ },
+ "findings": [
+  {
+   "kind": "group_difference",
+   "columns": [
+    "region",
+    "sales"
+   ],
+   "direction": "+",
+   "high": "North"
+  }
+ ],
+ "must_not": [],
+ "traps": [],
+ "reference": {
+  "store": {
+   "type": "category",
+   "n": 400,
+   "missing": 0,
+   "distinct": 400,
+   "top": "S000",
+   "top_count": 1
+  },
+  "region": {
+   "type": "category",
+   "n": 400,
+   "missing": 0,
+   "distinct": 4,
+   "top": "East",
+   "top_count": 121
+  },
+  "sales": {
+   "type": "number",
+   "n": 400,
+   "missing": 0,
+   "mean": 514.0143999999999,
+   "median": 515.6700000000001,
+   "std": 87.19027193121144,
+   "min": 288.65,
+   "max": 812.93,
+   "q25": 454.4025,
+   "q75": 567.94
+  },
+  "staff": {
+   "type": "number",
+   "n": 400,
+   "missing": 0,
+   "mean": 10.785,
+   "median": 11.0,
+   "std": 4.764506933124295,
+   "min": 3.0,
+   "max": 19.0,
+   "q25": 7.0,
+   "q75": 15.0
+  }
+ }
+}

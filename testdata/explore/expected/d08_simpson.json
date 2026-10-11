@@ -1,0 +1,71 @@
+{
+ "name": "d08_simpson",
+ "file": "d08_simpson.csv",
+ "split": "dev",
+ "trap": "overall B 83% vs A 78%, but A is better for small stones (93% vs 87%) and for large ones (73% vs 69%)",
+ "goal": "Which treatment works better?",
+ "answers": {
+  "goal": "Which treatment works better?",
+  "pii": "keep"
+ },
+ "findings": [],
+ "must_not": [
+  {
+   "kind": "group_difference",
+   "columns": [
+    "treatment",
+    "success"
+   ],
+   "high": "B",
+   "why": "B looks better overall only because it got the small stones"
+  }
+ ],
+ "traps": [
+  {
+   "kind": "simpson",
+   "columns": [
+    "treatment",
+    "success"
+   ],
+   "confounder": "stone_size"
+  }
+ ],
+ "reference": {
+  "patient": {
+   "type": "category",
+   "n": 700,
+   "missing": 0,
+   "distinct": 700,
+   "top": "P0000",
+   "top_count": 1
+  },
+  "stone_size": {
+   "type": "category",
+   "n": 700,
+   "missing": 0,
+   "distinct": 2,
+   "top": "small",
+   "top_count": 357
+  },
+  "treatment": {
+   "type": "category",
+   "n": 700,
+   "missing": 0,
+   "distinct": 2,
+   "top": "A",
+   "top_count": 350
+  },
+  "success": {
+   "type": "number",
+   "n": 700,
+   "missing": 0,
+   "mean": 0.8028571428571428,
+   "median": 1.0,
+   "std": 0.39812558983956453,
+   "min": 0.0,
+   "max": 1.0,
+   "q25": 1.0,
+   "q75": 1.0
+  }
+ }
+}

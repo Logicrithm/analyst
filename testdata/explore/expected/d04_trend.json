@@ -1,0 +1,45 @@
+{
+ "name": "d04_trend",
+ "file": "d04_trend.csv",
+ "split": "dev",
+ "trap": "sales rise about 0.15 a day (about 110 over two years) under noise of 15",
+ "goal": "How have daily sales changed over time?",
+ "answers": {
+  "goal": "How have daily sales changed over time?",
+  "pii": "keep"
+ },
+ "findings": [
+  {
+   "kind": "trend",
+   "columns": [
+    "date",
+    "sales"
+   ],
+   "direction": "+"
+  }
+ ],
+ "must_not": [],
+ "traps": [],
+ "reference": {
+  "date": {
+   "type": "category",
+   "n": 731,
+   "missing": 0,
+   "distinct": 731,
+   "top": "2024-01-01",
+   "top_count": 1
+  },
+  "sales": {
+   "type": "number",
+   "n": 731,
+   "missing": 0,
+   "mean": 254.29767441860463,
+   "median": 254.9,
+   "std": 35.65039310906456,
+   "min": 166.1,
+   "max": 336.2,
+   "q25": 225.7,
+   "q75": 283.3
+  }
+ }
+}

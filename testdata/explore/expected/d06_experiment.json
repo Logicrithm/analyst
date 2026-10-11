@@ -1,0 +1,63 @@
+{
+ "name": "d06_experiment",
+ "file": "d06_experiment.csv",
+ "split": "dev",
+ "trap": "randomised A/B test: B converts 14% against A's 10%",
+ "goal": "Does the new page B cause more conversions than A?",
+ "answers": {
+  "goal": "Does the new page B cause more conversions than A?",
+  "pii": "keep",
+  "population": "sample"
+ },
+ "findings": [
+  {
+   "kind": "experiment_effect",
+   "columns": [
+    "variant",
+    "converted"
+   ],
+   "direction": "+",
+   "high": "B"
+  }
+ ],
+ "must_not": [],
+ "traps": [],
+ "reference": {
+  "user": {
+   "type": "category",
+   "n": 6000,
+   "missing": 0,
+   "distinct": 6000,
+   "top": "U00000",
+   "top_count": 1
+  },
+  "variant": {
+   "type": "category",
+   "n": 6000,
+   "missing": 0,
+   "distinct": 2,
+   "top": "B",
+   "top_count": 3012
+  },
+  "converted": {
+   "type": "number",
+   "n": 6000,
+   "missing": 0,
+   "mean": 0.11283333333333333,
+   "median": 0.0,
+   "std": 0.3164153262175097,
+   "min": 0.0,
+   "max": 1.0,
+   "q25": 0.0,
+   "q75": 0.0
+  },
+  "device": {
+   "type": "category",
+   "n": 6000,
+   "missing": 0,
+   "distinct": 2,
+   "top": "mobile",
+   "top_count": 3012
+  }
+ }
+}
