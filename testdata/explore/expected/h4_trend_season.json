@@ -1,0 +1,70 @@
+{
+ "name": "h4_trend_season",
+ "file": "h4_trend_season.csv",
+ "split": "holdout",
+ "trap": "trend, a yearly cycle and a store-type difference together",
+ "goal": "How does weekly footfall change over time?",
+ "answers": {
+  "goal": "How does weekly footfall change over time?",
+  "pii": "keep"
+ },
+ "findings": [
+  {
+   "kind": "trend",
+   "columns": [
+    "week",
+    "footfall"
+   ],
+   "direction": "+"
+  },
+  {
+   "kind": "seasonal",
+   "columns": [
+    "week",
+    "footfall"
+   ],
+   "period": "year"
+  },
+  {
+   "kind": "group_difference",
+   "columns": [
+    "store_type",
+    "footfall"
+   ],
+   "direction": "+",
+   "high": "mall"
+  }
+ ],
+ "must_not": [],
+ "traps": [],
+ "reference": {
+  "week": {
+   "type": "category",
+   "n": 208,
+   "missing": 0,
+   "distinct": 208,
+   "top": "2021-01-04",
+   "top_count": 1
+  },
+  "store_type": {
+   "type": "category",
+   "n": 208,
+   "missing": 0,
+   "distinct": 2,
+   "top": "mall",
+   "top_count": 113
+  },
+  "footfall": {
+   "type": "number",
+   "n": 208,
+   "missing": 0,
+   "mean": 664.9182692307693,
+   "median": 665.5,
+   "std": 120.92976383241987,
+   "min": 379.0,
+   "max": 970.0,
+   "q25": 586.5,
+   "q75": 737.0
+  }
+ }
+}

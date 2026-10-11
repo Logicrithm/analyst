@@ -1,0 +1,157 @@
+{
+ "name": "d10_noise",
+ "file": "d10_noise.csv",
+ "split": "dev",
+ "trap": "12 independent random columns: 66 pairs, nothing real",
+ "goal": "Which of these measurements are related to each other?",
+ "answers": {
+  "goal": "Which of these measurements are related to each other?",
+  "pii": "keep"
+ },
+ "findings": [],
+ "must_not": [
+  {
+   "kind": "any",
+   "columns": []
+  }
+ ],
+ "traps": [],
+ "reference": {
+  "id": {
+   "type": "category",
+   "n": 300,
+   "missing": 0,
+   "distinct": 300,
+   "top": "N000",
+   "top_count": 1
+  },
+  "x0": {
+   "type": "number",
+   "n": 300,
+   "missing": 0,
+   "mean": 0.09851666666666667,
+   "median": 0.08399999999999999,
+   "std": 1.050727721886451,
+   "min": -2.364,
+   "max": 3.327,
+   "q25": -0.5367500000000001,
+   "q75": 0.741
+  },
+  "x1": {
+   "type": "number",
+   "n": 300,
+   "missing": 0,
+   "mean": -0.12187333333333332,
+   "median": 0.018,
+   "std": 1.0240947469797546,
+   "min": -3.32,
+   "max": 2.39,
+   "q25": -0.80775,
+   "q75": 0.5705
+  },
+  "x2": {
+   "type": "number",
+   "n": 300,
+   "missing": 0,
+   "mean": -0.11001,
+   "median": -0.0695,
+   "std": 0.9645019422246821,
+   "min": -3.025,
+   "max": 2.806,
+   "q25": -0.74525,
+   "q75": 0.486
+  },
+  "x3": {
+   "type": "number",
+   "n": 300,
+   "missing": 0,
+   "mean": -0.0009566666666666605,
+   "median": 0.0495,
+   "std": 1.0158955823490639,
+   "min": -2.615,
+   "max": 2.514,
+   "q25": -0.656,
+   "q75": 0.72275
+  },
+  "x4": {
+   "type": "number",
+   "n": 300,
+   "missing": 0,
+   "mean": -0.01633333333333334,
+   "median": -0.07150000000000001,
+   "std": 0.9785362193932512,
+   "min": -2.985,
+   "max": 2.606,
+   "q25": -0.5985,
+   "q75": 0.6777500000000001
+  },
+  "x5": {
+   "type": "number",
+   "n": 300,
+   "missing": 0,
+   "mean": 0.023143333333333314,
+   "median": 0.025500000000000002,
+   "std": 0.9667408593236565,
+   "min": -2.935,
+   "max": 3.028,
+   "q25": -0.54825,
+   "q75": 0.70375
+  },
+  "x6": {
+   "type": "number",
+   "n": 300,
+   "missing": 0,
+   "mean": -0.030816666666666645,
+   "median": -0.07100000000000001,
+   "std": 1.037858109074064,
+   "min": -3.235,
+   "max": 3.294,
+   "q25": -0.747,
+   "q75": 0.6715
+  },
+  "x7": {
+   "type": "number",
+   "n": 300,
+   "missing": 0,
+   "mean": 0.004069999999999995,
+   "median": 0.0085,
+   "std": 0.9235215637415578,
+   "min": -2.787,
+   "max": 2.845,
+   "q25": -0.6345000000000001,
+   "q75": 0.631
+  },
+  "g0": {
+   "type": "category",
+   "n": 300,
+   "missing": 0,
+   "distinct": 3,
+   "top": "c",
+   "top_count": 113
+  },
+  "g1": {
+   "type": "category",
+   "n": 300,
+   "missing": 0,
+   "distinct": 3,
+   "top": "a",
+   "top_count": 108
+  },
+  "g2": {
+   "type": "category",
+   "n": 300,
+   "missing": 0,
+   "distinct": 3,
+   "top": "b",
+   "top_count": 117
+  },
+  "g3": {
+   "type": "category",
+   "n": 300,
+   "missing": 0,
+   "distinct": 3,
+   "top": "b",
+   "top_count": 111
+  }
+ }
+}

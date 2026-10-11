@@ -2,3 +2,4 @@
 testdata/files/** -text
 testdata/expected/** -text
 testdata/clean/** -text
+testdata/explore/** -text

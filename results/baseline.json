@@ -240,5 +240,30 @@
     "found:typo": 1.0,
     "traps_kept": 1.0,
     "fix:boolean_code": 1.0
+  },
+  "explore": {
+    "found:group_difference": 0.0,
+    "numbers:n": 0.0,
+    "numbers:missing": 0.0,
+    "numbers:distinct": 0.0,
+    "numbers:top": 0.0,
+    "numbers:top_count": 0.0,
+    "numbers:mean": 0.0,
+    "numbers:median": 0.0,
+    "numbers:std": 0.0,
+    "numbers:min": 0.0,
+    "numbers:max": 0.0,
+    "numbers:q25": 0.0,
+    "numbers:q75": 0.0,
+    "found:correlation": 0.0,
+    "no_false_claim": 1.0,
+    "found:association": 0.0,
+    "found:trend": 0.0,
+    "found:seasonal": 0.0,
+    "found:experiment_effect": 0.0,
+    "found:missing_with": 0.0,
+    "trap:simpson": 0.0,
+    "trap:one_point": 0.0,
+    "trap:confounded": 0.0
   }
 }

@@ -1,0 +1,64 @@
+{
+ "name": "d03_category_association",
+ "file": "d03_category_association.csv",
+ "split": "dev",
+ "trap": "Basic plans churn far more than Premium; city is unrelated",
+ "goal": "Why do customers churn?",
+ "answers": {
+  "goal": "Why do customers churn?",
+  "pii": "keep"
+ },
+ "findings": [
+  {
+   "kind": "association",
+   "columns": [
+    "plan",
+    "churned"
+   ]
+  }
+ ],
+ "must_not": [
+  {
+   "kind": "association",
+   "columns": [
+    "city",
+    "churned"
+   ]
+  }
+ ],
+ "traps": [],
+ "reference": {
+  "customer": {
+   "type": "category",
+   "n": 500,
+   "missing": 0,
+   "distinct": 500,
+   "top": "C0000",
+   "top_count": 1
+  },
+  "plan": {
+   "type": "category",
+   "n": 500,
+   "missing": 0,
+   "distinct": 3,
+   "top": "Basic",
+   "top_count": 233
+  },
+  "churned": {
+   "type": "category",
+   "n": 500,
+   "missing": 0,
+   "distinct": 2,
+   "top": "No",
+   "top_count": 372
+  },
+  "city": {
+   "type": "category",
+   "n": 500,
+   "missing": 0,
+   "distinct": 3,
+   "top": "Chennai",
+   "top_count": 177
+  }
+ }
+}
