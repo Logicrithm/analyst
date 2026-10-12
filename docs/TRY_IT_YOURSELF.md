@@ -9,6 +9,19 @@ Use any table file of your own (CSV, Excel, JSON, Parquet), anywhere on the comp
 quotes if it has spaces. The test files below each hide a known problem, so you can see whether it is
 caught.
 
+## The easy way: Analyst Studio (a page in your browser)
+
+    .venv/Scripts/python app/server.py
+
+Then open http://127.0.0.1:8765 in your browser. Pick a test file on the left (each says what it hides)
+or open any file from your computer. Tab 1 shows Part 1 (with its questions as buttons); tab 2 shows
+Part 2 (the cleaned table with changed cells in yellow, the change log, and yes/no fixes). Change any
+answer and re-run to see what it does. "Save" writes the same files as the commands below. The page
+talks only to this computer; files you open from elsewhere are copied into output/uploads/. Stop it
+with Ctrl+C in the terminal.
+
+The same, from the terminal:
+
 ## Part 1 — does it understand the file?
 
     .venv/Scripts/python tools/show.py "path/to/your file.csv"

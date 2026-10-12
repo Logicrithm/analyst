@@ -25,6 +25,7 @@ person is asked only what the data can't show.
 python -m analyst intake data.csv          # reads it, works out what it is, asks you a few questions
 python -m analyst intake data.csv --defaults   # no questions; every suggestion kept and marked "not confirmed"
 python tools/show.py data.csv              # just print what it understood
+python app/server.py                       # Analyst Studio: try Parts 1 and 2 in your browser (127.0.0.1:8765)
 python -m analyst clean data.csv           # Part 1, then cleaning: asks, cleans, writes output/clean/<file>/
 python -m analyst clean data.csv --defaults   # no questions: nothing judged is changed
 ```
