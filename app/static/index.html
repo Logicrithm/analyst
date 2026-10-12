@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analyst Studio</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark">◆</span> Analyst Studio</div>
+  <div class="local" title="The page talks only to a program on this computer (127.0.0.1). Nothing is sent anywhere.">
+    <span class="dot"></span> Runs on this computer only
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="side">
+    <section class="card open">
+      <h3>Open a file</h3>
+      <label class="btn wide" for="upload">Choose from this computer…</label>
+      <input id="upload" type="file" hidden accept=".csv,.txt,.tsv,.xlsx,.xls,.json,.jsonl,.parquet,.gz">
+      <div class="or">or paste a path</div>
+      <div class="row">
+        <input id="pathbox" type="text" placeholder="D:\data\sales.csv" spellcheck="false">
+        <button id="pathgo" class="btn">Open</button>
+      </div>
+    </section>
+    <div id="groups" class="groups"><div class="muted pad">Loading files…</div></div>
+  </aside>
+
+  <main class="main">
+    <section id="empty" class="empty">
+      <h1>Pick a file on the left</h1>
+      <p>Part 1 works out what the file is and asks what the data can't show. Part 2 cleans it and asks
+         before any judgement call. Your file is never changed.</p>
+      <p class="muted">Test files show what each one hides, so you can see whether it is caught.</p>
+    </section>
+
+    <section id="work" hidden>
+      <div class="filebar">
+        <div>
+          <div class="fname" id="fname"></div>
+          <div class="fpath muted" id="fpath"></div>
+          <div class="hint" id="fhint" hidden></div>
+        </div>
+        <div class="filectl">
+          <label class="muted small" id="sheetlabel" hidden>Sheet
+            <select id="sheet"></select>
+          </label>
+          <span class="answers-pill" id="answerpill" title="Your answers so far, shared by both parts">0 answers</span>
+          <button class="btn ghost small" id="dlanswers">Save answers</button>
+          <button class="btn ghost small" id="resetanswers">Reset answers</button>
+        </div>
+      </div>
+
+      <nav class="tabs">
+        <button class="tab active" data-tab="understand">1 · Understand <span class="muted">(Part 1)</span></button>
+        <button class="tab" data-tab="clean">2 · Clean <span class="muted">(Part 2)</span></button>
+      </nav>
+
+      <div id="error" class="error" hidden></div>
+
+      <div id="tab-understand" class="tabbody"></div>
+      <div id="tab-clean" class="tabbody" hidden></div>
+    </section>
+
+    <div id="busy" class="busy" hidden><div class="spinner"></div><div id="busytext">Working…</div></div>
+  </main>
+</div>
+
+<script>window.TOKEN = "{{TOKEN}}";</script>
+<script src="/static/app.js"></script>
+</body>
+</html>

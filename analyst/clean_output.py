@@ -71,12 +71,12 @@ def _text(v) -> str:
     """One cell for the CSV: empty when missing, ISO for dates and times, true/false for yes/no."""
     if v is None or v is pd.NA or (isinstance(v, float) and v != v):
         return ""
+    if hasattr(v, "item") and not hasattr(v, "isoformat"):
+        v = v.item()                          # numpy scalars first: np.True_ is not a Python bool
     if isinstance(v, bool):
         return "true" if v else "false"
     if hasattr(v, "isoformat"):
         return v.isoformat(sep=" ") if isinstance(v, dt.datetime) else v.isoformat()
-    if hasattr(v, "item"):
-        v = v.item()
     return repr(v) if isinstance(v, float) else str(v)
 
 
