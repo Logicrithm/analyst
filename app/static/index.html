@@ -7,67 +7,76 @@
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-<header class="top">
-  <div class="brand"><span class="mark">◆</span> Analyst Studio</div>
-  <div class="local" title="The page talks only to a program on this computer (127.0.0.1). Nothing is sent anywhere.">
-    <span class="dot"></span> Runs on this computer only
+<header class="appbar">
+  <div class="brand" id="home" role="button" tabindex="0" title="Back to the start">
+    <span class="logo" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="18" height="18"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+    </span>
+    Analyst Studio
+  </div>
+  <div class="appbar-file" id="appbarFile" hidden>
+    <span class="file-name" id="barName"></span>
+    <button class="link" id="changeFile">Change file</button>
+  </div>
+  <div class="privacy" title="This page talks only to a program running on this computer. Nothing is uploaded to the internet.">
+    <svg viewBox="0 0 24 24" width="14" height="14"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 9.5C8 19.3 5 15.5 5 11V6l7-3z" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+    Private: runs on this computer only
   </div>
 </header>
 
-<div class="layout">
-  <aside class="side">
-    <section class="card open">
-      <h3>Open a file</h3>
-      <label class="btn wide" for="upload">Choose from this computer…</label>
-      <input id="upload" type="file" hidden accept=".csv,.txt,.tsv,.xlsx,.xls,.json,.jsonl,.parquet,.gz">
-      <div class="or">or paste a path</div>
-      <div class="row">
-        <input id="pathbox" type="text" placeholder="D:\data\sales.csv" spellcheck="false">
-        <button id="pathgo" class="btn">Open</button>
-      </div>
-    </section>
-    <div id="groups" class="groups"><div class="muted pad">Loading files…</div></div>
-  </aside>
+<!-- Start: choose a file -->
+<section id="landing" class="landing">
+  <div class="hero">
+    <h1>Understand and clean a data file</h1>
+    <p class="lead">Open a spreadsheet or data file. You'll see what's in it in plain words, answer a few questions,
+      and get a cleaned copy with every change explained. Your original file is never changed.</p>
+  </div>
+  <label class="dropzone" id="dropzone" for="upload">
+    <svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <div class="dz-title">Drop a file here, or <span class="link">browse</span></div>
+    <div class="dz-sub">CSV, Excel, JSON or Parquet</div>
+    <input id="upload" type="file" hidden accept=".csv,.txt,.tsv,.xlsx,.xls,.json,.jsonl,.parquet,.gz">
+  </label>
+  <div class="bypath">
+    <span class="muted">Or open a file by its location</span>
+    <div class="pathrow">
+      <input id="pathbox" type="text" placeholder="e.g. D:\data\sales.xlsx" spellcheck="false">
+      <button id="pathgo" class="btn secondary">Open</button>
+    </div>
+  </div>
 
-  <main class="main">
-    <section id="empty" class="empty">
-      <h1>Pick a file on the left</h1>
-      <p>Part 1 works out what the file is and asks what the data can't show. Part 2 cleans it and asks
-         before any judgement call. Your file is never changed.</p>
-      <p class="muted">Test files show what each one hides, so you can see whether it is caught.</p>
-    </section>
+  <div class="samples">
+    <div class="samples-head">
+      <h2>Or try a ready-made file</h2>
+      <p class="muted">Practice files each hide a known problem, written under the name, so you can see whether it's caught.</p>
+    </div>
+    <div class="seg" id="sampleTabs" role="tablist"></div>
+    <div class="sample-grid" id="sampleGrid"></div>
+  </div>
+</section>
 
-    <section id="work" hidden>
-      <div class="filebar">
-        <div>
-          <div class="fname" id="fname"></div>
-          <div class="fpath muted" id="fpath"></div>
-          <div class="hint" id="fhint" hidden></div>
-        </div>
-        <div class="filectl">
-          <label class="muted small" id="sheetlabel" hidden>Sheet
-            <select id="sheet"></select>
-          </label>
-          <span class="answers-pill" id="answerpill" title="Your answers so far, shared by both parts">0 answers</span>
-          <button class="btn ghost small" id="dlanswers">Save answers</button>
-          <button class="btn ghost small" id="resetanswers">Reset answers</button>
-        </div>
-      </div>
-
-      <nav class="tabs">
-        <button class="tab active" data-tab="understand">1 · Understand <span class="muted">(Part 1)</span></button>
-        <button class="tab" data-tab="clean">2 · Clean <span class="muted">(Part 2)</span></button>
-      </nav>
-
-      <div id="error" class="error" hidden></div>
-
-      <div id="tab-understand" class="tabbody"></div>
-      <div id="tab-clean" class="tabbody" hidden></div>
-    </section>
-
-    <div id="busy" class="busy" hidden><div class="spinner"></div><div id="busytext">Working…</div></div>
+<!-- Workspace: one file -->
+<section id="workspace" class="workspace" hidden>
+  <nav class="steps" id="steps" aria-label="Steps">
+    <button class="step" data-view="overview"><span class="num">1</span><span class="lbl">Overview<small>What's in the file</small></span></button>
+    <button class="step" data-view="columns"><span class="num">2</span><span class="lbl">Columns<small id="stepColumns">Each column explained</small></span></button>
+    <button class="step" data-view="questions"><span class="num">3</span><span class="lbl">Your answers<small id="stepQuestions">A few quick questions</small></span></button>
+    <button class="step" data-view="cleaning"><span class="num">4</span><span class="lbl">Cleaning<small id="stepCleaning">What was fixed</small></span></button>
+    <button class="step" data-view="download"><span class="num">5</span><span class="lbl">Download<small>Get the cleaned files</small></span></button>
+  </nav>
+  <main class="content">
+    <div id="error" class="alert bad" hidden></div>
+    <div id="view"></div>
   </main>
+</section>
+
+<div id="drawer" class="drawer" hidden aria-modal="true" role="dialog">
+  <div class="drawer-backdrop" id="drawerBack"></div>
+  <aside class="drawer-panel" id="drawerPanel"></aside>
 </div>
+
+<div id="busy" class="busy" hidden><div class="busy-card"><div class="spinner"></div><div id="busyText">Working…</div>
+  <div class="muted small">Large files can take a minute.</div></div></div>
 
 <script>window.TOKEN = "{{TOKEN}}";</script>
 <script src="/static/app.js"></script>

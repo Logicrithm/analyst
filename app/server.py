@@ -6,10 +6,16 @@ Runs only on this computer: it listens on 127.0.0.1 (no other machine can reach 
 the internet, and writes only inside the project folder (uploads in output/uploads/, results in
 output/intake/ and output/clean/). Every request from the page carries a token made at start-up, so
 another web page in the same browser can't drive it.
+
+One request does the work: /api/analyze runs Part 1 (understand) and Part 2 (clean) with the person's
+answers so far and returns everything the page shows, already grouped: the summary, what was noticed,
+every column with its profile and a small chart, the questions, the fixes grouped by what they did, the
+decisions that need a yes, and the cleaned table.
 """
 from __future__ import annotations
 
 import json
+import math
 import mimetypes
 import secrets
 import sys
@@ -19,6 +25,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
+import numpy as np
+import pandas as pd
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -27,6 +36,8 @@ from analyst.clean import clean_record  # noqa: E402
 from analyst.clean_ask import cleaning_questions  # noqa: E402
 from analyst.clean_output import save_cleaning  # noqa: E402
 from analyst.clean_suspicious import apply_proposals  # noqa: E402
+from analyst.explore import meanings  # noqa: E402
+from analyst.explore_profile import profile_table  # noqa: E402
 from analyst.intake import _plain, build_record_and_table, save_record  # noqa: E402
 
 STATIC = Path(__file__).parent / "static"
@@ -35,34 +46,32 @@ UPLOADS = OUTPUT / "uploads"
 TOKEN = secrets.token_urlsafe(18)
 WORK = threading.Lock()                 # one analysis at a time: they are CPU-heavy
 PREVIEW_ROWS = 100
-MAX_CHANGES = 2000
+MAX_CHANGES = 3000
 DATA_SUFFIXES = {".csv", ".txt", ".tsv", ".xlsx", ".xls", ".json", ".jsonl", ".parquet", ".gz"}
 
 GROUPS = [
-    ("Your uploads", UPLOADS, None),
-    ("Part 1 test files", ROOT / "testdata" / "files", ROOT / "testdata" / "expected"),
-    ("Part 2 test files", ROOT / "testdata" / "clean" / "files", ROOT / "testdata" / "clean" / "expected"),
-    ("Your RBI files", ROOT / "external" / "manual", None),
-    ("Real data", ROOT / "external" / "real", None),
+    ("uploads", "Files you opened", UPLOADS, None),
+    ("rbi", "Your RBI files", ROOT / "external" / "manual", None),
+    ("clean", "Practice: messy data to clean", ROOT / "testdata" / "clean" / "files", ROOT / "testdata" / "clean" / "expected"),
+    ("read", "Practice: tricky files to read", ROOT / "testdata" / "files", ROOT / "testdata" / "expected"),
+    ("real", "Real datasets", ROOT / "external" / "real", None),
 ]
 
 
-# ---------------------------------------------------------------- what the page asks for
-
 def list_files() -> list[dict]:
     groups = []
-    for title, folder, keys in GROUPS:
+    for key, title, folder, keys in GROUPS:
         if not folder.exists():
             continue
         items = []
         for p in sorted(folder.iterdir()):
-            if not p.is_file() or not any(str(p.name).lower().endswith(s) for s in DATA_SUFFIXES):
+            if not p.is_file() or not any(p.name.lower().endswith(s) for s in DATA_SUFFIXES):
                 continue
             hint = None
             if keys is not None and (keys / f"{p.name}.json").exists():
                 hint = json.loads((keys / f"{p.name}.json").read_text(encoding="utf-8")).get("trap")
             items.append({"name": p.name, "path": str(p), "size": p.stat().st_size, "hint": hint})
-        groups.append({"title": title, "files": items})
+        groups.append({"key": key, "title": title, "files": items})
     return groups
 
 
@@ -78,22 +87,62 @@ def _preview(frame, rows=PREVIEW_ROWS) -> dict:
             "total": int(len(frame))}
 
 
-def understand(path: str, sheet: str | None, answers: dict, save: bool) -> dict:
-    record, res = build_record_and_table(path, sheet=sheet or None, ask=from_answers(answers))
-    out = {
-        "file": record["file"], "reading": record["reading"],
-        "columns": record["columns"], "dataset": record["dataset"], "warnings": record["warnings"],
-        "person": {k: record["person"][k] for k in ("goal", "analysis_type", "causal_warning", "target",
-                                                     "grain_confirmed", "population", "pii", "columns")},
-        "questions": record["person"]["asked"],
-        "preview": _preview(res.frame),
-    }
-    if save:
-        out["saved"] = str(save_record(record))
-    return _plain(out)
+def _histogram(s: pd.Series, prof: dict) -> dict | None:
+    """A small chart for a column: number ranges for amounts and measures, months (or days) for dates."""
+    present = s.dropna()
+    if present.empty:
+        return None
+    if prof["type"] == "number":
+        if prof.get("note") or prof["distinct"] <= 10:
+            return None                                  # ids, codes and small counts get value bars instead
+        x = present.astype(float).to_numpy()
+        x = x[np.isfinite(x)]
+        # Leave values off the chart only when they are far out (beyond 3 times the middle half's width).
+        q1, q3 = np.quantile(x, [0.25, 0.75])
+        lo, hi = max(x.min(), q1 - 3 * (q3 - q1)), min(x.max(), q3 + 3 * (q3 - q1))
+        if q3 == q1:
+            lo, hi = x.min(), x.max()
+        inside = x[(x >= lo) & (x <= hi)]
+        if inside.size == 0 or lo == hi:
+            return None
+        counts, edges = np.histogram(inside, bins=16, range=(lo, hi))
+        return {"kind": "range", "counts": counts.tolist(), "edges": [float(e) for e in edges],
+                "outside": int(x.size - inside.size)}
+    if prof["type"] == "date":
+        days = pd.to_datetime(pd.Series(list(present)), errors="coerce").dropna()
+        if days.empty:
+            return None
+        span = (days.max() - days.min()).days
+        key = days.dt.strftime("%Y-%m") if span > 62 else days.dt.strftime("%Y-%m-%d")
+        counts = key.value_counts().sort_index()
+        if len(counts) > 60:                             # long series: by year
+            counts = days.dt.strftime("%Y").value_counts().sort_index()
+        return {"kind": "time", "labels": counts.index.tolist(), "counts": [int(c) for c in counts]}
+    return None
 
 
-def clean_file(path: str, sheet: str | None, answers: dict, save: bool) -> dict:
+def _change_groups(cleaned, types: dict) -> list[dict]:
+    """Every change, grouped by column and what it did, with a few before -> after examples."""
+    groups = {}
+    for x in cleaned.changes:
+        g = groups.setdefault((x["column"], x["rule"]), {"column": x["column"], "rule": x["rule"], "count": 0,
+                                                         "examples": [], "seen": set()})
+        g["count"] += 1
+        pair = (_str(x["before"]), _str(x["after"]))
+        if pair not in g["seen"] and len(g["examples"]) < 4:
+            g["seen"].add(pair)
+            g["examples"].append({"before": pair[0], "after": pair[1], "row": x["origin"] + 1})
+    out = [{k: v for k, v in g.items() if k != "seen"} for g in groups.values()]
+    for col, t in types.items():                          # one-to-one readings recorded once per column
+        if t.get("mapping"):
+            n = int(cleaned.frame[col].notna().sum()) if col in cleaned.frame.columns else 0
+            out.append({"column": col, "rule": f"{t['type']} written as text", "count": n,
+                        "examples": [{"before": _str(a), "after": _str(b), "row": None} for a, b in t["mapping"][:4]],
+                        "mapping": True})
+    return sorted(out, key=lambda g: -g["count"])
+
+
+def analyze(path: str, sheet: str | None, answers: dict, save: bool = False) -> dict:
     record, res = build_record_and_table(path, sheet=sheet or None, ask=from_answers(answers))
     cleaned = clean_record(record, res=res)              # nothing judged is applied yet
     questions, unclear = cleaning_questions(cleaned)
@@ -102,53 +151,91 @@ def clean_file(path: str, sheet: str | None, answers: dict, save: bool) -> dict:
         given = answers.get(q.id)
         answer = given if given in (q.options or []) else q.default
         asked.append({"id": q.id, "question": q.text, "why": q.why, "options": q.options, "answer": answer,
-                      "confirmed": given in (q.options or []), "reply": given})
+                      "default": q.default, "confirmed": given in (q.options or []), "column": q.column})
     apply_proposals(cleaned, {a["id"]: a["answer"] for a in asked})
     cleaned.asked = asked
     frame = cleaned.frame
+
+    types = next((s for s in cleaned.steps if s["step"] == "types" and s.get("done")), {"columns": {}})["columns"]
+    means = meanings(cleaned)
+    profile = profile_table(frame, cleaned.units, means)
+    by_file = {c["name"]: c for c in record["columns"]}
+    columns = []
+    for col in frame.columns:
+        src = cleaned.names.get(col)
+        first = src[0] if isinstance(src, list) else src
+        ic = by_file.get(first, {})
+        columns.append({"name": col, "source": src, "meaning": means.get(col), "type": types.get(col, {}).get("type"),
+                        "unit": cleaned.units.get(col), "profile": profile[col],
+                        "chart": _histogram(frame[col], profile[col]),
+                        "flags": ic.get("flags", []), "why": ic.get("meaning_evidence"),
+                        "missing_tokens": [t for t in ic.get("missing_tokens", []) if t],
+                        "levels": ic.get("levels")})
+
+    cells = int(frame.size)
+    missing_cells = int(frame.isna().sum().sum())
     changed = {}
     for x in cleaned.changes:
         if x["row"] < PREVIEW_ROWS:
-            changed.setdefault(str(x["row"]), {})[x["column"]] = f"{_str(x['before'])}  ->  {_str(x['after'])} ({x['rule']})"
-    types = next((s for s in cleaned.steps if s["step"] == "types" and s.get("done")), {"columns": {}})["columns"]
+            changed.setdefault(str(x["row"]), {})[x["column"]] = [_str(x["before"]), _str(x["after"]), x["rule"]]
     steps = []
     for s in cleaned.steps:
-        if s["step"] == "types" and s.get("done"):
+        if s["step"] in ("types", "suspicious") and s.get("done"):
             continue
-        brief = {k: v for k, v in s.items() if k not in ("removed_rows",)}
+        brief = {k: v for k, v in s.items() if k != "removed_rows"}
         if "removed_rows" in s:
             brief["removed"] = len(s["removed_rows"])
-            brief["removed_examples"] = [[_str(v) for v in r["values"]] for r in s["removed_rows"][:5]]
+            brief["examples"] = [[_str(v) for v in r["values"] if _str(v)][:4] for r in s["removed_rows"][:4]]
         steps.append(brief)
+
+    ds, f, rd = record["dataset"], record["file"], record["reading"]
+    to_clean = {src: col for col, src in cleaned.names.items() if isinstance(src, str)}   # file name -> page name
+    pii = record["person"]["pii"] or {}
     out = {
-        "file": record["file"],
-        "before": {"rows": int(record["reading"]["n_rows"]), "columns": len(record["columns"])},
-        "after": {"rows": int(len(frame)), "columns": int(len(frame.columns))},
-        "columns": [{"name": c, "from": cleaned.names.get(c), "type": types.get(c, {}).get("type"),
-                     "unit": cleaned.units.get(c), "missing": int(frame[c].isna().sum()),
-                     "mapping": types.get(c, {}).get("mapping")} for c in frame.columns],
-        "steps": steps,
-        "changes": {"total": len(cleaned.changes), "shown": cleaned.changes[:MAX_CHANGES]},
-        "questions": asked,
+        "file": {"name": f["name"], "path": f["path"], "format": f["format"], "encoding": f["encoding"],
+                 "dialect": f["dialect"], "sheet": f["sheet"], "sheets": rd["sheets"], "size": f["size_bytes"]},
+        "reading": {"header_row": rd["header_row"], "header_rows": rd["header_rows"], "footer_lines": rd["footer_lines"],
+                    "section_rows": len(rd["section_rows"]), "rows_read": rd["n_rows"],
+                    "columns_read": len(record["columns"])},
+        "table": {"rows": int(len(frame)), "columns": int(len(frame.columns)), "grain": ds["grain"],
+                  "kind": ds["kind"], "key": [to_clean.get(k, k) for k in ds["key"]], "time_column": to_clean.get(ds["time_column"], ds["time_column"]), "frequency": ds["frequency"],
+                  "missing_periods": ds["n_missing_periods"], "duplicates": ds["duplicate_rows"],
+                  "layout": ds["layout"], "targets": [to_clean.get(t["column"], t["column"]) for t in ds["target_candidates"]],
+                  "leakage": ds["leakage_columns"], "facts": ds["functional_dependencies"]},
+        "health": {"cells": cells, "missing_cells": missing_cells,
+                   "complete": round(1 - missing_cells / cells, 4) if cells else 1.0,
+                   "columns_with_missing": int((frame.isna().sum() > 0).sum()),
+                   "personal": [to_clean.get(c, c) for c in pii.get("columns", [])],
+                   "personal_handling": pii.get("handling")},
+        "warnings": [{"flag": w["flag"], "where": ("column:" + to_clean.get(w["where"][7:], w["where"][7:]))
+                      if w["where"].startswith("column:") else w["where"]} for w in record["warnings"]],
+        "person": {k: record["person"][k] for k in ("goal", "analysis_type", "causal_warning", "target",
+                                                     "population", "pii")},
+        "questions": record["person"]["asked"],
+        "columns": columns,
+        "fixes": {"groups": _change_groups(cleaned, types), "total": len(cleaned.changes)},
+        "decisions": asked,
         "unclear": [{"row": p["origin"] + 1, "column": p["column"], "value": p["value"], "evidence": p["evidence"]}
                     for p in unclear],
-        "flags": cleaned.flags[:500],
         "proposals": {"total": len(cleaned.proposals), "applied": sum(p["applied"] for p in cleaned.proposals)},
-        "part1_questions": record["person"]["asked"],
+        "steps": steps,
+        "flags": cleaned.flags[:500],
         "preview": _preview(frame), "changed": changed,
+        "original": _preview(res.frame, 50),
     }
     if save:
+        intake_path = save_record(record)
         folder = save_cleaning(cleaned)
-        out["saved"] = {"folder": str(folder),
+        out["saved"] = {"folder": str(folder), "intake": str(intake_path),
                         "files": [{"name": n, "url": f"/api/download?file={quote(str((folder / n).relative_to(OUTPUT)))}"}
-                                  for n in ("table.csv", "changes.csv", "cleaning.json", "table.parquet", "intake.json")]}
+                                  for n in ("table.csv", "table.parquet", "changes.csv", "cleaning.json", "intake.json")]}
     return _plain(out)
 
 
 # ---------------------------------------------------------------- the server
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "AnalystStudio/1"
+    server_version = "AnalystStudio/2"
 
     def log_message(self, fmt, *args):                  # quiet: no request log in the terminal
         pass
@@ -165,7 +252,15 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _json(self, code, data):
-        self._send(code, json.dumps(data, ensure_ascii=False, allow_nan=False, default=str).encode("utf-8"))
+        def clean(o):
+            if isinstance(o, float) and not math.isfinite(o):
+                return None
+            if isinstance(o, dict):
+                return {k: clean(v) for k, v in o.items()}
+            if isinstance(o, list):
+                return [clean(v) for v in o]
+            return o
+        self._send(code, json.dumps(clean(data), ensure_ascii=False, allow_nan=False, default=str).encode("utf-8"))
 
     def _token_ok(self) -> bool:
         return secrets.compare_digest(self.headers.get("X-Token", ""), TOKEN)
@@ -206,25 +301,23 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/upload":
                 name = Path(unquote(self.headers.get("X-File-Name", "upload.csv"))).name
                 if not any(name.lower().endswith(s) for s in DATA_SUFFIXES):
-                    return self._json(400, {"error": f"{name}: not a table file this analyst reads"})
+                    return self._json(400, {"error": f"{name} is not a kind of file this can read (CSV, Excel, "
+                                                     "JSON, Parquet or a .gz of one of them)"})
                 UPLOADS.mkdir(parents=True, exist_ok=True)
                 target = UPLOADS / name
                 target.write_bytes(body)
-                return self._json(200, {"path": str(target), "name": name})
+                return self._json(200, {"path": str(target), "name": name, "size": len(body)})
             data = json.loads(body or b"{}")
             path = data.get("path", "")
             if not path or not Path(path).is_file():
-                return self._json(400, {"error": f"no such file: {path}"})
-            with WORK:
-                if url.path == "/api/understand":
-                    return self._json(200, understand(path, data.get("sheet"), data.get("answers") or {},
-                                                      bool(data.get("save"))))
-                if url.path == "/api/clean":
-                    return self._json(200, clean_file(path, data.get("sheet"), data.get("answers") or {},
-                                                      bool(data.get("save"))))
+                return self._json(400, {"error": f"There is no file at {path or '(empty path)'}"})
+            if url.path == "/api/analyze":
+                with WORK:
+                    return self._json(200, analyze(path, data.get("sheet"), data.get("answers") or {},
+                                                   bool(data.get("save"))))
             return self._json(404, {"error": "unknown request"})
         except Exception as exc:                          # show the problem on the page, keep running
-            return self._json(500, {"error": f"{type(exc).__name__}: {exc}", "trace": traceback.format_exc()[-2000:]})
+            return self._json(500, {"error": f"{type(exc).__name__}: {exc}", "trace": traceback.format_exc()[-2500:]})
 
 
 def main(port: int = 8765) -> None:
