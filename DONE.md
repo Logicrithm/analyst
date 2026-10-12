@@ -581,12 +581,18 @@ typed table and records from Part 2 (`output/clean/<file>/`), and the person's g
       was looked at, not merely left alone), numbers equal to the reference. Fair both ways: an ideal
       output scores 100%, finding nothing scores 0 on findings, traps and numbers, and a naive explorer
       that reports everything plainly fails the traps. The floor (`analyst/explore.py`) is the baseline
-- Not yet installed: scipy (statistics). Asked 2026-10-11; the question was cut off when the app quit.
-  Step 1 needed none (numpy only); Steps 2-4 do
 
 ## Step 2 — profile every column
-- [ ] Counts, missing, centre, spread, quantiles, top values, units carried from Part 2, time coverage;
-      every number equal to the reference computation
+- [x] `analyst/explore_profile.py`: numbers (count, missing, distinct, mean, median, sd, min, max,
+      quartiles, zeros, negatives, unit), categories and yes/no (top values with counts and shares; ties
+      alphabetical), dates (first, last, span). Describes the whole cleaned table: a description, not a
+      search for patterns (the training-only rule applies to relationships, Steps 3-5)
+- [x] Every number equal to the independent reference on all 12 dev tables: 380 of 380 (n, missing,
+      distinct, top, top count, mean, median, sd, min, max, quartiles)
+- [x] Found by reading real profiles: a 'mean passenger id' of 446 and a 'mean class' of 2.3 are true
+      and mean nothing. Each column now carries Part 1's meaning; ids, place codes and number-coded
+      categories get a note not to average them, and codes get their counts per value
+- [x] scipy 1.17.1 installed in the project's .venv with the owner's OK (2026-10-12), in requirements.txt
 
 ## Step 3 — relationships
 - [ ] The right measure for each pair of column types, with an effect size, a 95% interval and a
