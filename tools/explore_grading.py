@@ -80,6 +80,9 @@ def grade_case(card, key, out) -> None:
         stats = NUMBER_STATS if ref["type"] == "number" else ("n", "missing", "distinct", "top", "top_count")
         for s in stats:
             want, have = ref[s], got.get(s)
+            if isinstance(have, bool) and isinstance(want, str):    # cleaning made 'No' false: same meaning
+                from analyst.values import parse_bool
+                want = parse_bool(want) if parse_bool(want) is not None else want
             same = (have is not None and isinstance(want, float) and isinstance(have, (int, float))
                     and math.isclose(want, float(have), rel_tol=1e-9, abs_tol=1e-9)) or want == have
             card.check(f"numbers:{s}", f"{name} :: {col}", want, have)  if not same else card.check(
