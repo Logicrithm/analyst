@@ -1,6 +1,6 @@
-"""Analyst Studio: the local page's server. Answers reach Parts 1 and 2, results are plain JSON, it
-refuses requests without the start-up token, serves downloads only from output/, and listens only on
-this computer."""
+"""Analyst Studio: the local page's server. Answers reach Parts 1 and 2, results are plain JSON grouped
+for the page and named as the page shows them, it refuses requests without the start-up token, serves
+downloads only from output/, and listens only on this computer."""
 from __future__ import annotations
 
 import json
@@ -22,22 +22,41 @@ import server  # noqa: E402
 FILES = ROOT / "testdata" / "clean" / "files"
 
 
-def test_understand_and_clean_give_plain_json_and_obey_answers():
-    u = server.understand(str(ROOT / "testdata" / "files" / "12_ambiguous_dates.csv"), None,
-                          {"date_order:txn_date": "month first"}, False)
+def test_analyze_gives_plain_json_and_obeys_answers():
+    u = server.analyze(str(ROOT / "testdata" / "files" / "12_ambiguous_dates.csv"), None,
+                       {"date_order:txn_date": "month first"})
     json.dumps(u, allow_nan=False)
     assert any(q["id"] == "date_order:txn_date" and q["answer"] == "month first" for q in u["questions"])
-    c = server.clean_file(str(FILES / "c04_categories.csv"), None, {"typo:city:Bangaluru": "yes"}, False)
+    assert any(w["flag"] == "ambiguous_date_format" and w["where"] == "column:txn_date" for w in u["warnings"])
+    c = server.analyze(str(FILES / "c04_categories.csv"), None, {"typo:city:Bangaluru": "yes"})
     json.dumps(c, allow_nan=False)
-    assert c["proposals"] == {"total": 1, "applied": 1} and c["questions"][0]["confirmed"]
-    assert "Bengaluru" in [row[1] for row in c["preview"]["rows"]][23:24]
-    no = server.clean_file(str(FILES / "c04_categories.csv"), None, {}, False)
-    assert no["proposals"]["applied"] == 0 and no["questions"][0]["answer"] == "no"
+    assert c["proposals"] == {"total": 1, "applied": 1} and c["decisions"][0]["confirmed"]
+    assert c["preview"]["rows"][23][1] == "Bengaluru"
+    no = server.analyze(str(FILES / "c04_categories.csv"), None, {})
+    assert no["proposals"]["applied"] == 0 and no["decisions"][0]["answer"] == "no"
+
+
+def test_page_data_is_grouped_and_uses_page_names():
+    d = server.analyze(str(FILES / "c01_money_formats.csv"), None, {})
+    amount = next(g for g in d["fixes"]["groups"] if g["column"] == "amount")
+    assert amount["count"] == 64 and amount["examples"][0]["before"].startswith("₹")
+    assert d["health"]["personal"] == ["customer"] and d["table"]["key"] == ["invoice_id"]
+    assert any(w["where"] == "column:customer" for w in d["warnings"])
+    col = next(c for c in d["columns"] if c["name"] == "amount")
+    assert col["unit"] == "INR" and col["chart"]["kind"] == "range"
+    assert col["chart"]["outside"] == 0 and sum(col["chart"]["counts"]) == 80      # nothing far out: nothing left off
+
+
+def test_saving_writes_the_files_and_links_to_them():
+    d = server.analyze(str(FILES / "c04_categories.csv"), None, {}, save=True)
+    names = [f["name"] for f in d["saved"]["files"]]
+    assert names == ["table.csv", "table.parquet", "changes.csv", "cleaning.json", "intake.json"]
+    assert all((Path(d["saved"]["folder"]) / n).exists() for n in names)
 
 
 def test_file_list_shows_what_test_files_hide():
     groups = {g["title"]: g["files"] for g in server.list_files()}
-    item = next(f for f in groups["Part 2 test files"] if f["name"] == "c04_categories.csv")
+    item = next(f for f in groups["Practice: messy data to clean"] if f["name"] == "c04_categories.csv")
     assert "typo" in item["hint"]
 
 
@@ -67,7 +86,7 @@ def test_token_downloads_and_the_page(running):
     assert _get(running + "/api/files", server.TOKEN)[0] == 200
     outside = f"{running}/api/download?file=..%5C..%5CDONE.md&token={server.TOKEN}"
     assert _get(outside)[0] == 404                                     # only files under output/
-    req = urllib.request.Request(running + "/api/clean", data=b"{}", method="POST")
+    req = urllib.request.Request(running + "/api/analyze", data=b"{}", method="POST")
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(req)
     assert e.value.code == 403
