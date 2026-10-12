@@ -3,7 +3,7 @@
 "use strict";
 
 const S = { file: null, sheet: "", answers: {}, data: null, view: "overview", groups: [], sampleTab: null,
-            colFilter: "all", colSearch: "", onlyChanged: false };
+            colFilter: "all", colSearch: "", onlyChanged: false, pending: new Set(), lastChange: null };
 
 // ================================================================ plain words
 
@@ -268,7 +268,8 @@ function goHome() {
 // ================================================================ the file
 
 function openFile(f) {
-  Object.assign(S, { file: f, sheet: "", answers: {}, data: null, view: "overview", colFilter: "all", colSearch: "", onlyChanged: false });
+  Object.assign(S, { file: f, sheet: "", answers: {}, data: null, view: "overview", colFilter: "all", colSearch: "", onlyChanged: false,
+                     pending: new Set(), lastChange: null });
   $("landing").hidden = true; $("workspace").hidden = false; $("appbarFile").hidden = false;
   $("barName").textContent = f.name; $("barName").title = f.path;
   fill($("view"));
@@ -289,6 +290,10 @@ async function analyze(save) {
 
 function setAnswer(id, value) {
   if (value === "" || value === null || value === undefined) delete S.answers[id]; else S.answers[id] = value;
+  S.pending.add(id);
+  const note = $("pendingNote"), btn = $("applyBtn");
+  if (note) note.textContent = `${plural(S.pending.size, "answer", "answers")} not applied yet`;
+  if (btn) btn.classList.add("pulse");
 }
 
 function render() {
@@ -321,6 +326,115 @@ function formatName(f) {
     || `${(f.format || "").toUpperCase()} file`;
 }
 
+// ---------------------------------------------------------------- the file described in plain words
+
+const MEASURE_RANK = { currency: 0, measure: 1, count: 2, percentage: 3 };
+const words = (name) => String(name).replace(/_/g, " ");
+const listOf = (items) => items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+function niceDate(s) {
+  const d = new Date(String(s).slice(0, 10) + "T00:00:00");
+  return isNaN(d) ? String(s) : d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+}
+function spanText(days) {
+  if (days >= 700) return `about ${Math.round(days / 365)} years`;
+  if (days >= 60) return `about ${Math.round(days / 30.4)} months`;
+  if (days >= 14) return `about ${Math.round(days / 7)} weeks`;
+  return plural(days + 1, "day", "days");
+}
+
+// The columns sorted into what they do: amounts and measures, groupings, dates, yes/no, ids, personal, text.
+function roles(cols) {
+  const r = { measures: [], groups: [], dates: [], flags: [], ids: [], personal: [], text: [] };
+  for (const c of cols) {
+    const t = typeOf(c), p = c.profile;
+    if (!p.n) continue;
+    if (t.family === "personal") r.personal.push(c);
+    else if (t.family === "id") r.ids.push(c);
+    else if (t.family === "date" && p.type === "date") r.dates.push(c);
+    else if (p.type === "yes/no" || t.meaning === "boolean") r.flags.push(c);
+    else if (p.type === "number" && !p.note && t.meaning in MEASURE_RANK) r.measures.push(c);
+    else if (t.family === "category" && p.distinct >= 2 && p.distinct <= 50) r.groups.push(c);
+    else if (t.family === "text" || t.family === "category") r.text.push(c);
+  }
+  r.measures.sort((a, b) => MEASURE_RANK[typeOf(a).meaning] - MEASURE_RANK[typeOf(b).meaning]);
+  r.groups.sort((a, b) => a.profile.distinct - b.profile.distinct);
+  return r;
+}
+
+function describe(d) {
+  const cols = columnsWithMasks(), r = roles(cols), out = [], t = d.table;
+  const time = cols.find((c) => c.name === t.time_column && c.profile.type === "date") || r.dates[0];
+  if (time) {
+    const a = niceDate(time.profile.first), b = niceDate(time.profile.last);
+    out.push(a === b ? `All of it is from one day, ${a} (going by ${q(time.name)}).`
+      : `It covers ${a} to ${b} (${spanText(time.profile.span_days)}), going by ${q(time.name)}.`);
+  }
+  if (r.measures.length) {
+    const m = r.measures.slice(0, 3).map((c) => {
+      const p = c.profile;
+      return (p.zeros || 0) > p.n / 2 ? `${q(c.name)} (mostly 0, up to ${fmtNum(p.max, c.unit)})`
+        : `${q(c.name)} (usually around ${fmtNum(p.median, c.unit)}, from ${fmtNum(p.min, c.unit)} to ${fmtNum(p.max, c.unit)})`;
+    });
+    const more = r.measures.length > 3 ? ` and ${plural(r.measures.length - 3, "more number", "more numbers")}` : "";
+    out.push(`The main numbers are ${listOf(m)}${more}.`);
+  }
+  if (r.groups.length) {
+    const g = r.groups.slice(0, 3).map((c) => {
+      const [top, next] = c.masked ? [] : c.profile.most_common || [];      // "mostly" only when one value leads
+      return `${q(c.name)} (${plural(c.profile.distinct, "kind", "kinds")}${top && (!next || top.count > next.count) ? `, mostly ${q(String(top.value))}` : ""})`;
+    });
+    out.push(`Rows can be grouped by ${listOf(g)}${r.groups.length > 3 ? `, and ${plural(r.groups.length - 3, "more way", "more ways")}` : ""}.`);
+  }
+  if (r.flags.length) out.push(`${listOf(r.flags.slice(0, 3).map((c) => `${q(c.name)} is yes for ${pct(c.profile.true_share ?? c.profile.mean ?? 0)} of rows`))}.`);
+  const also = [];
+  if (r.personal.length) also.push(`personal details (${r.personal.map((c) => q(c.name)).join(", ")})`);
+  if (r.ids.length) also.push(`${r.ids.length === 1 ? "an identifier" : "identifiers"} (${r.ids.slice(0, 3).map((c) => q(c.name)).join(", ")})`);
+  if (r.text.length) also.push(`free text (${r.text.slice(0, 3).map((c) => q(c.name)).join(", ")}${r.text.length > 3 ? "…" : ""})`);
+  if (also.length) out.push(`It also holds ${listOf(also)}.`);
+  const emptiest = cols.filter((c) => c.profile.missing_share >= 0.2).sort((a, b) => b.profile.missing_share - a.profile.missing_share);
+  if (emptiest.length) out.push(`Gaps to know about: ${listOf(emptiest.slice(0, 3).map((c) => `${q(c.name)} is ${pct(c.profile.missing_share)} empty`))}.`);
+  else if (d.health.complete >= 0.99) out.push("Almost every cell is filled in.");
+  const waiting = d.decisions.filter((x) => x.answer !== "yes").length;     // not fixed yet: still in the numbers
+  if (waiting) out.push(`Some values look like mistakes: ${plural(waiting, "fix waits", "fixes wait")} for your decision in Cleaning, so the numbers above still include them.`);
+  return out;
+}
+
+// Questions this table could answer, made from its own columns. Picking one fills in the goal.
+function ideas(d) {
+  const r = roles(columnsWithMasks()), out = [], t = d.table;
+  const m = r.measures[0], m2 = r.measures[1], g = r.groups.find((c) => c.profile.distinct <= 30);
+  const time = r.dates.find((c) => c.name === t.time_column) || r.dates[0];
+  const target = t.targets.length ? columnsWithMasks().find((c) => c.name === t.targets[0]) : r.flags[0];
+  if (m && time) out.push(`How has ${words(m.name)} changed over time?`);
+  if (m && g) out.push(`How does ${words(m.name)} differ from one ${words(g.name)} to another?`);
+  if (target && target !== m) out.push(target.profile.type === "yes/no" || typeOf(target).meaning === "boolean"
+    ? `What makes “${words(target.name)}” more likely to be yes?` : `What drives ${words(target.name)}?`);
+  if (m && m2 && out.length < 3) out.push(`Do ${words(m.name)} and ${words(m2.name)} go up and down together?`);
+  if (!out.length && g) out.push(`How are rows spread across ${words(g.name)}?`);
+  return out.slice(0, 3);
+}
+
+function useAsGoal(text) {
+  setAnswer("goal", text);
+  S.view = "questions";
+  applyAnswers(["goal"]);
+}
+
+function describeCard(d) {
+  const lines = describe(d), asks = ideas(d);
+  if (!lines.length && !asks.length) return null;
+  return el("div", { class: "card describe" },
+    el("div", { class: "card-head" }, el("h3", { text: "In plain words" }),
+      flagBtn({ kind: "description", label: "the plain-words description" }, { text: lines.join(" "), ideas: asks })),
+    el("div", { class: "describe-body" },
+      lines.length ? el("p", { class: "prose", text: lines.join(" ") }) : null,
+      asks.length ? el("div", { class: "ideas" },
+        el("div", { class: "ideas-head", text: "Questions this data could answer" }),
+        el("div", { class: "idea-list" }, asks.map((a) => el("button", { class: "idea", title: "Use this as your goal", onclick: () => useAsGoal(a) },
+          el("span", { text: a }), el("span", { class: "use", text: "Use as my goal →" }))))) : null),
+    el("div", { class: "describe-foot muted small", text: "Written from the columns themselves, on this computer — it can tell what the data holds, not what it's for. Your goal tells it that." }));
+}
+
 function overview() {
   const d = S.data, t = d.table, f = d.file, h = d.health;
   const grain = (t.grain || "").startsWith("one row per") ? `Each row is ${t.grain.replace("one row per", "one").trim()}.`
@@ -331,7 +445,7 @@ function overview() {
   const facts = [
     el("span", { class: "fact" }, icon("file", 13), `${formatName(f)}${f.size ? " · " + sizeText(f.size) : ""}`),
     f.sheets && f.sheets.length > 1 ? el("span", { class: "fact" }, "Sheet",
-      el("select", { onchange: (e) => { S.sheet = e.target.value; S.answers = {}; analyze(false); } },
+      el("select", { onchange: (e) => { S.sheet = e.target.value; S.answers = {}; S.pending.clear(); S.lastChange = null; analyze(false); } },
         f.sheets.map((s) => el("option", { value: s, selected: s === f.sheet, text: s })))) : f.sheet ? el("span", { class: "fact", text: `Sheet “${f.sheet}”` }) : null,
     dl.delimiter ? el("span", { class: "fact", text: `Values separated by ${sep}` }) : null,
     t.key && t.key.length ? el("span", { class: "fact", text: `Rows told apart by ${t.key.map(q).join(" + ")}` }) : null,
@@ -349,6 +463,7 @@ function overview() {
       el("div", { class: "sentence", text: `${grain} ${kindTitle}: ${kindText.charAt(0).toLowerCase() + kindText.slice(1)}` }),
       t.time_column ? el("div", { class: "sub", text: `Time runs along ${q(t.time_column)}${t.frequency ? `, one step ${STEP_FREQ[t.frequency] || t.frequency}` : ""}.` }) : null,
       el("div", { class: "facts" }, facts)),
+    describeCard(d),
     el("div", { class: "grid-4" },
       metric("Complete", pct(h.complete), h.missing_cells ? `${n(h.missing_cells)} empty cells` : "No empty cells",
         el("div", { class: "meter" + (h.complete < 0.95 ? " warn" : "") }, el("span", { style: `width:${(h.complete * 100).toFixed(1)}%` }))),
@@ -458,25 +573,113 @@ function closeDrawer() { $("drawer").hidden = true; }
 
 // ================================================================ 3. questions
 
-const GROUP_OF = (id) => ["goal", "analysis_type", "target"].includes(id) ? 0
-  : ["grain", "population", "pii", "last_period"].includes(id) ? 1 : 2;
+// What an answer changes (the server says, and a test proves it): the cleaned table now, how a column is
+// understood, only a note in the record, or the analysis that comes after cleaning.
+const EFFECT = [
+  ["cleaning", "Changes the cleaned table", "Your answer changes the cleaned file. Press Apply to see exactly what changed."],
+  ["columns", "Changes how a column is understood", "Your answer changes what a column is taken to be — see it in Columns."],
+  ["noted", "Just confirming", "Your answer is written into the record. It doesn't change the table."],
+  ["later", "For the analysis (the next part)", "Nothing on this screen changes from these yet. They're kept with the file and decide what the analysis looks at and how — your goal most of all."],
+];
 
 function questions() {
   const d = S.data, qs = d.questions;
-  const groups = [["Your goal", []], ["About the data", []], ["Please confirm what I found", []]];
-  qs.forEach((x) => groups[GROUP_OF(x.id)][1].push(x));
   const answered = qs.filter((x) => x.id in S.answers || x.confirmed).length;
+  const waiting = S.pending.size;
   return el("div", {},
-    pageHead("Your answers", "Only what the data can't tell me. A suggested answer is already picked: change anything that's wrong, then press Update.",
+    pageHead("Your answers", "Only what the data can't tell me. A suggested answer is already picked: change anything that's wrong, then press Apply.",
       el("div", { class: "progress" }, el("div", { class: "meter" }, el("span", { style: `width:${qs.length ? (100 * answered / qs.length).toFixed(0) : 100}%` })),
-        el("span", { class: "muted small", text: `${answered} of ${qs.length}` }))),
-    groups.filter(([, list]) => list.length).map(([title, list]) => el("div", { class: "qgroup" },
-      el("h3", { text: title }), el("div", { class: "card" }, list.map(questionBlock)))),
+        el("span", { class: "muted small", text: `${answered} of ${qs.length} answered` }))),
+    S.lastChange && S.lastChange.view === "questions" ? changeCard(S.lastChange) : null,
+    EFFECT.map(([key, title, sub]) => {
+      const list = qs.filter((x) => (x.effect || "later") === key);
+      return list.length ? el("div", { class: "qgroup" },
+        el("div", { class: "qgroup-head" }, el("span", { class: `effect e-${key}` }), el("div", {}, el("h3", { text: title }), el("p", { text: sub }))),
+        el("div", { class: "card" }, list.map(questionBlock))) : null;
+    }),
     el("div", { class: "sticky-actions" },
-      el("span", { class: "muted small", text: "Some answers change what is asked next — for example a 'Predict' goal asks which column to predict." }),
+      el("span", { class: "muted small", id: "pendingNote", text: waiting ? `${plural(waiting, "answer", "answers")} not applied yet` : "Everything shown is up to date" }),
       el("button", { class: "btn secondary", text: "Save answers to a file", onclick: saveAnswersFile }),
-      el("button", { class: "btn", text: "Update", onclick: () => analyze(false) })));
+      el("button", { class: "btn" + (waiting ? " pulse" : ""), id: "applyBtn", text: "Apply my answers", onclick: () => applyAnswers([...S.pending]) })));
 }
+
+// Re-run with the answers, and say what they changed: compare what the page showed before and after.
+async function applyAnswers(ids) {
+  const before = S.data;
+  await analyze(false);
+  if (S.data === before) return;                       // it failed; the error is on the page
+  S.lastChange = { view: S.view, ids, items: compare(before, S.data), effects: [...new Set(ids.map((id) => (S.data.questions.concat(before.questions).find((x) => x.id === id) || {}).effect || "later"))] };
+  S.pending.clear();
+  render();
+  window.scrollTo({ top: 0, behavior: "smooth" });      // the result card is at the top
+}
+
+function compare(a, b) {
+  const out = [];   // [kind, sentence, examples?]
+  if (a.file.sheet !== b.file.sheet) out.push(["big", `Now reading the sheet ${q(b.file.sheet)} instead of ${q(a.file.sheet)} — everything was worked out again.`]);
+  if (a.table.rows !== b.table.rows) out.push(["table", `The cleaned table now has ${n(b.table.rows)} rows (it had ${n(a.table.rows)}).`]);
+  const an = a.columns.map((c) => c.name), bn = b.columns.map((c) => c.name);
+  const added = bn.filter((x) => !an.includes(x)), gone = an.filter((x) => !bn.includes(x));
+  if (added.length) out.push(["table", `New ${added.length === 1 ? "column" : "columns"}: ${added.map(q).join(", ")}.`]);
+  if (gone.length) out.push(["table", `${gone.length === 1 ? "Column" : "Columns"} no longer in the table: ${gone.map(q).join(", ")}.`]);
+  if (a.health.personal_handling !== b.health.personal_handling && b.health.personal.length) {
+    const how = { keep: "kept as they are", mask: "replaced by codes", "leave out": "left out" }[b.health.personal_handling] || b.health.personal_handling;
+    out.push(["table", `Personal details (${b.health.personal.map(q).join(", ")}) are now ${how}.`]);
+  }
+  const bc = Object.fromEntries(b.columns.map((c) => [c.name, c]));
+  for (const c of a.columns) {
+    const c2 = bc[c.name];
+    if (c2 && typeOf(c).label !== typeOf(c2).label) out.push(["columns", `${q(c.name)} is now understood as “${typeOf(c2).label}” (it was “${typeOf(c).label}”).`]);
+    else if (c2 && JSON.stringify(c.levels) !== JSON.stringify(c2.levels) && c2.levels) out.push(["columns", `${q(c.name)} now runs in the order ${c2.levels.join(" < ")}.`]);
+  }
+  // Cell by cell, when the rows still line up.
+  if (a.table.rows === b.table.rows && a.file.sheet === b.file.sheet) {
+    const per = {};
+    const pa = a.preview, pb = b.preview;
+    pb.columns.forEach((col, j) => {
+      const i0 = pa.columns.indexOf(col);
+      if (i0 < 0) return;
+      pb.rows.forEach((row, i) => {
+        if (!pa.rows[i] || pa.rows[i][i0] === row[j]) return;
+        const p = (per[col] ||= { count: 0, ex: [] });
+        p.count++;
+        if (p.ex.length < 3) p.ex.push({ row: i + 1, before: pa.rows[i][i0], after: row[j] });
+      });
+    });
+    for (const [col, p] of Object.entries(per)) {
+      out.push(["table", `${plural(p.count, "value", "values")} in ${q(col)} changed${pb.rows.length < pb.total ? ` among the first ${n(pb.rows.length)} rows` : ""}:`, p.ex]);
+    }
+  }
+  const aq = new Set(a.questions.map((x) => x.id));
+  for (const x of b.questions.filter((x) => !aq.has(x.id))) out.push(["asks", `A new question appeared: ${plainQuestion(x)}`]);
+  const at = a.questions.find((x) => x.id === "analysis_type"), bt = b.questions.find((x) => x.id === "analysis_type");
+  if (b.person.goal && a.person.goal !== b.person.goal) {
+    out.push(["goal", `Your goal is saved: “${b.person.goal}”. The analysis will start from it.`]);
+    if (bt) out.push(["asks", `I read it as a “${(GOAL_TYPES[bt.answer] || [bt.answer])[0]}” question — change that below if it's wrong.`]);
+  } else if (at && bt && at.answer !== bt.answer && !("analysis_type" in S.answers)) {
+    out.push(["asks", `From your goal, the suggested kind of answer is now “${(GOAL_TYPES[bt.answer] || [bt.answer])[0]}”.`]);
+  }
+  return out;
+}
+
+function changeCard(ch) {
+  const items = ch.items, onlyLater = ch.effects.every((e) => e === "later" || e === "noted");
+  const icons = { big: "alert", table: "table", columns: "list", asks: "info", goal: "check" };
+  return el("div", { class: "card changes" },
+    el("div", { class: "card-head" }, el("h3", { text: "What your answers changed" }),
+      el("button", { class: "link small", text: "Hide", onclick: () => { S.lastChange = null; render(); } })),
+    items.length ? el("ul", { class: "notes" }, items.map(([kind, text, ex]) => el("li", { class: "note done" },
+      el("span", { class: "ic" }, icon(icons[kind] || "check", 14)),
+      el("div", { class: "tx" }, el("div", { text }),
+        ex ? el("div", { class: "mini-ex" }, ex.map((e) => el("div", { class: "ex" },
+          el("span", { class: "b", text: e.before || "(empty)" }), el("span", { class: "arrow", text: "→" }),
+          el("span", { class: "a", text: e.after || "(empty)" }), el("span", { class: "r", text: `row ${n(e.row)}` })))) : null))))
+      : el("div", { class: "empty-note", text: !ch.ids.length ? "Nothing was changed, so nothing new to show."
+        : onlyLater ? "Nothing in the table changed — that's expected: these answers are for the analysis that comes next. They're saved with the file."
+        : "Nothing changed: your answers matched what was already done." }));
+}
+
+const plainQuestion = (x) => x.id === "analysis_type" ? "What kind of answer are you looking for?" : x.question;
 
 const OPTION_WORDS = { yes: "Yes", no: "No", "not sure": "Not sure", all: "All of it", sample: "A sample of it", keep: "Keep as is",
   mask: "Replace with codes", "leave out": "Leave out", none: "None of these", "day first": "Day first (03-04 = 3 April)",
@@ -523,6 +726,96 @@ function saveAnswersFile() {
 
 // ================================================================ 4. cleaning
 
+// Every change is one of five kinds, each with its own colour on this page.
+const FIX_KIND = {
+  read: ["Read properly", "text turned into real numbers, dates or yes/no"],
+  tidy: ["Tidied", "spaces, capitals or apostrophes made consistent"],
+  missing: ["Marked as missing", "codes like -99 or NA that mean “no value”"],
+  corrected: ["Corrected", "mistakes you approved"],
+  emptied: ["Emptied", "values that couldn't be read, or can't be true"],
+};
+function kindOf(rule) {
+  if (rule === "missing-value code") return "missing";
+  if (rule === "unreadable" || rule.startsWith("impossible")) return "emptied";
+  if (rule.endsWith("(confirmed)")) return "corrected";
+  if (rule === "spaces" || rule.startsWith("same value") || rule === "doubled apostrophe") return "tidy";
+  return "read";
+}
+const fixSentence = (g) => RULE[g.rule] ? RULE[g.rule](g) : `${g.rule} (${n(g.count)})`;
+
+function legend(kinds) {
+  return el("div", { class: "legend" }, kinds.map((k) => el("span", { class: "lg", title: FIX_KIND[k][1] },
+    el("span", { class: `sw k-${k}` }), FIX_KIND[k][0])));
+}
+
+// Rows in, what took rows away, rows out.
+function rowJourney(d) {
+  const t = d.table, by = Object.fromEntries(d.steps.map((s) => [s.step, s]));
+  const skipped = [];
+  const has = (flag) => d.warnings.some((w) => w.flag === flag);
+  if (has("metadata_lines")) skipped.push("title lines above the table");
+  if (has("totals_row")) skipped.push("a Total row");
+  if (has("footer_notes")) skipped.push("notes below the table");
+  const stages = [el("div", { class: "stage start" }, el("div", { class: "num", text: n(d.reading.rows_read) }),
+    el("div", { class: "lbl", text: "rows read from the file" }),
+    skipped.length ? el("div", { class: "sub", text: `skipped ${listOf(skipped)}` }) : null)];
+  const arrow = () => el("span", { class: "flow-arrow", "aria-hidden": "true" }, icon("chevron", 18));
+  const step = (num, lbl, sub) => { stages.push(arrow(), el("div", { class: "stage minus" }, el("div", { class: "num", text: num }),
+    el("div", { class: "lbl", text: lbl }), sub ? el("div", { class: "sub", text: sub }) : null)); };
+  if (by.sections && by.sections.done) step(`−${n(by.sections.removed)}`, "group-heading rows", "now a “section” column");
+  if (by.duplicates && by.duplicates.done) step(`−${n(by.duplicates.removed)}`, "exact copies removed");
+  if (by.duplicates && by.duplicates.done === false) step("0", "copies removed", "you chose to keep them");
+  if (by.reshape && by.reshape.done) step("↻", "reshaped", "one row per period instead of one column per period");
+  stages.push(arrow(), el("div", { class: "stage end" }, el("div", { class: "num", text: n(t.rows) }),
+    el("div", { class: "lbl", text: "rows in the cleaned table" }),
+    el("div", { class: "sub", text: d.reading.columns_read !== t.columns ? `${n(d.reading.columns_read)} → ${n(t.columns)} columns` : `${n(t.columns)} columns` })));
+  return el("div", { class: "card" }, el("div", { class: "card-head" }, el("h3", { text: "What happened to the rows" })),
+    el("div", { class: "flow" }, stages));
+}
+
+// One strip per column, first row on the left, last row on the right: a mark wherever values were changed,
+// coloured by the kind of change and stronger where more changed. Shows how much, what kind, and where.
+function whereChanges(d) {
+  const rows = d.table.rows || 1, B = 60, slice = rows / B, per = {};
+  for (const g of d.fixes.groups) {
+    const p = (per[g.column] ||= { total: 0, bins: Array.from({ length: B }, () => ({})) });
+    const k = kindOf(g.rule);
+    p.total += g.count;
+    (g.bins || []).forEach((c, i) => { if (c) p.bins[i][k] = (p.bins[i][k] || 0) + c; });
+  }
+  const flagged = {};
+  for (const f of d.flags) {
+    const fl = (flagged[f.column] ||= { count: 0, bins: new Set() });
+    fl.count++; fl.bins.add(Math.min(B - 1, Math.floor(f.row * B / rows)));
+  }
+  const names = d.columns.map((c) => c.name).filter((c) => per[c] || flagged[c]);
+  if (!names.length) return null;
+  const used = new Set();
+  const rowAt = (i) => n(Math.floor(i * slice) + 1);
+  const lines = names.map((col) => {
+    const p = per[col] || { total: 0, bins: Array.from({ length: B }, () => ({})) }, fl = flagged[col];
+    const cells = p.bins.map((kinds, i) => {
+      const total = Object.values(kinds).reduce((s, v) => s + v, 0);
+      const flag = fl && fl.bins.has(i);
+      if (!total) return el("span", { class: flag ? "flagged" : "", title: flag ? `rows ${rowAt(i)}–${rowAt(i + 1)}: flagged for a look` : null });
+      const top = Object.keys(kinds).sort((a, b) => kinds[b] - kinds[a])[0];
+      Object.keys(kinds).forEach((k) => used.add(k));
+      const share = Math.min(1, total / Math.max(1, slice));
+      return el("span", { class: `k-${top}${flag ? " flagged" : ""}`, style: `opacity:${(0.35 + 0.65 * share).toFixed(2)}`,
+        title: `rows ${rowAt(i)}–${rowAt(i + 1)}: ${Object.entries(kinds).map(([k, v]) => `${n(v)} ${FIX_KIND[k][0].toLowerCase()}`).join(", ")}` });
+    });
+    return el("div", { class: "wc-row" },
+      el("span", { class: "wc-name", text: col, title: col }), el("div", { class: "strip" }, cells),
+      el("span", { class: "wc-num" }, p.total ? `${pct(Math.min(1, p.total / rows))} changed` : "no changes",
+        fl ? el("span", { class: "badge warn", text: `${n(fl.count)} flagged` }) : null));
+  });
+  return el("div", { class: "card" },
+    el("div", { class: "card-head" }, el("h3", { text: "Where the changes are" }), legend(Object.keys(FIX_KIND).filter((k) => used.has(k)))),
+    el("div", { class: "wc" }, lines,
+      el("div", { class: "wc-row axisrow" }, el("span"), el("div", { class: "axis" }, el("span", { text: "row 1" }), el("span", { text: `row ${n(rows)}` })), el("span"))),
+    el("div", { class: "describe-foot muted small", text: "Each strip is one column, from its first row (left) to its last (right). A coloured mark means values there were changed; the stronger the colour, the more of them. Point at a mark for details." }));
+}
+
 function cleaning() {
   const d = S.data;
   const auto = d.fixes.groups.filter((g) => !g.rule.includes("(confirmed)"));
@@ -551,23 +844,28 @@ function cleaning() {
     }),
     el("div", { style: "padding:14px 22px;border-top:1px solid var(--line-2);display:flex;justify-content:flex-end;gap:12px;align-items:center" },
       pending.length ? el("span", { class: "muted small", text: `${pending.length} not answered yet — left unchanged` }) : null,
-      el("button", { class: "btn", text: "Apply my decisions", onclick: () => analyze(false) }))) : null;
+      el("button", { class: "btn", text: "Apply my decisions", onclick: () => applyAnswers([...S.pending]) }))) : null;
 
   const fixes = el("div", { class: "card" },
     el("div", { class: "card-head" }, el("h3", { text: "What was fixed" }),
-      el("span", { class: "muted small", text: "Open a line to see examples." })),
-    d.fixes.groups.length ? d.fixes.groups.map((g) => el("details", { class: "fix" },
-      el("summary", {}, el("span", { class: "ic" }, icon("check", 14)),
-        el("span", { class: "what" }, el("b", { text: g.column }), " — ", RULE[g.rule] ? RULE[g.rule](g) : `${g.rule} (${n(g.count)})`),
-        el("span", { style: "display:flex;gap:6px;align-items:center" }, el("span", { class: "badge", text: n(g.count) }),
-          flagBtn({ kind: "fix", id: `${g.column}|${g.rule}`, label: `the fix on “${g.column}”: ${RULE[g.rule] ? RULE[g.rule](g) : g.rule}` }, { group: g })),
-        el("span", { class: "chev" }, icon("chevron", 16))),
-      el("div", { class: "examples" },
-        g.mapping ? el("div", { class: "muted small", style: "padding:6px 0", text: "Each spelling always becomes the same value:" }) : null,
-        g.examples.map((e) => el("div", { class: "ex" },
-          el("span", { class: "b", text: e.before === "" ? "(empty)" : e.before }), el("span", { class: "arrow", text: "→" }),
-          el("span", { class: "a", text: e.after === "" ? "(empty)" : e.after }),
-          el("span", { class: "r", text: e.row ? `row ${n(e.row)}` : "" })))))) : el("div", { class: "empty-note", text: "Nothing needed fixing." }));
+      el("span", { class: "muted small", text: "One example shown; open a line for more." })),
+    d.fixes.groups.length ? d.fixes.groups.map((g) => {
+      const k = kindOf(g.rule), e0 = g.examples[0];
+      return el("details", { class: "fix" },
+        el("summary", {}, el("span", { class: `ic k-${k}`, title: FIX_KIND[k][0] }, icon("check", 14)),
+          el("span", { class: "what" }, el("b", { text: g.column }), " — ", fixSentence(g),
+            e0 ? el("span", { class: "inline-ex" }, el("span", { class: "b", text: e0.before === "" ? "(empty)" : e0.before }),
+              el("span", { class: "arrow", text: " → " }), el("span", { class: "a", text: e0.after === "" ? "(empty)" : e0.after })) : null),
+          el("span", { style: "display:flex;gap:6px;align-items:center" }, el("span", { class: "badge", text: n(g.count) }),
+            flagBtn({ kind: "fix", id: `${g.column}|${g.rule}`, label: `the fix on “${g.column}”: ${fixSentence(g)}` }, { group: g })),
+          el("span", { class: "chev" }, icon("chevron", 16))),
+        el("div", { class: "examples" },
+          g.mapping ? el("div", { class: "muted small", style: "padding:6px 0", text: "Each spelling always becomes the same value:" }) : null,
+          g.examples.map((e) => el("div", { class: "ex" },
+            el("span", { class: "b", text: e.before === "" ? "(empty)" : e.before }), el("span", { class: "arrow", text: "→" }),
+            el("span", { class: "a", text: e.after === "" ? "(empty)" : e.after }),
+            el("span", { class: "r", text: e.row ? `row ${n(e.row)}` : "" })))));
+    }) : el("div", { class: "empty-note", text: "Nothing needed fixing." }));
 
   const shapeSteps = d.steps.filter((s) => STEP[s.step]);
   const shape = shapeSteps.length ? el("div", { class: "card" },
@@ -587,24 +885,28 @@ function cleaning() {
 
   return el("div", { class: "stack" },
     pageHead("Cleaning", "Your original file is never changed. Every fix is listed, and anything that needs judgement waits for your OK."),
-    banner, decisions, unclear, fixes, shape, flags, tablePreview());
+    S.lastChange && S.lastChange.view === "cleaning" ? changeCard(S.lastChange) : null,
+    banner, decisions, unclear, rowJourney(d), whereChanges(d), fixes, shape, flags, tablePreview());
 }
 
 function tablePreview() {
   const d = S.data, prev = d.preview;
   const changedRows = new Set(Object.keys(d.changed).map(Number));
   const rows = prev.rows.map((r, i) => [i, r]).filter(([i]) => !S.onlyChanged || changedRows.has(i));
+  const used = new Set(Object.values(d.changed).flatMap((r) => Object.values(r).map((c) => kindOf(c[2]))));
   const toggle = el("label", { class: "toggle" }, el("input", { type: "checkbox", checked: S.onlyChanged,
     onchange: (e) => { S.onlyChanged = e.target.checked; render(); } }), "Only rows that changed");
   return el("div", { class: "card" },
     el("div", { class: "card-head" }, el("h3", { text: "The cleaned table" }),
       el("div", { style: "display:flex;gap:16px;align-items:center;flex-wrap:wrap" },
-        el("span", { class: "muted small", text: `First ${n(prev.rows.length)} of ${n(prev.total)} rows · yellow = changed (hover for the old value)` }), toggle)),
+        el("span", { class: "muted small", text: `First ${n(prev.rows.length)} of ${n(prev.total)} rows · coloured = changed (point at it for the old value)` }), toggle)),
+    used.size ? el("div", { class: "legend-row" }, legend(Object.keys(FIX_KIND).filter((k) => used.has(k)))) : null,
     rows.length ? el("div", { class: "tablewrap" }, el("table", {},
       el("thead", {}, el("tr", {}, el("th", { text: "#" }), prev.columns.map((h) => el("th", { text: h })))),
       el("tbody", {}, rows.map(([i, r]) => el("tr", {}, el("td", { class: "rownum", text: i + 1 }), r.map((v, j) => {
         const ch = (d.changed[String(i)] || {})[prev.columns[j]];
-        return el("td", { class: (ch ? "changed " : "") + (/^-?[\d.,]+$/.test(v) ? "num" : ""), title: ch ? `Was “${ch[0] || "(empty)"}”` : v, text: v });
+        return el("td", { class: (ch ? `changed k-${kindOf(ch[2])} ` : "") + (/^-?[\d.,]+$/.test(v) ? "num" : ""),
+          title: ch ? `Was “${ch[0] || "(empty)"}” — ${FIX_KIND[kindOf(ch[2])][0].toLowerCase()}` : v, text: v });
       })))))) : el("div", { class: "empty-note", text: "No changed rows among the rows shown." }));
 }
 
