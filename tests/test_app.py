@@ -22,6 +22,13 @@ import server  # noqa: E402
 FILES = ROOT / "testdata" / "clean" / "files"
 
 
+@pytest.fixture(autouse=True)
+def private_logs(tmp_path, monkeypatch):
+    """Tests never write into the owner's real checked-files log or feedback."""
+    monkeypatch.setattr(server, "CHECKED", tmp_path / "checked")
+    monkeypatch.setattr(server, "FEEDBACK", tmp_path / "feedback" / "feedback.jsonl")
+
+
 def test_analyze_gives_plain_json_and_obeys_answers():
     u = server.analyze(str(ROOT / "testdata" / "files" / "12_ambiguous_dates.csv"), None,
                        {"date_order:txn_date": "month first"})
@@ -52,6 +59,33 @@ def test_saving_writes_the_files_and_links_to_them():
     names = [f["name"] for f in d["saved"]["files"]]
     assert names == ["table.csv", "table.parquet", "changes.csv", "cleaning.json", "intake.json"]
     assert all((Path(d["saved"]["folder"]) / n).exists() for n in names)
+
+
+def test_files_checked_are_logged_and_outside_files_copied_once(tmp_path):
+    outside = tmp_path / "mine.csv"
+    outside.write_bytes((FILES / "c04_categories.csv").read_bytes())
+    d1 = server.analyze(str(outside), None, {})
+    d2 = server.analyze(str(outside), None, {})
+    copies = list((tmp_path / "checked" / "files").iterdir())
+    assert len(copies) == 1 and copies[0].read_bytes() == outside.read_bytes()
+    assert d1["checked"]["copy"] == d2["checked"]["copy"] == str(copies[0])
+    log = (tmp_path / "checked" / "log.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(log) == 2 and json.loads(log[0])["sha256"] == d1["file"]["sha256"]
+    inside = server.analyze(str(FILES / "c01_money_formats.csv"), None, {})       # inside the project: no copy
+    assert inside["checked"] == {"copy": None, "kept_in_project": True}
+
+
+def test_feedback_is_saved_listed_and_deleted():
+    with pytest.raises(ValueError):
+        server.save_feedback({"verdict": "maybe"})
+    a = server.save_feedback({"file": {"name": "x.csv", "path": "C:/x.csv", "sha256": "abc"}, "view": "columns",
+                              "about": {"kind": "column", "id": "amount", "label": "the column “amount”"},
+                              "verdict": "wrong", "text": "42 Lac should be 4200000", "context": {"summary": "text"}})
+    server.save_feedback({"file": {"sha256": "other"}, "verdict": "idea", "text": "show charts"})
+    assert [e["id"] for e in server.list_feedback("abc")] == [a["id"]]
+    assert len(server.list_feedback(None)) == 2
+    assert server.delete_feedback(a["id"]) and server.list_feedback("abc") == []
+    assert not server.delete_feedback("nope")
 
 
 def test_file_list_shows_what_test_files_hide():

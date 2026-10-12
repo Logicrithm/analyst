@@ -20,6 +20,14 @@ answer and re-run to see what it does. "Save" writes the same files as the comma
 talks only to this computer; files you open from elsewhere are copied into output/uploads/. Stop it
 with Ctrl+C in the terminal.
 
+Feedback: the Feedback button at the top, or the small speech-bubble next to a note, a column (in its
+details), a fix, a decision or a question. Choose "Looks right", "Something's wrong" or "An idea" and say
+what you expected; it is saved with what the app showed you. Step 6 lists your notes for that file.
+Everything stays in the project folder: notes in output/feedback/feedback.jsonl, a log of every file you
+opened in output/checked/log.jsonl, and a copy of files opened from outside the project in
+output/checked/files/ (so the same version can be checked later). `python tools/feedback_report.py`
+prints it all, grouped by file.
+
 The same, from the terminal:
 
 ## Part 1 — does it understand the file?

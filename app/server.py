@@ -14,10 +14,13 @@ decisions that need a yes, and the cleaned table.
 """
 from __future__ import annotations
 
+import datetime as dt
 import json
 import math
 import mimetypes
 import secrets
+import shutil
+import uuid
 import sys
 import threading
 import traceback
@@ -43,6 +46,9 @@ from analyst.intake import _plain, build_record_and_table, save_record  # noqa: 
 STATIC = Path(__file__).parent / "static"
 OUTPUT = ROOT / "output"
 UPLOADS = OUTPUT / "uploads"
+CHECKED = OUTPUT / "checked"            # every file opened here: a log, and a copy of files kept elsewhere
+FEEDBACK = OUTPUT / "feedback" / "feedback.jsonl"
+NL = chr(10)                            # one JSON object per line
 TOKEN = secrets.token_urlsafe(18)
 WORK = threading.Lock()                 # one analysis at a time: they are CPU-heavy
 PREVIEW_ROWS = 100
@@ -192,7 +198,7 @@ def analyze(path: str, sheet: str | None, answers: dict, save: bool = False) -> 
     to_clean = {src: col for col, src in cleaned.names.items() if isinstance(src, str)}   # file name -> page name
     pii = record["person"]["pii"] or {}
     out = {
-        "file": {"name": f["name"], "path": f["path"], "format": f["format"], "encoding": f["encoding"],
+        "file": {"name": f["name"], "path": f["path"], "sha256": f["sha256"], "format": f["format"], "encoding": f["encoding"],
                  "dialect": f["dialect"], "sheet": f["sheet"], "sheets": rd["sheets"], "size": f["size_bytes"]},
         "reading": {"header_row": rd["header_row"], "header_rows": rd["header_rows"], "footer_lines": rd["footer_lines"],
                     "section_rows": len(rd["section_rows"]), "rows_read": rd["n_rows"],
@@ -223,6 +229,7 @@ def analyze(path: str, sheet: str | None, answers: dict, save: bool = False) -> 
         "preview": _preview(frame), "changed": changed,
         "original": _preview(res.frame, 50),
     }
+    out["checked"] = log_checked(record, len(frame), len(frame.columns))
     if save:
         intake_path = save_record(record)
         folder = save_cleaning(cleaned)
@@ -230,6 +237,65 @@ def analyze(path: str, sheet: str | None, answers: dict, save: bool = False) -> 
                         "files": [{"name": n, "url": f"/api/download?file={quote(str((folder / n).relative_to(OUTPUT)))}"}
                                   for n in ("table.csv", "table.parquet", "changes.csv", "cleaning.json", "intake.json")]}
     return _plain(out)
+
+
+# ---------------------------------------------------------------- what was checked, and feedback
+
+def _now() -> str:
+    return dt.datetime.now().isoformat(timespec="seconds")
+
+
+def log_checked(record: dict, rows: int, cols: int) -> dict:
+    """Note every file opened in the app, and keep a copy of files that live outside the project, so the
+    same version can be analysed later even if the original is changed or moved. Same file, one copy."""
+    f = record["file"]
+    src = Path(f["path"]).resolve()
+    inside = ROOT.resolve() in src.parents
+    copy = None
+    if not inside:
+        target = CHECKED / "files" / f"{f['sha256'][:12]}_{f['name']}"
+        if not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, target)
+        copy = str(target)
+    CHECKED.mkdir(parents=True, exist_ok=True)
+    entry = {"time": _now(), "name": f["name"], "path": f["path"], "sha256": f["sha256"], "size": f["size_bytes"],
+             "rows": rows, "columns": cols, "copy": copy}
+    with open(CHECKED / "log.jsonl", "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(entry, ensure_ascii=False) + NL)
+    return {"copy": copy, "kept_in_project": inside}
+
+
+def _read_feedback() -> list[dict]:
+    if not FEEDBACK.exists():
+        return []
+    return [json.loads(line) for line in FEEDBACK.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def save_feedback(data: dict) -> dict:
+    verdict = data.get("verdict")
+    if verdict not in ("right", "wrong", "idea"):
+        raise ValueError("feedback needs a verdict: right, wrong or idea")
+    entry = {"id": uuid.uuid4().hex[:12], "time": _now(),
+             "file": {k: (data.get("file") or {}).get(k) for k in ("name", "path", "sha256")},
+             "view": data.get("view"), "about": data.get("about") or {"kind": "general"},
+             "verdict": verdict, "text": str(data.get("text") or "").strip()[:5000],
+             "context": data.get("context"), "answers": data.get("answers") or {}}
+    FEEDBACK.parent.mkdir(parents=True, exist_ok=True)
+    with open(FEEDBACK, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(_plain(entry), ensure_ascii=False) + NL)
+    return entry
+
+
+def list_feedback(sha256: str | None) -> list[dict]:
+    return [e for e in _read_feedback() if not sha256 or e["file"].get("sha256") == sha256]
+
+
+def delete_feedback(fid: str) -> bool:
+    entries = _read_feedback()
+    keep = [e for e in entries if e["id"] != fid]
+    FEEDBACK.write_text("".join(json.dumps(e, ensure_ascii=False) + NL for e in keep), encoding="utf-8")
+    return len(keep) < len(entries)
 
 
 # ---------------------------------------------------------------- the server
@@ -308,6 +374,12 @@ class Handler(BaseHTTPRequestHandler):
                 target.write_bytes(body)
                 return self._json(200, {"path": str(target), "name": name, "size": len(body)})
             data = json.loads(body or b"{}")
+            if url.path == "/api/feedback":
+                return self._json(200, save_feedback(data))
+            if url.path == "/api/feedback/list":
+                return self._json(200, {"items": list_feedback(data.get("sha256"))})
+            if url.path == "/api/feedback/delete":
+                return self._json(200, {"deleted": delete_feedback(str(data.get("id", "")))})
             path = data.get("path", "")
             if not path or not Path(path).is_file():
                 return self._json(400, {"error": f"There is no file at {path or '(empty path)'}"})

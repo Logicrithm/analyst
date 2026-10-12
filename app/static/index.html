@@ -17,6 +17,9 @@
   <div class="appbar-file" id="appbarFile" hidden>
     <span class="file-name" id="barName"></span>
     <button class="link" id="changeFile">Change file</button>
+    <button class="btn secondary small" id="fbGeneral" title="Tell me what's right or wrong about this file">
+      <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 5h16v11H8l-4 4V5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+      Feedback</button>
   </div>
   <div class="privacy" title="This page talks only to a program running on this computer. Nothing is uploaded to the internet.">
     <svg viewBox="0 0 24 24" width="14" height="14"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 9.5C8 19.3 5 15.5 5 11V6l7-3z" fill="none" stroke="currentColor" stroke-width="2"/></svg>
@@ -63,6 +66,7 @@
     <button class="step" data-view="questions"><span class="num">3</span><span class="lbl">Your answers<small id="stepQuestions">A few quick questions</small></span></button>
     <button class="step" data-view="cleaning"><span class="num">4</span><span class="lbl">Cleaning<small id="stepCleaning">What was fixed</small></span></button>
     <button class="step" data-view="download"><span class="num">5</span><span class="lbl">Download<small>Get the cleaned files</small></span></button>
+    <button class="step" data-view="feedback"><span class="num">6</span><span class="lbl">Your feedback<small id="stepFeedback">Notes you saved</small></span></button>
   </nav>
   <main class="content">
     <div id="error" class="alert bad" hidden></div>
@@ -74,6 +78,27 @@
   <div class="drawer-backdrop" id="drawerBack"></div>
   <aside class="drawer-panel" id="drawerPanel"></aside>
 </div>
+
+<div id="modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="fbTitle">
+  <div class="modal-backdrop" id="modalBack"></div>
+  <div class="modal-card">
+    <h3 id="fbTitle">Feedback</h3>
+    <div class="muted small" id="fbAbout"></div>
+    <div class="verdicts" id="fbVerdicts">
+      <button data-v="right"><b>Looks right</b><small>It understood this correctly</small></button>
+      <button data-v="wrong"><b>Something's wrong</b><small>It's incorrect or confusing</small></button>
+      <button data-v="idea"><b>An idea</b><small>Something to add or change</small></button>
+    </div>
+    <textarea id="fbText" rows="4" placeholder="What did you expect? Be as specific as you like (which value, what it should be)."></textarea>
+    <div class="modal-actions">
+      <span class="muted small">Saved on this computer only, with what the app showed you.</span>
+      <button class="btn secondary" id="fbCancel">Cancel</button>
+      <button class="btn" id="fbSave">Save feedback</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
 
 <div id="busy" class="busy" hidden><div class="busy-card"><div class="spinner"></div><div id="busyText">Working…</div>
   <div class="muted small">Large files can take a minute.</div></div></div>

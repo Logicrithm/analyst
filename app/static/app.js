@@ -281,6 +281,7 @@ async function analyze(save) {
   try {
     S.data = await api("/api/analyze", { path: S.file.path, sheet: S.sheet, answers: S.answers, save });
     if (!S.sheet && S.data.file.sheet) S.sheet = S.data.file.sheet;
+    await loadFeedback();
     render();
   } catch (err) { showError(err); }
   finally { busy(false); }
@@ -300,7 +301,7 @@ function render() {
   const tidied = d.steps.some((s) => STEP[s.step] && s.done !== false);
   $("stepCleaning").textContent = pending ? `${pending} need${pending === 1 ? "s" : ""} your decision`
     : d.fixes.total ? `${n(d.fixes.total)} values fixed` : tidied ? "Table tidied" : "Nothing to fix";
-  const views = { overview, columns, questions, cleaning, download };
+  const views = { overview, columns, questions, cleaning, download, feedback };
   fill($("view"), views[S.view]());
 }
 
@@ -359,7 +360,8 @@ function overview() {
         attn ? el("span", { class: "badge warn", text: `${attn} need${attn === 1 ? "s" : ""} a look` }) : el("span", { class: "badge good", text: "Nothing needs a look" })),
       notes.length ? el("ul", { class: "notes" }, notes.map(([kind, text]) => el("li", { class: `note ${kind}` },
         el("span", { class: "ic" }, icon(kind === "attn" ? "alert" : kind === "done" ? "check" : "info", 14)),
-        el("span", { class: "tx", text })))) : el("div", { class: "empty-note", text: "Nothing unusual: the file reads cleanly." })),
+        el("span", { class: "tx", text }),
+        flagBtn({ kind: "note", label: `the note “${text.slice(0, 80)}${text.length > 80 ? "…" : ""}”` }, { text })))) : el("div", { class: "empty-note", text: "Nothing unusual: the file reads cleanly." })),
     el("div", { class: "next" },
       el("div", {}, el("div", { class: "t", text: "Next: a few quick questions" }),
         el("div", { class: "s", text: "Your goal decides what matters. The data can't tell me that, so I ask." })),
@@ -437,7 +439,11 @@ function openColumn(c) {
     el("div", { class: "drawer-top" },
       el("div", {}, typeBadge(c), el("h3", { style: "margin-top:10px", text: c.name }),
         Array.isArray(c.source) || renamed(c) ? el("div", { class: "muted small", text: `Called “${Array.isArray(c.source) ? c.source.join(", ") : c.source}” in the file` }) : null),
-      el("button", { class: "btn secondary small", onclick: closeDrawer }, icon("x", 14), "Close")),
+      el("div", { style: "display:flex;gap:8px" },
+        el("button", { class: "btn secondary small", onclick: () => openFeedback({ kind: "column", id: c.name, label: `the column “${c.name}”` },
+          { meaning: c.meaning, shown_as: t.label, unit: c.unit, summary: statLine(c), source: c.source, why: c.why,
+            profile: Object.fromEntries(Object.entries(p).filter(([k]) => k !== "most_common")), top: p.most_common }) }, "Feedback"),
+        el("button", { class: "btn secondary small", onclick: closeDrawer }, icon("x", 14), "Close"))),
     el("div", { class: "kv" }, kv.map(([k, v]) => el("div", {}, el("div", { class: "k", text: k }), el("div", { class: "v", text: v })))),
     c.chart ? el("div", { class: "sect" }, el("h4", { text: c.chart.kind === "time" ? "Rows over time" : "How the values are spread" }), bigChart(c)) : null,
     p.most_common && p.most_common.length && t.family !== "id" && !c.masked ? el("div", { class: "sect" },
@@ -503,7 +509,9 @@ function questionBlock(x) {
       x.options.map((o) => el("option", { value: o, selected: String(o) === String(current), text: prettyOption(o) })));
   }
   const plain = { analysis_type: ["What kind of answer are you looking for?", "My suggestion is picked from the words in your goal."] }[x.id];
-  return el("div", { class: "q" }, el("div", { class: "qt" }, el("span", { text: plain ? plain[0] : x.question }), mark),
+  return el("div", { class: "q" }, el("div", { class: "qt" }, el("span", { text: plain ? plain[0] : x.question }),
+    el("span", { style: "display:flex;gap:6px;align-items:center" }, mark,
+      flagBtn({ kind: "question", id: x.id, label: `the question “${plain ? plain[0] : x.question}”` }, { question: x.question, suggested: x.answer, answer: S.answers[x.id] ?? null }))),
     el("div", { class: "qw", text: plain ? plain[1] : cap(x.why) }), control);
 }
 
@@ -536,7 +544,9 @@ function cleaning() {
       const no = el("button", { class: "no" + (cur === "no" ? " on" : ""), text: "No, leave it" });
       yes.onclick = () => { setAnswer(x.id, "yes"); yes.classList.add("on"); no.classList.remove("on"); };
       no.onclick = () => { setAnswer(x.id, "no"); no.classList.add("on"); yes.classList.remove("on"); };
-      return el("div", { class: "decision" }, el("div", { class: "dt", text: x.question }),
+      return el("div", { class: "decision" },
+        el("div", { class: "dt", style: "display:flex;gap:8px;justify-content:space-between" }, el("span", { text: x.question }),
+          flagBtn({ kind: "decision", id: x.id, label: `the proposed fix “${x.question}”` }, { question: x.question, why: x.why, answer: S.answers[x.id] ?? null })),
         el("div", { class: "dw", text: "Why: " + x.why }), el("div", { class: "yesno" }, yes, no));
     }),
     el("div", { style: "padding:14px 22px;border-top:1px solid var(--line-2);display:flex;justify-content:flex-end;gap:12px;align-items:center" },
@@ -549,7 +559,9 @@ function cleaning() {
     d.fixes.groups.length ? d.fixes.groups.map((g) => el("details", { class: "fix" },
       el("summary", {}, el("span", { class: "ic" }, icon("check", 14)),
         el("span", { class: "what" }, el("b", { text: g.column }), " — ", RULE[g.rule] ? RULE[g.rule](g) : `${g.rule} (${n(g.count)})`),
-        el("span", { class: "badge", text: n(g.count) }), el("span", { class: "chev" }, icon("chevron", 16))),
+        el("span", { style: "display:flex;gap:6px;align-items:center" }, el("span", { class: "badge", text: n(g.count) }),
+          flagBtn({ kind: "fix", id: `${g.column}|${g.rule}`, label: `the fix on “${g.column}”: ${RULE[g.rule] ? RULE[g.rule](g) : g.rule}` }, { group: g })),
+        el("span", { class: "chev" }, icon("chevron", 16))),
       el("div", { class: "examples" },
         g.mapping ? el("div", { class: "muted small", style: "padding:6px 0", text: "Each spelling always becomes the same value:" }) : null,
         g.examples.map((e) => el("div", { class: "ex" },
@@ -625,6 +637,75 @@ function download() {
         el("button", { class: "btn", text: saved ? "Create again" : "Create the files", onclick: () => analyze(true) }))));
 }
 
+// ================================================================ 6. feedback
+
+// A small flag next to anything the person may want to comment on.
+function flagBtn(about, context) {
+  return el("button", { class: "flag", title: "Give feedback on this", "aria-label": `Give feedback on ${about.label}`,
+    onclick: (e) => { e.preventDefault(); e.stopPropagation(); openFeedback(about, context); } },
+    el("svg", { viewBox: "0 0 24 24", width: 15, height: 15, "aria-hidden": "true" },
+      el("path", { _svg: true, d: "M4 5h16v11H8l-4 4V5z", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linejoin": "round" })));
+}
+
+let FB = null;     // the feedback being written: { about, context, verdict }
+function openFeedback(about, context) {
+  FB = { about, context, verdict: null };
+  $("fbAbout").textContent = "About: " + about.label;
+  $("fbText").value = "";
+  document.querySelectorAll("#fbVerdicts button").forEach((b) => b.classList.remove("on"));
+  $("fbSave").disabled = true;
+  $("modal").hidden = false;
+  setTimeout(() => $("fbVerdicts").querySelector("button").focus(), 0);
+}
+function closeFeedback() { $("modal").hidden = true; FB = null; }
+
+async function saveFeedback() {
+  if (!FB || !FB.verdict) return;
+  const d = S.data;
+  try {
+    await api("/api/feedback", { file: { name: d.file.name, path: d.file.path, sha256: d.file.sha256 }, view: S.view,
+      about: FB.about, verdict: FB.verdict, text: $("fbText").value, context: FB.context, answers: S.answers });
+    closeFeedback();
+    toast("Saved. Thank you — I'll go through it.");
+    await loadFeedback();
+    if (S.view === "feedback") render();
+  } catch (err) { alert(err.error || String(err)); }
+}
+
+function toast(text) {
+  const t = $("toast");
+  t.textContent = text; t.hidden = false;
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => { t.hidden = true; }, 2600);
+}
+
+async function loadFeedback() {
+  if (!S.data) return;
+  try { S.feedback = (await api("/api/feedback/list", { sha256: S.data.file.sha256 })).items; }
+  catch { S.feedback = []; }
+  $("stepFeedback").textContent = S.feedback.length ? plural(S.feedback.length, "note saved", "notes saved") : "Notes you saved";
+}
+
+const VERDICT = { right: ["Looks right", "good"], wrong: ["Something's wrong", "bad"], idea: ["Idea", "accent"] };
+
+function feedback() {
+  const items = (S.feedback || []).slice().reverse();
+  return el("div", { class: "stack" },
+    pageHead("Your feedback", "Everything you've noted about this file. It's saved on this computer, together with what the app showed you, so it can be checked and fixed.",
+      el("button", { class: "btn", text: "Add feedback", onclick: () => openFeedback(generalAbout(), generalContext()) })),
+    el("div", { class: "card" }, items.length ? items.map((f) => el("div", { class: "fbitem" },
+      el("span", { class: `badge ${VERDICT[f.verdict][1]}`, text: VERDICT[f.verdict][0] }),
+      el("div", {}, el("div", { class: "about", text: cap(f.about.label || f.about.kind) }),
+        f.text ? el("div", { class: "text", text: f.text }) : null,
+        el("div", { class: "meta", text: `${f.time.replace("T", " ")} · on the ${f.view || ""} step` })),
+      el("button", { class: "btn secondary small", text: "Delete", onclick: async () => {
+        if (!confirm("Delete this feedback?")) return;
+        await api("/api/feedback/delete", { id: f.id }); await loadFeedback(); render();
+      } }))) : el("div", { class: "empty-note", text: "Nothing yet. Use the speech-bubble buttons next to columns, fixes and notes, or the Feedback button at the top." })));
+}
+
+const generalAbout = () => ({ kind: "general", label: `the whole file (${S.view} step)` });
+const generalContext = () => ({ view: S.view, table: S.data.table, health: S.data.health });
+
 // ================================================================ wiring
 
 document.querySelectorAll(".step").forEach((b) => b.addEventListener("click", () => S.data && go(b.dataset.view)));
@@ -632,7 +713,16 @@ $("home").addEventListener("click", goHome);
 $("home").addEventListener("keydown", (e) => { if (e.key === "Enter") goHome(); });
 $("changeFile").addEventListener("click", goHome);
 $("drawerBack").addEventListener("click", closeDrawer);
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeFeedback(); closeDrawer(); } });
+$("fbGeneral").addEventListener("click", () => S.data && openFeedback(generalAbout(), generalContext()));
+$("modalBack").addEventListener("click", closeFeedback);
+$("fbCancel").addEventListener("click", closeFeedback);
+$("fbSave").addEventListener("click", saveFeedback);
+document.querySelectorAll("#fbVerdicts button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll("#fbVerdicts button").forEach((x) => x.classList.toggle("on", x === b));
+  FB.verdict = b.dataset.v; $("fbSave").disabled = false;
+  $("fbText").focus();
+}));
 
 async function uploadFile(file) {
   if (!file) return;
