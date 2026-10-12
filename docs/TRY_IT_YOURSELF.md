@@ -1,0 +1,61 @@
+# Try Parts 1 and 2 yourself
+
+Everything runs on this computer; nothing is sent anywhere. Open a terminal and go to the project
+folder first:
+
+    cd D:/projects/analyst
+
+Use any table file of your own (CSV, Excel, JSON, Parquet), anywhere on the computer. Put the path in
+quotes if it has spaces. The test files below each hide a known problem, so you can see whether it is
+caught.
+
+## Part 1 — does it understand the file?
+
+    .venv/Scripts/python tools/show.py "path/to/your file.csv"
+
+Prints, in plain words, what it understood: format, separator, header row, every column's type and
+meaning, what one row is, the key, the kind of data, likely target, warnings. Nothing is saved.
+
+    .venv/Scripts/python -m analyst intake "path/to/your file.csv"
+
+The same, then asks you a few questions (your goal, what one row is, personal data...). Press Enter
+to keep the suggestion in [brackets]. Saves a record in `output/intake/`.
+
+Check: are the column types and meanings right? Is "one row per ..." right? Are the warnings real?
+Did it ask anything silly, or miss something it should have asked?
+
+Test files with a known catch (in `testdata/files/`):
+- `03_indian_amounts.csv` — amounts like 1,23,456
+- `07_report_with_title_rows.csv` — title lines above the table, a total row below
+- `12_ambiguous_dates.csv` — 03/04/2025: is it March or April? It should ask
+- `17_pii_customers.csv` — names, phones, Aadhaar, PAN: it should notice personal data
+- your RBI files in `external/manual/`
+
+## Part 2 — does it clean the file correctly?
+
+    .venv/Scripts/python -m analyst clean "path/to/your file.csv"
+
+Runs Part 1 (with its questions), cleans, then asks about fixes that need judgement (typos, values
+that disagree, impossible values). Nothing is changed unless you say yes. Your file is never touched;
+the result goes to `output/clean/<file name>.<code>/`:
+- `table.csv` — the cleaned table (open it in Excel)
+- `changes.csv` — every cell that changed: before, after and why (open it in Excel)
+- `cleaning.json` — the full record
+
+Add `--defaults` to skip all questions (no judgement fix is applied then).
+
+Check: in `table.csv`, are numbers, dates and yes/no right? In `changes.csv`, is any change wrong?
+Was anything right made wrong? Did it miss obvious mess?
+
+Test files with a known catch (in `testdata/clean/files/`):
+- `c01_money_formats.csv` — ₹1,23,456.50, Rs. 12,000, 12.5%, 24.9 kg
+- `c03_dates_times.csv` — dates written four ways, times like 2:30 p.m.
+- `c04_categories.csv` — 'delhi' / 'DELHI', and one typo 'Bangaluru' (it should ask)
+- `c05_entity_conflicts.csv` — a pincode that says Chennai in one row and Pune in another (it should ask)
+- `c06_impossible_values.csv` — ages of -4 and 207 (it should ask), a real 101-year-old (must stay)
+- `c07_report_shape.csv` — zone names as section rows: they should become a column
+
+## Telling me what you found
+
+For each problem: the file, the column (or row), what it did, and what you expected. If a file is
+private, describe the problem instead of sharing the file.
