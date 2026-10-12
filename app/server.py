@@ -127,13 +127,35 @@ def _histogram(s: pd.Series, prof: dict) -> dict | None:
     return None
 
 
+# What an answer changes, so the page can say so (tests/test_app.py flips each answer and checks):
+#   cleaning - the cleaned table;  columns - what a column is taken to be;
+#   noted    - written into the record only;  later - kept for the analysis after cleaning.
+EFFECTS = {"date_order": "cleaning", "missing": "cleaning", "formats": "cleaning", "text_numbers": "cleaning",
+           "duplicates": "cleaning", "reshape": "cleaning", "sections": "cleaning", "pii": "cleaning",
+           "sheet": "cleaning", "codes": "columns", "order": "columns", "order_fix": "columns",
+           "totals": "noted", "tables": "noted", "headers": "noted"}
+
+
+def effect_of(qid: str) -> str:
+    return EFFECTS.get(qid.split(":")[0], "later")
+
+
+BINS = 60                               # the cleaning page's strips: where in the table the changes are
+
+
+def _bin(row: int, rows: int) -> int:
+    return min(BINS - 1, row * BINS // max(rows, 1))
+
+
 def _change_groups(cleaned, types: dict) -> list[dict]:
-    """Every change, grouped by column and what it did, with a few before -> after examples."""
-    groups = {}
+    """Every change, grouped by column and what it did, with a few before -> after examples, and how many
+    fell in each of BINS equal slices of the table, top to bottom."""
+    groups, rows = {}, len(cleaned.frame)
     for x in cleaned.changes:
         g = groups.setdefault((x["column"], x["rule"]), {"column": x["column"], "rule": x["rule"], "count": 0,
-                                                         "examples": [], "seen": set()})
+                                                         "examples": [], "seen": set(), "bins": [0] * BINS})
         g["count"] += 1
+        g["bins"][_bin(x["row"], rows)] += 1
         pair = (_str(x["before"]), _str(x["after"]))
         if pair not in g["seen"] and len(g["examples"]) < 4:
             g["seen"].add(pair)
@@ -141,10 +163,13 @@ def _change_groups(cleaned, types: dict) -> list[dict]:
     out = [{k: v for k, v in g.items() if k != "seen"} for g in groups.values()]
     for col, t in types.items():                          # one-to-one readings recorded once per column
         if t.get("mapping"):
-            n = int(cleaned.frame[col].notna().sum()) if col in cleaned.frame.columns else 0
-            out.append({"column": col, "rule": f"{t['type']} written as text", "count": n,
+            present = np.flatnonzero(cleaned.frame[col].notna().to_numpy()) if col in cleaned.frame.columns else []
+            bins = [0] * BINS
+            for r in present:
+                bins[_bin(int(r), rows)] += 1
+            out.append({"column": col, "rule": f"{t['type']} written as text", "count": len(present),
                         "examples": [{"before": _str(a), "after": _str(b), "row": None} for a, b in t["mapping"][:4]],
-                        "mapping": True})
+                        "mapping": True, "bins": bins})
     return sorted(out, key=lambda g: -g["count"])
 
 
@@ -181,6 +206,12 @@ def analyze(path: str, sheet: str | None, answers: dict, save: bool = False) -> 
     cells = int(frame.size)
     missing_cells = int(frame.isna().sum().sum())
     changed = {}
+    for col, t in types.items():          # a one-to-one reading is logged once per column: undo it per cell
+        if t.get("mapping") and col in frame.columns:
+            back = {_str(after): _str(before) for before, after in t["mapping"]}
+            for i, v in enumerate(frame[col].head(PREVIEW_ROWS)):
+                if _str(v) in back:
+                    changed.setdefault(str(i), {})[col] = [back[_str(v)], _str(v), f"{t['type']} written as text"]
     for x in cleaned.changes:
         if x["row"] < PREVIEW_ROWS:
             changed.setdefault(str(x["row"]), {})[x["column"]] = [_str(x["before"]), _str(x["after"]), x["rule"]]
@@ -217,7 +248,7 @@ def analyze(path: str, sheet: str | None, answers: dict, save: bool = False) -> 
                       if w["where"].startswith("column:") else w["where"]} for w in record["warnings"]],
         "person": {k: record["person"][k] for k in ("goal", "analysis_type", "causal_warning", "target",
                                                      "population", "pii")},
-        "questions": record["person"]["asked"],
+        "questions": [{**q, "effect": effect_of(q["id"])} for q in record["person"]["asked"]],
         "columns": columns,
         "fixes": {"groups": _change_groups(cleaned, types), "total": len(cleaned.changes)},
         "decisions": asked,

@@ -13,12 +13,24 @@ caught.
 
     .venv/Scripts/python app/server.py
 
-Then open http://127.0.0.1:8765 in your browser. Pick a test file on the left (each says what it hides)
-or open any file from your computer. Tab 1 shows Part 1 (with its questions as buttons); tab 2 shows
-Part 2 (the cleaned table with changed cells in yellow, the change log, and yes/no fixes). Change any
-answer and re-run to see what it does. "Save" writes the same files as the commands below. The page
-talks only to this computer; files you open from elsewhere are copied into output/uploads/. Stop it
-with Ctrl+C in the terminal.
+Then open http://127.0.0.1:8765 in your browser. Pick a test file (each says what it hides) or open any
+file from your computer. Six steps on the left:
+
+1. **Overview** — the file in plain words (what it covers, its main numbers, how rows group, gaps), a few
+   questions the data could answer (click one to make it your goal), and what was noticed.
+2. **Columns** — every column explained; click one for its chart and details.
+3. **Your answers** — grouped by what each answer changes: the cleaned table, how a column is
+   understood, just a confirmation, or the analysis that comes next (your goal). Press *Apply my
+   answers* and a green card says exactly what changed (with before → after examples), or that nothing
+   in the table did because the answer is for the analysis.
+4. **Cleaning** — what happened to the rows (read → removed → kept), where in each column values were
+   changed (one strip per column, top of the file on the left, coloured by kind of fix), each fix with
+   an example, the fixes waiting for your yes, and the cleaned table with changed cells coloured.
+5. **Download** — writes the same files as the commands below.
+6. **Your feedback** — the notes you saved for this file.
+
+The page talks only to this computer; files you open from elsewhere are copied into output/uploads/.
+Stop it with Ctrl+C in the terminal.
 
 Feedback: the Feedback button at the top, or the small speech-bubble next to a note, a column (in its
 details), a fix, a decision or a question. Choose "Looks right", "Something's wrong" or "An idea" and say

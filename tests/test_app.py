@@ -88,6 +88,58 @@ def test_feedback_is_saved_listed_and_deleted():
     assert not server.delete_feedback("nope")
 
 
+READ = ROOT / "testdata" / "files"
+LATER = {"goal", "analysis_type", "target", "grain", "population", "last_period", "leakage", "gaps"}
+
+
+def test_every_question_has_a_deliberate_effect():
+    """A new question in ask.py must be placed on purpose, not fall into 'later' by default."""
+    import re
+    src = (ROOT / "analyst" / "ask.py").read_text(encoding="utf-8")
+    asked = set(re.findall(r'(?:Question|_order_question)\(\s*f?"([a-z_]+)', src))
+    assert asked == set(server.EFFECTS) | LATER
+
+
+def _table(d):
+    return [d["preview"], d["table"]["rows"], [c["name"] for c in d["columns"]], d["fixes"]["total"]]
+
+
+def _understood(d):
+    return [(c["name"], c["meaning"], c["profile"]["type"]) for c in d["columns"]]
+
+
+@pytest.mark.parametrize("path, qid, other, effect", [
+    (READ / "12_ambiguous_dates.csv", "date_order:txn_date", "month first", "cleaning"),
+    (READ / "32_duplicate_rows.csv", "duplicates", "no", "cleaning"),
+    (READ / "17_pii_customers.csv", "pii", "leave out", "cleaning"),
+    (READ / "10_numeric_codes.csv", None, "counts or amounts", "columns"),
+    (READ / "07_report_with_title_rows.csv", "totals", "no", "noted"),
+    (READ / "01_clean_customers.csv", "goal", "Why do customers leave?", "later"),
+    (READ / "01_clean_customers.csv", "population", "sample", "later"),
+])
+def test_each_answer_changes_what_the_page_says_it_changes(path, qid, other, effect):
+    base = server.analyze(str(path), None, {})
+    q = next(x for x in base["questions"] if (x["id"] == qid if qid else x["id"].startswith("codes:")))
+    assert q["effect"] == effect and q["answer"] != other
+    d = server.analyze(str(path), None, {q["id"]: other})
+    assert (_table(d) != _table(base)) == (effect == "cleaning")
+    if effect == "columns":
+        assert _understood(d) != _understood(base) and _table(d)[0] == _table(base)[0]
+    if effect in ("noted", "later"):
+        assert _understood(d) == _understood(base)
+
+
+def test_where_the_changes_are_adds_up():
+    late = server.analyze(str(FILES / "h1_combined_late.csv"), None, {})
+    for g in late["fixes"]["groups"]:
+        assert sum(g["bins"]) == g["count"] and len(g["bins"]) == server.BINS
+        assert sum(g["bins"][: server.BINS * 2 // 3 - 1]) == 0        # this file is clean for its first 1,000 rows
+    money = server.analyze(str(FILES / "c01_money_formats.csv"), None, {})
+    discount = next(g for g in money["fixes"]["groups"] if g["column"] == "discount")
+    assert discount.get("mapping") and sum(discount["bins"]) == discount["count"]
+    assert money["changed"]["0"]["discount"][:2] == ["0%", "0.0"]                # a mapped column shows per cell too
+
+
 def test_file_list_shows_what_test_files_hide():
     groups = {g["title"]: g["files"] for g in server.list_files()}
     item = next(f for f in groups["Practice: messy data to clean"] if f["name"] == "c04_categories.csv")
