@@ -285,6 +285,7 @@ def explore_cleaned(cleaned) -> Explored:
             else "Not clear enough once every test is counted: it could be chance." if not f["significant"]
             else "Real, but too small to matter.")
         f["summary"] = words(f, roles, cleaned.units)
+        f["headline"] = headline(f, roles, cleaned.units)
         f["notes"] = [caveat_text(c, f) for c in f["caveats"] if c["kind"] not in BLOCKING]
 
     results.sort(key=lambda f: (not f["reported"], f["kind"] == "missing_with", not f["about_goal"], -strength(f)))
@@ -382,6 +383,71 @@ def words(f, roles, units) -> str:
         return (f"{c[0]} is empty for {gs[0]['rate']:.0%} of {_label(c[1], gs[0]['group'], roles)} against {other:.0%} of "
                 f"{against}, so anything worked out from {c[0]} leans away from that group.")
     return ""
+
+
+def _who(col, value, roles) -> str:
+    """How a group is named in a headline: 'survived = yes', 'pclass 1', or just 'female'."""
+    if roles.get(col) == "bool":
+        return f"{col} = {'yes' if value == 'True' else 'no' if value == 'False' else value}"
+    v = str(value)
+    return f"{col} {v}" if v.replace(".", "", 1).lstrip("-").isdigit() else v
+
+
+def _months(names) -> str:
+    """Months as a run around the year: [Jan, Nov, Dec] -> 'Nov–Jan'; a set that is not one run is listed."""
+    idx = sorted(rel.MONTHS.index(m) for m in names)
+    if len(idx) == 1:
+        return rel.MONTHS[idx[0]][:3]
+    starts = [i for i in idx if (i - 1) % 12 not in idx]
+    if len(starts) == 1:
+        first = starts[0]
+        last = max(idx, key=lambda i: (i - first) % 12)
+        return f"{rel.MONTHS[first][:3]}–{rel.MONTHS[last][:3]}"
+    return ", ".join(rel.MONTHS[i][:3] for i in idx)
+
+
+def _readable(text: str) -> str:
+    """A headline reads as a sentence: 'stone_size and ...' -> 'Stone size and ...'."""
+    text = text.replace("_", " ")
+    return text[:1].upper() + text[1:]
+
+
+def headline(f, roles, units) -> str:
+    return _readable(_headline(f, roles, units))
+
+
+def _headline(f, roles, units) -> str:
+    """The finding in one short line: what goes with what, and the two numbers that show it."""
+    k, c = f["kind"], f["columns"]
+    e = f.get("effect") or {}
+    if k == "correlation":
+        r = e["value"]
+        return f"Higher {c[0]} goes with {'higher' if r > 0 else 'lower'} {c[1]}"
+    if f.get("rates") and k in ("group_difference", "experiment_effect", "association"):
+        rs = sorted(_trusted(f["rates"]), key=lambda x: -x["rate"])
+        top, low = rs[0], rs[-1]
+        return f"{c[1]}: {top['rate']:.0%} for {_who(c[0], top['group'], roles)} vs {low['rate']:.0%} for {_who(c[0], low['group'], roles)}"
+    if k in ("group_difference", "experiment_effect"):
+        u = units.get(c[1])
+        gs = {g["group"]: g for g in f["groups"]}
+        hi, lo = gs.get(f["high"]), gs.get(f["low"])
+        if hi and lo:
+            return f"{c[1]} is higher for {_who(c[0], hi['group'], roles)}: {num(hi['mean'], u)} vs {num(lo['mean'], u)}"
+    if k == "association":
+        m = f["most_over"]
+        return f"{c[0]} and {c[1]} go together ({_who(c[0], m['row'], roles)} with {_who(c[1], m['column'], roles)})"
+    if k == "trend":
+        p = f["per_year"]
+        return f"{c[1]} {'rises' if p['value'] > 0 else 'falls'} by about {num(abs(p['value']), units.get(c[1]))} a year"
+    if k == "seasonal":
+        tops, lows = f.get("highs") or [f["high"]], f.get("lows") or [f["low"]]
+        return f"{c[1]} peaks in {_months(tops)}, lowest in {_months(lows)}"
+    if k == "missing_with":
+        gs = sorted(_trusted(f["groups"]), key=lambda x: -x["rate"])
+        rest = gs[1:]
+        other = sum(x["missing"] for x in rest) / max(1, sum(x["n"] for x in rest))
+        return f"{c[0]} is missing more for {_who(c[1], gs[0]['group'], roles)}: {gs[0]['rate']:.0%} vs {other:.0%}"
+    return f"{c[0]} and {c[1]}"
 
 
 CAVEAT_WORDS = {
