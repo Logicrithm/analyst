@@ -17,7 +17,7 @@ from . import explore_relations as rel
 from .explore import strength
 
 SCHEMA_VERSION = 1
-FINDING_KEYS = {"kind": str, "columns": list, "reported": bool, "about_goal": bool, "summary": str,
+FINDING_KEYS = {"kind": str, "columns": list, "reported": bool, "about_goal": bool, "headline": str, "summary": str,
                 "why_not": (str, type(None)), "notes": list, "direction": (str, type(None)), "n": int,
                 "p": float, "q": float, "effect": dict, "strength": float, "caveats": list, "detail": dict}
 DETAIL_KEYS = ("groups", "rates", "gap", "table", "most_over", "per_year", "start", "end", "first", "last",
@@ -41,7 +41,7 @@ def _plain(v):
 
 def finding_record(f: dict) -> dict:
     out = {"kind": f["kind"], "columns": list(f["columns"]), "reported": bool(f["reported"]),
-           "about_goal": bool(f["about_goal"]), "summary": f["summary"], "why_not": f["why_not"],
+           "about_goal": bool(f["about_goal"]), "headline": f["headline"], "summary": f["summary"], "why_not": f["why_not"],
            "notes": f["notes"], "direction": f.get("direction"), "n": int(f["n"]), "p": float(f["p"]),
            "q": float(f["q"]), "effect": f.get("effect") or {}, "strength": float(strength(f)),
            "caveats": f["caveats"], "detail": {k: f[k] for k in DETAIL_KEYS if k in f and f[k] is not None}}

@@ -39,7 +39,7 @@ from analyst.clean import clean_record  # noqa: E402
 from analyst.clean_ask import cleaning_questions  # noqa: E402
 from analyst.clean_output import save_cleaning  # noqa: E402
 from analyst.clean_suspicious import apply_proposals  # noqa: E402
-from analyst.explore import explore_cleaned, meanings  # noqa: E402
+from analyst.explore import explore_cleaned, meanings, strength  # noqa: E402
 from analyst.explore_output import chart, finding_record, save_exploration  # noqa: E402
 from analyst.explore_profile import profile_table  # noqa: E402
 from analyst.intake import _plain, build_record_and_table, save_record  # noqa: E402
@@ -298,10 +298,13 @@ def explore_page(e) -> dict:
             rec["chart"] = chart(f, e.rows, e.roles)
             shown.append(rec)
         elif len(held) < MAX_HELD:
-            held.append({k: rec[k] for k in ("kind", "columns", "summary", "why_not")})
+            held.append({k: rec[k] for k in ("kind", "columns", "headline", "summary", "why_not")})
     return {"goal": e.goal, "tests": e.tests, "split": e.split, "roles": e.roles, "rows": int(len(e.rows)),
             "reported": sum(f["reported"] for f in e.findings), "findings": shown, "held": held,
-            "held_total": sum(not f["reported"] and not f["about_goal"] for f in e.findings)}
+            "held_total": sum(not f["reported"] and not f["about_goal"] for f in e.findings),
+            # every test, for the relationship map: which pairs were compared, how strong, reported or not
+            "map": [{"columns": f["columns"], "kind": f["kind"], "strength": round(float(strength(f)), 4),
+                     "reported": bool(f["reported"]), "headline": f["headline"]} for f in e.findings]}
 
 
 # ---------------------------------------------------------------- what was checked, and feedback

@@ -172,7 +172,7 @@ function typeOf(c) {
 }
 function typeBadge(c) {
   const t = typeOf(c);
-  return el("span", { class: `typebadge t-${t.family}` }, el("span", { class: "dot" }), t.label);
+  return el("span", { class: "typebadge" }, el("span", { class: "dot", style: `background:var(--fam-${t.family})` }), t.label);
 }
 function fmtNum(v, unit) {
   if (v === null || v === undefined) return "–";
@@ -215,30 +215,232 @@ function spark(c, w = 140, h = 30) {
   return svg;
 }
 
-function bigChart(c) {
-  const ch = c.chart;
-  if (!ch) return null;
-  const w = 520, h = 140, counts = ch.counts, max = Math.max(...counts) || 1, gap = 3;
-  const bw = (w - gap * (counts.length - 1)) / counts.length;
-  const svg = el("svg", { viewBox: `0 0 ${w} ${h}`, "aria-hidden": "true" });
-  counts.forEach((v, i) => {
-    const bh = Math.max(1, (v / max) * (h - 4));
-    const label = ch.kind === "range" ? `${fmtNum(ch.edges[i], c.unit)} – ${fmtNum(ch.edges[i + 1], c.unit)}: ${n(v)} rows` : `${ch.labels[i]}: ${n(v)} rows`;
-    svg.append(el("rect", { _svg: true, x: i * (bw + gap), y: h - bh, width: bw, height: bh, rx: 2, fill: "var(--bar)" },
-      el("title", { _svg: true, text: label })));
+// ================================================================ interactive charts
+// One tooltip for the whole page. Every chart mark that carries a value gets hover AND keyboard focus;
+// tooltips only repeat what is reachable elsewhere (labels, the table), they never hide anything.
+
+const TIP = { node: null };
+function tipNode() {
+  if (!TIP.node) { TIP.node = el("div", { class: "tip", role: "tooltip" }); document.body.append(TIP.node); }
+  return TIP.node;
+}
+// rows: [[value, label, colorVar?], ...]: the value leads, the label follows.
+function showTip(x, y, title, rows) {
+  const t = tipNode();
+  fill(t, title ? el("div", { class: "tip-title", text: title }) : null,
+    rows.map(([v, label, color]) => el("div", { class: "tip-row" },
+      color ? el("span", { class: "tip-key", style: `background:${color}` }) : null,
+      el("b", { text: v }), label ? el("span", { text: label }) : null)));
+  t.hidden = false;
+  const r = t.getBoundingClientRect(), pad = 14;
+  let left = x + pad, top = y + pad;
+  if (left + r.width > window.innerWidth - 8) left = x - r.width - pad;
+  if (top + r.height > window.innerHeight - 8) top = y - r.height - pad;
+  t.style.left = `${Math.max(8, left)}px`; t.style.top = `${Math.max(8, top)}px`;
+}
+function hideTip() { if (TIP.node) TIP.node.hidden = true; }
+// Make a mark answer to the pointer and to the keyboard.
+function hover(node, content, onClick) {
+  const show = (e) => { const [title, rows] = content(e); node.classList.add("hot"); showTip(e.clientX, e.clientY, title, rows); };
+  node.addEventListener("pointermove", show);
+  node.addEventListener("pointerleave", () => { node.classList.remove("hot"); hideTip(); });
+  node.setAttribute("tabindex", "0");
+  node.addEventListener("focus", () => {
+    const r = node.getBoundingClientRect(), [title, rows] = content(null);
+    node.classList.add("hot"); showTip(r.left + r.width / 2, r.bottom, title, rows);
   });
-  const left = ch.kind === "range" ? fmtNum(ch.edges[0], c.unit) : ch.labels[0];
-  const right = ch.kind === "range" ? fmtNum(ch.edges[ch.edges.length - 1], c.unit) : ch.labels[ch.labels.length - 1];
-  return el("div", { class: "chart-big" }, svg, el("div", { class: "axis" }, el("span", { text: left }), el("span", { text: right })),
-    ch.outside ? el("div", { class: "muted small", text: `${n(ch.outside)} values far outside this range are left off the chart.` }) : null);
+  node.addEventListener("blur", () => { node.classList.remove("hot"); hideTip(); });
+  if (onClick) {
+    node.classList.add("clickable");
+    node.addEventListener("click", onClick);
+    node.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(e); } });
+  }
+  return node;
+}
+window.addEventListener("scroll", hideTip, { passive: true });
+
+const yesNo = (v) => v === "True" ? "yes" : v === "False" ? "no" : String(v);
+const fmt = (v) => v === null || v === undefined || Number.isNaN(v) ? "–"
+  : Math.abs(v) >= 1e7 ? (v / 1e7).toLocaleString("en-IN", { maximumFractionDigits: 2 }) + " Cr"
+  : Math.abs(v) >= 100 ? n(Math.round(v)) : Number(v).toLocaleString("en-IN", { maximumFractionDigits: Math.abs(v) < 10 ? 2 : 1 });
+// Clean axis ticks: 0 / 50 / 100 rather than 0 / 47.3 / 94.6.
+function niceTicks(lo, hi, count = 4) {
+  if (lo === hi) return [lo];
+  const raw = (hi - lo) / count, mag = 10 ** Math.floor(Math.log10(raw)), norm = raw / mag;
+  const step = (norm >= 5 ? 10 : norm >= 2 ? 5 : norm >= 1 ? 2 : 1) * mag;
+  const out = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) out.push(+v.toFixed(10));
+  return out;
+}
+// Grow bars in after they are on the page (skipped when the reader asked for less motion).
+const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Only when a page is first opened: clicking a filter shouldn't replay it.
+function grow(node) {
+  if (calm() || !ANIMATE.on) return node;
+  node.classList.add("grow");
+  const show = () => node.classList.add("in");
+  requestAnimationFrame(() => requestAnimationFrame(show));
+  setTimeout(show, 120);                                 // in case animation frames are paused (a hidden tab)
+  return node;
+}
+const ANIMATE = { on: true, view: null };
+
+// Horizontal bars: the label, a bar from one baseline, the value at its tip. items: {label, value, n, note}
+function hbars(items, { unit = "", max = null, highlight = null, sort = true, limit = 10, onPick = null } = {}) {
+  const list = (sort ? items.slice().sort((a, b) => b.value - a.value) : items).slice(0, limit);
+  const top = max ?? (Math.max(...list.map((x) => x.value), 0) || 1);
+  const box = el("div", { class: "hb" }, list.map((x, i) => {
+    const hot = highlight === null ? i === 0 : highlight(x);
+    const row = el("div", { class: "hb-row" + (hot ? " lead" : "") + (x.n !== undefined && x.n < 30 ? " small" : "") },
+      el("span", { class: "hb-lab", text: x.label, title: x.label }),
+      el("span", { class: "hb-track" }, el("span", { class: "hb-bar", style: `--w:${Math.max(0.8, 100 * x.value / top).toFixed(2)}%` }),
+        el("span", { class: "hb-val", text: `${fmt(x.value)}${unit}` })));
+    return hover(row, () => [x.label, [[`${fmt(x.value)}${unit}`, x.valueLabel || ""],
+      ...(x.n !== undefined ? [[n(x.n), x.n === 1 ? "row" : "rows"]] : []), ...(x.n !== undefined && x.n < 30 ? [["small group", "numbers are rough"]] : []),
+      ...(x.extra || [])]], onPick ? () => onPick(x) : null);
+  }));
+  if (items.length > list.length) box.append(el("div", { class: "muted small", text: `and ${n(items.length - list.length)} more` }));
+  return grow(box);
 }
 
-function valueBars(list) {
-  const max = Math.max(...list.map((x) => x.count)) || 1;
-  return el("div", { class: "bars" }, list.map((x) => el("div", { class: "barrow" },
-    el("span", { class: "lab", title: String(x.value), text: String(x.value) }),
-    el("span", { class: "track" }, el("span", { style: `width:${(100 * x.count / max).toFixed(1)}%` })),
-    el("span", { class: "num", text: `${n(x.count)} · ${pct(x.share)}` }))));
+// Columns of a distribution, with the middle (median) marked.
+function histogram(ch, unit, median) {
+  const W = 560, H = 150, B = 18, counts = ch.counts, max = Math.max(...counts) || 1, gap = 2;
+  const bw = (W - gap * (counts.length - 1)) / counts.length, total = counts.reduce((a, b) => a + b, 0);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H + B}`, class: "chart" });
+  [0.5, 1].forEach((f) => svg.append(el("line", { _svg: true, x1: 0, x2: W, y1: H - f * (H - 6), y2: H - f * (H - 6), class: "grid" })));
+  counts.forEach((v, i) => {
+    const h = Math.max(v ? 2 : 0, (v / max) * (H - 6)), x = i * (bw + gap);
+    const label = ch.kind === "range" ? `${fmtNum(ch.edges[i], unit)} – ${fmtNum(ch.edges[i + 1], unit)}` : ch.labels[i];
+    const g = el("g", { _svg: true, class: "mark" },
+      el("rect", { _svg: true, x, y: 0, width: bw, height: H, fill: "transparent" }),
+      el("path", { _svg: true, d: colPath(x, H - h, bw, h), class: "col" }));
+    svg.append(hover(g, () => [label, [[n(v), "rows"], [pct(total ? v / total : 0), "of the values"]]]));
+  });
+  svg.append(el("line", { _svg: true, x1: 0, x2: W, y1: H, y2: H, class: "axis-line" }));
+  if (median !== undefined && median !== null && ch.kind === "range") {
+    const lo = ch.edges[0], hi = ch.edges[ch.edges.length - 1];
+    if (median >= lo && median <= hi) {
+      const x = W * (median - lo) / ((hi - lo) || 1);
+      svg.append(el("line", { _svg: true, x1: x, x2: x, y1: 4, y2: H, class: "marker" }),
+        el("text", { _svg: true, x: Math.min(W - 4, Math.max(4, x)), y: H + 14, class: "mark-label", "text-anchor": x > W - 60 ? "end" : x < 60 ? "start" : "middle", text: `middle ${fmtNum(median, unit)}` }));
+    }
+  }
+  const left = ch.kind === "range" ? fmtNum(ch.edges[0], unit) : ch.labels[0];
+  const right = ch.kind === "range" ? fmtNum(ch.edges[ch.edges.length - 1], unit) : ch.labels[ch.labels.length - 1];
+  return el("div", { class: "chart-wrap" }, svg, el("div", { class: "axis" }, el("span", { text: left }), el("span", { text: right })),
+    ch.outside ? el("div", { class: "muted small", text: `${n(ch.outside)} values far outside this range are left off the chart.` }) : null);
+}
+// A column with a rounded top and a square foot on the baseline.
+function colPath(x, y, w, h) {
+  if (h <= 0) return "";
+  const r = Math.min(4, w / 2, h);
+  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+}
+
+// Dots, with the nearest one answering the pointer (a 2.6px dot is too small to aim at).
+function scatter(ch) {
+  const W = 560, H = 230, L = 46, Bm = 26, T = 8, R = 10;
+  const [x0, x1] = [Math.min(...ch.x), Math.max(...ch.x)], [y0, y1] = [Math.min(...ch.y), Math.max(...ch.y)];
+  const X = (v) => L + (W - L - R) * (v - x0) / ((x1 - x0) || 1), Y = (v) => T + (H - T - Bm) * (1 - (v - y0) / ((y1 - y0) || 1));
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart" });
+  niceTicks(y0, y1).forEach((t) => svg.append(el("line", { _svg: true, x1: L, x2: W - R, y1: Y(t), y2: Y(t), class: "grid" }),
+    el("text", { _svg: true, x: L - 6, y: Y(t) + 4, class: "tick", "text-anchor": "end", text: fmt(t) })));
+  niceTicks(x0, x1).forEach((t) => svg.append(el("text", { _svg: true, x: X(t), y: H - 8, class: "tick", "text-anchor": "middle", text: fmt(t) })));
+  const pts = ch.x.map((v, i) => [X(v), Y(ch.y[i]), v, ch.y[i]]);
+  pts.forEach(([x, y]) => svg.append(el("circle", { _svg: true, cx: x.toFixed(1), cy: y.toFixed(1), r: 3.2, class: "dot" })));
+  const ring = el("circle", { _svg: true, r: 6, class: "dot-hot", visibility: "hidden" });
+  svg.append(ring);
+  const layer = el("rect", { _svg: true, x: L, y: T, width: W - L - R, height: H - T - Bm, fill: "transparent", class: "hit" });
+  layer.addEventListener("pointermove", (e) => {
+    const b = svg.getBoundingClientRect(), mx = (e.clientX - b.left) * W / b.width, my = (e.clientY - b.top) * H / b.height;
+    let best = null, bd = Infinity;
+    for (const p of pts) { const d = (p[0] - mx) ** 2 + (p[1] - my) ** 2; if (d < bd) { bd = d; best = p; } }
+    if (!best || bd > 900) { ring.setAttribute("visibility", "hidden"); hideTip(); return; }
+    ring.setAttribute("cx", best[0]); ring.setAttribute("cy", best[1]); ring.setAttribute("visibility", "visible");
+    showTip(e.clientX, e.clientY, null, [[fmt(best[2]), ch.labels[0]], [fmt(best[3]), ch.labels[1]]]);
+  });
+  layer.addEventListener("pointerleave", () => { ring.setAttribute("visibility", "hidden"); hideTip(); });
+  svg.append(layer);
+  return el("div", { class: "chart-wrap" }, svg,
+    el("div", { class: "axis-names" }, el("span", { text: `↑ ${ch.labels[1]}` }), el("span", { text: `${ch.labels[0]} →` })),
+    ch.x.length >= 400 ? el("div", { class: "muted small", text: "A sample of 400 rows is drawn; the numbers use every row." }) : null);
+}
+
+// A line over time with the trend through it; a hairline follows the pointer to the nearest point.
+function lineChart(ch) {
+  const W = 560, H = 210, L = 46, Bm = 24, T = 8, R = 10, ys = ch.y.concat(ch.fit);
+  const [y0, y1] = [Math.min(...ys), Math.max(...ys)], last = ch.y.length - 1;
+  const X = (i) => L + (W - L - R) * i / Math.max(1, last), Y = (v) => T + (H - T - Bm) * (1 - (v - y0) / ((y1 - y0) || 1));
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart" });
+  niceTicks(y0, y1).forEach((t) => svg.append(el("line", { _svg: true, x1: L, x2: W - R, y1: Y(t), y2: Y(t), class: "grid" }),
+    el("text", { _svg: true, x: L - 6, y: Y(t) + 4, class: "tick", "text-anchor": "end", text: fmt(t) })));
+  svg.append(el("polyline", { _svg: true, points: ch.y.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" "), class: "line soft" }));
+  svg.append(el("line", { _svg: true, x1: X(0), y1: Y(ch.fit[0]), x2: X(last), y2: Y(ch.fit[1]), class: "line trend" }));
+  [0, last].forEach((i) => svg.append(el("text", { _svg: true, x: X(i), y: H - 6, class: "tick", "text-anchor": i ? "end" : "start", text: ch.x[i] })));
+  const cross = el("line", { _svg: true, y1: T, y2: H - Bm, class: "crosshair", visibility: "hidden" });
+  const dot = el("circle", { _svg: true, r: 4.5, class: "dot-hot", visibility: "hidden" });
+  svg.append(cross, dot);
+  const layer = el("rect", { _svg: true, x: L, y: T, width: W - L - R, height: H - T - Bm, fill: "transparent", class: "hit" });
+  layer.addEventListener("pointermove", (e) => {
+    const b = svg.getBoundingClientRect(), mx = (e.clientX - b.left) * W / b.width;
+    const i = Math.max(0, Math.min(last, Math.round((mx - L) / ((W - L - R) / Math.max(1, last)))));
+    const trend = ch.fit[0] + (ch.fit[1] - ch.fit[0]) * i / Math.max(1, last);
+    [cross].forEach((c) => { c.setAttribute("x1", X(i)); c.setAttribute("x2", X(i)); c.setAttribute("visibility", "visible"); });
+    dot.setAttribute("cx", X(i)); dot.setAttribute("cy", Y(ch.y[i])); dot.setAttribute("visibility", "visible");
+    showTip(e.clientX, e.clientY, ch.x[i], [[fmt(ch.y[i]), "value", "var(--s1-soft)"], [fmt(trend), "trend", "var(--s1)"]]);
+  });
+  layer.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); hideTip(); });
+  svg.append(layer);
+  return el("div", { class: "chart-wrap" }, svg,
+    el("div", { class: "legend" }, el("span", { class: "lg" }, el("span", { class: "lk soft" }), "values"),
+      el("span", { class: "lg" }, el("span", { class: "lk" }), "trend")));
+}
+
+// Twelve months against the year's usual level: above the line is a high month, below a low one.
+function monthsChart(values, highs = [], lows = []) {
+  const W = 560, H = 170, mid = 80, max = Math.max(...values.map(Math.abs)) || 1, bw = W / 12;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart" });
+  values.forEach((v, i) => {
+    const h = 70 * Math.abs(v) / max, x = i * bw + bw * 0.22, w = bw * 0.56, name = MONTHS_LONG[i];
+    const cls = highs.includes(name) ? "col" : lows.includes(name) ? "col low" : "col mid";
+    const g = el("g", { _svg: true, class: "mark" },
+      el("rect", { _svg: true, x: i * bw, y: 0, width: bw, height: H, fill: "transparent" }),
+      el("path", { _svg: true, d: v >= 0 ? colPath(x, mid - h, w, h) : `M${x},${mid}V${mid + h - Math.min(4, h)}Q${x},${mid + h} ${x + Math.min(4, w / 2)},${mid + h}H${x + w - Math.min(4, w / 2)}Q${x + w},${mid + h} ${x + w},${mid + h - Math.min(4, h)}V${mid}Z`, class: cls }),
+      el("text", { _svg: true, x: i * bw + bw / 2, y: H - 6, class: "tick", "text-anchor": "middle", text: MONTHS_SHORT[i] }));
+    svg.append(hover(g, () => [name, [[`${v >= 0 ? "+" : "−"}${fmt(Math.abs(v))}`, v >= 0 ? "above the usual level" : "below the usual level"]]]));
+  });
+  svg.append(el("line", { _svg: true, x1: 0, x2: W, y1: mid, y2: mid, class: "axis-line" }));
+  return el("div", { class: "chart-wrap" }, svg, el("div", { class: "muted small", text: "Each month against the year's usual level, once any long-run trend is taken out." }));
+}
+const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+// Counts of two groupings, shaded by how much of each row they are.
+function heatTable(ch) {
+  const tot = ch.counts.map((r) => r.reduce((a, b) => a + b, 0));
+  return el("div", { class: "tablewrap heatwrap" }, el("table", { class: "heat" },
+    el("thead", {}, el("tr", {}, el("th"), ch.columns.map((c) => el("th", { text: yesNo(c) })))),
+    el("tbody", {}, ch.rows.map((r, i) => el("tr", {}, el("th", { text: yesNo(r) }), ch.counts[i].map((v, j) => {
+      const share = tot[i] ? v / tot[i] : 0;
+      const td = el("td", { class: "num", style: `--a:${(0.06 + 0.7 * share).toFixed(2)}`, text: n(v) });
+      return hover(td, () => [`${yesNo(r)} · ${yesNo(ch.columns[j])}`, [[n(v), "rows"], [pct(share), `of ${yesNo(r)}`]]]);
+    }))))));
+}
+
+// One bar split into parts (2px gaps between them), each part clickable; a legend under it.
+function stackBar(parts, { onPick = null, selected = null } = {}) {
+  const total = parts.reduce((a, p) => a + p.value, 0) || 1;
+  const bar = el("div", { class: "sbar" }, parts.filter((p) => p.value).map((p) => hover(
+    el("span", { class: "sb-seg" + (selected && selected !== p.key ? " dim" : ""), style: `flex:${p.value} 1 0;background:${p.color}` }),
+    () => [p.label, [[n(p.value), p.unit || ""], [pct(p.value / total), "of all"]]], onPick ? () => onPick(p) : null)));
+  const legendNode = el("div", { class: "legend" }, parts.filter((p) => p.value).map((p) => {
+    const lg = el("span", { class: "lg" + (onPick ? " pick" : "") + (selected === p.key ? " on" : "") },
+      el("span", { class: "sw", style: `background:${p.color}` }), `${p.label} `, el("b", { text: n(p.value) }));
+    if (onPick) { lg.setAttribute("tabindex", "0"); lg.addEventListener("click", () => onPick(p)); lg.addEventListener("keydown", (e) => { if (e.key === "Enter") onPick(p); }); }
+    return lg;
+  }));
+  return el("div", { class: "stack-wrap" }, grow(bar), legendNode);
 }
 
 // ================================================================ landing
@@ -263,6 +465,7 @@ async function loadFiles() {
 }
 
 function goHome() {
+  ANIMATE.view = null;
   S.file = null; S.data = null;
   $("workspace").hidden = true; $("landing").hidden = false; $("appbarFile").hidden = true;
   loadFiles();
@@ -271,8 +474,10 @@ function goHome() {
 // ================================================================ the file
 
 function openFile(f) {
+  ANIMATE.view = null;
   Object.assign(S, { file: f, sheet: "", answers: {}, data: null, view: "overview", colFilter: "all", colSearch: "", onlyChanged: false,
-                     pending: new Set(), lastChange: null });
+                     pending: new Set(), lastChange: null, qIndex: 0, cleanTab: "table", kindFilter: null, tableMode: "diff",
+                     showAllRows: false, findTab: null, findSel: null });
   $("landing").hidden = true; $("workspace").hidden = false; $("appbarFile").hidden = false;
   $("barName").textContent = f.name; $("barName").title = f.path;
   fill($("view"));
@@ -312,7 +517,10 @@ function render() {
     : d.fixes.total ? `${n(d.fixes.total)} values fixed` : tidied ? "Table tidied" : "Nothing to fix";
   $("stepFindings").textContent = d.explore ? `${plural(d.explore.reported, "clear finding", "clear findings")}` : "What goes with what";
   const views = { overview, columns, questions, cleaning, findings, download, feedback };
+  ANIMATE.on = ANIMATE.view !== S.view;
+  ANIMATE.view = S.view;
   fill($("view"), views[S.view]());
+  hideTip();
 }
 
 function go(view) { S.view = view; render(); window.scrollTo({ top: 0 }); }
@@ -425,69 +633,132 @@ function useAsGoal(text) {
   applyAnswers(["goal"]);
 }
 
-function describeCard(d) {
-  const lines = describe(d), asks = ideas(d);
-  if (!lines.length && !asks.length) return null;
-  return el("div", { class: "card describe" },
-    el("div", { class: "card-head" }, el("h3", { text: "In plain words" }),
-      flagBtn({ kind: "description", label: "the plain-words description" }, { text: lines.join(" "), ideas: asks })),
-    el("div", { class: "describe-body" },
-      lines.length ? el("p", { class: "prose", text: lines.join(" ") }) : null,
-      asks.length ? el("div", { class: "ideas" },
-        el("div", { class: "ideas-head", text: "Questions this data could answer" }),
-        el("div", { class: "idea-list" }, asks.map((a) => el("button", { class: "idea", title: "Use this as your goal", onclick: () => useAsGoal(a) },
-          el("span", { text: a }), el("span", { class: "use", text: "Use as my goal →" }))))) : null),
-    el("div", { class: "describe-foot muted small", text: "Written from the columns themselves, on this computer — it can tell what the data holds, not what it's for. Your goal tells it that." }));
+// The kinds of column, in a fixed colour order (the validated palette; ids stay grey: they carry no amounts).
+const FAMILY_ORDER = [["number", "Numbers"], ["category", "Categories"], ["date", "Dates & times"], ["text", "Text"],
+  ["personal", "Personal info"], ["id", "IDs & codes"]];
+const famColor = (f) => `var(--fam-${f})`;
+
+function miniHist(c) {
+  const ch = c.chart;
+  if (!ch) return null;
+  const W = 240, H = 54, counts = ch.counts, max = Math.max(...counts) || 1, gap = 2;
+  const bw = (W - gap * (counts.length - 1)) / counts.length, total = counts.reduce((a, b) => a + b, 0);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart mini" });
+  counts.forEach((v, i) => {
+    const h = Math.max(v ? 2 : 0, (v / max) * (H - 2)), x = i * (bw + gap);
+    const label = ch.kind === "range" ? `${fmtNum(ch.edges[i], c.unit)} – ${fmtNum(ch.edges[i + 1], c.unit)}` : ch.labels[i];
+    svg.append(hover(el("g", { _svg: true, class: "mark" },
+      el("rect", { _svg: true, x, y: 0, width: bw, height: H, fill: "transparent" }),
+      el("path", { _svg: true, d: colPath(x, H - h, bw, h), class: "col" })),
+      () => [label, [[n(v), "rows"], [pct(total ? v / total : 0), "of the values"]]]));
+  });
+  return svg;
+}
+
+// A small card that shows one column the way its kind is best seen.
+function keyCard(c) {
+  const p = c.profile, t = typeOf(c);
+  let big, sub, body = null;
+  if (p.type === "date") {
+    big = `${niceDate(p.first)} → ${niceDate(p.last)}`; sub = spanText(p.span_days);
+    body = miniHist(c);
+  } else if (p.type === "yes/no" || t.meaning === "boolean") {
+    const share = p.true_share ?? p.mean ?? 0;
+    big = `${pct(share)} yes`; sub = `${n(p.n)} answers`;
+    body = el("div", { class: "meter big" }, el("span", { style: `width:${(100 * share).toFixed(1)}%` }));
+  } else if (p.type === "number" && !p.note) {
+    big = fmtNum(p.median, c.unit); sub = `typical · from ${fmtNum(p.min, c.unit)} to ${fmtNum(p.max, c.unit)}`;
+    body = miniHist(c);
+  } else {
+    const top = (p.most_common || []).slice(0, 3);
+    big = plural(p.distinct, "kind", "kinds"); sub = top.length ? `most often ${q(String(top[0].value))}` : "";
+    body = c.masked ? el("div", { class: "muted small", text: "Hidden: replaced by codes" })
+      : hbars(top.map((x) => ({ label: String(x.value), value: 100 * x.share, n: x.count })), { unit: "%", max: 100, limit: 3 });
+  }
+  const card = el("div", { class: "keycard", tabindex: 0, role: "button", title: "Open the column",
+    onclick: () => openColumn(c), onkeydown: (e) => { if (e.key === "Enter") openColumn(c); } },
+    el("div", { class: "kc-top" }, el("span", { class: "kc-name", text: c.name }), typeBadge(c)),
+    el("div", { class: "kc-big", text: big }), sub ? el("div", { class: "kc-sub", text: sub }) : null,
+    body ? el("div", { class: "kc-body", onclick: (e) => e.stopPropagation() }, body) : null);
+  return card;
 }
 
 function overview() {
-  const d = S.data, t = d.table, f = d.file, h = d.health;
-  const grain = (t.grain || "").startsWith("one row per") ? `Each row is ${t.grain.replace("one row per", "one").trim()}.`
-    : "No single column tells the rows apart.";
-  const [kindTitle, kindText] = KIND[t.kind] || ["A table", ""];
+  const d = S.data, t = d.table, f = d.file, h = d.health, cols = columnsWithMasks(), r = roles(cols);
+  const grain = (t.grain || "").startsWith("one row per") ? `Each row is ${t.grain.replace("one row per", "one").trim()}` : "Rows aren't told apart by any one column";
+  const [kindTitle] = KIND[t.kind] || ["A table"];
   const dl = f.dialect || {};
-  const sep = { ",": "commas", ";": "semicolons", "\t": "tabs", "|": "bars ( | )" }[dl.delimiter] || `“${dl.delimiter}”`;
-  const facts = [
-    el("span", { class: "fact" }, icon("file", 13), `${formatName(f)}${f.size ? " · " + sizeText(f.size) : ""}`),
-    f.sheets && f.sheets.length > 1 ? el("span", { class: "fact" }, "Sheet",
-      el("select", { onchange: (e) => { S.sheet = e.target.value; S.answers = {}; S.pending.clear(); S.lastChange = null; analyze(false); } },
-        f.sheets.map((s) => el("option", { value: s, selected: s === f.sheet, text: s })))) : f.sheet ? el("span", { class: "fact", text: `Sheet “${f.sheet}”` }) : null,
-    dl.delimiter ? el("span", { class: "fact", text: `Values separated by ${sep}` }) : null,
-    t.key && t.key.length ? el("span", { class: "fact", text: `Rows told apart by ${t.key.map(q).join(" + ")}` }) : null,
-    d.reading.rows_read !== t.rows ? el("span", { class: "fact", text: `${n(d.reading.rows_read)} rows in the file → ${n(t.rows)} after cleaning` }) : null,
-  ];
-  const notes = noticed(d);
-  const order = { attn: 0, info: 1, done: 2 };
-  notes.sort((a, b) => order[a[0]] - order[b[0]]);
-  const attn = notes.filter((x) => x[0] === "attn").length;
-  const metric = (k, v, s, meter) => el("div", { class: "card metric" }, el("div", { class: "k", text: k }), el("div", { class: "v", text: v }),
-    el("div", { class: "s", text: s }), meter);
+  const notes = noticed(d), attn = notes.filter((x) => x[0] === "attn"), handled = notes.filter((x) => x[0] !== "attn");
+  const fam = {};
+  cols.forEach((c) => { const k = typeOf(c).family; fam[k] = (fam[k] || 0) + 1; });
+  const time = cols.find((c) => c.name === t.time_column && c.profile.type === "date") || r.dates[0];
+  const keys = [time, ...r.measures.slice(0, 3), ...r.groups.slice(0, 2), ...r.flags.slice(0, 1)].filter(Boolean).slice(0, 6);
+  const asks = ideas(d);
+  const tile = (label, value, sub, extra, onclick) => el("div", { class: "card tile" + (onclick ? " clickable" : ""), onclick },
+    el("div", { class: "t-label", text: label }), el("div", { class: "t-value", text: value }), sub ? el("div", { class: "t-sub", text: sub }) : null, extra);
+
   return el("div", { class: "stack" },
-    el("div", { class: "card summary" },
-      el("div", { class: "big", text: `${n(t.rows)} rows · ${n(t.columns)} columns` }),
-      el("div", { class: "sentence", text: `${grain} ${kindTitle}: ${kindText.charAt(0).toLowerCase() + kindText.slice(1)}` }),
-      t.time_column ? el("div", { class: "sub", text: `Time runs along ${q(t.time_column)}${t.frequency ? `, one step ${STEP_FREQ[t.frequency] || t.frequency}` : ""}.` }) : null,
-      el("div", { class: "facts" }, facts)),
-    describeCard(d),
+    el("div", { class: "card fhero" },
+      el("div", { class: "fhero-main" },
+        el("div", { class: "eyebrow", text: kindTitle }),
+        el("h2", { class: "fhero-line", text: grain }),
+        el("div", { class: "facts" },
+          el("span", { class: "fact" }, icon("file", 13), `${formatName(f)}${f.size ? " · " + sizeText(f.size) : ""}`),
+          f.sheets && f.sheets.length > 1 ? el("span", { class: "fact" }, "Sheet",
+            el("select", { onchange: (e) => { S.sheet = e.target.value; S.answers = {}; S.pending.clear(); S.lastChange = null; analyze(false); } },
+              f.sheets.map((s) => el("option", { value: s, selected: s === f.sheet, text: s })))) : null,
+          time ? el("span", { class: "fact", text: `${niceDate(time.profile.first)} → ${niceDate(time.profile.last)}` }) : null,
+          t.key && t.key.length ? el("span", { class: "fact", text: `ID: ${t.key.join(" + ")}` }) : null)),
+      el("div", { class: "fhero-nums" },
+        el("div", {}, el("div", { class: "fhero-num", text: n(t.rows) }), el("div", { class: "fhero-cap", text: "rows" })),
+        el("div", {}, el("div", { class: "fhero-num second", text: n(t.columns) }), el("div", { class: "fhero-cap", text: "columns" })))),
+
     el("div", { class: "grid-4" },
-      metric("Complete", pct(h.complete), h.missing_cells ? `${n(h.missing_cells)} empty cells` : "No empty cells",
+      tile("Filled in", pct(h.complete), h.missing_cells ? `${n(h.missing_cells)} empty cells` : "nothing missing",
         el("div", { class: "meter" + (h.complete < 0.95 ? " warn" : "") }, el("span", { style: `width:${(h.complete * 100).toFixed(1)}%` }))),
-      metric("Columns with gaps", n(h.columns_with_missing), h.columns_with_missing ? `of ${n(t.columns)} have empty cells` : "Every column is filled"),
-      metric("Duplicate rows", n(t.duplicates), t.duplicates ? "exact copies of other rows" : "None"),
-      metric("Personal info", n(h.personal.length), h.personal.length ? h.personal.join(", ") : "None found")),
+      tile("Duplicate rows", n(t.duplicates), t.duplicates ? "exact copies" : "none"),
+      tile("Personal info", h.personal.length ? plural(h.personal.length, "column", "columns") : "None",
+        h.personal.length ? h.personal.join(", ") : "nothing found"),
+      tile("Needs a look", n(attn.length), attn.length ? "see below" : "all clear", null,
+        attn.length ? () => document.getElementById("notesCard").scrollIntoView({ behavior: "smooth", block: "start" }) : null)),
+
     el("div", { class: "card" },
+      el("div", { class: "card-head" }, el("h3", { text: "What the columns hold" }), el("span", { class: "muted small", text: "Click a part to see those columns" })),
+      el("div", { class: "pad" }, stackBar(FAMILY_ORDER.filter(([k]) => fam[k]).map(([k, label]) =>
+        ({ key: k, label, value: fam[k], unit: fam[k] === 1 ? "column" : "columns", color: famColor(k) })),
+        { onPick: (p) => { S.colFilter = p.key; go("columns"); } }))),
+
+    keys.length ? el("div", {},
+      el("div", { class: "section-head" }, el("h3", { text: "Key columns at a glance" }), el("span", { class: "muted small", text: "Point at a chart for numbers · click a card for everything" })),
+      el("div", { class: "keygrid" }, keys.map(keyCard))) : null,
+
+    asks.length ? el("div", { class: "card" },
+      el("div", { class: "card-head" }, el("h3", { text: "Questions this data could answer" }), el("span", { class: "muted small", text: "Pick one to make it your goal" })),
+      el("div", { class: "pad idea-list" }, asks.map((a) => el("button", { class: "idea", onclick: () => useAsGoal(a) },
+        el("span", { text: a }), el("span", { class: "use", text: "Use as my goal →" }))))) : null,
+
+    el("div", { class: "card", id: "notesCard" },
       el("div", { class: "card-head" }, el("h3", { text: "What I noticed" }),
-        attn ? el("span", { class: "badge warn", text: `${attn} need${attn === 1 ? "s" : ""} a look` }) : el("span", { class: "badge good", text: "Nothing needs a look" })),
-      notes.length ? el("ul", { class: "notes" }, notes.map(([kind, text]) => el("li", { class: `note ${kind}` },
-        el("span", { class: "ic" }, icon(kind === "attn" ? "alert" : kind === "done" ? "check" : "info", 14)),
-        el("span", { class: "tx", text }),
-        flagBtn({ kind: "note", label: `the note “${text.slice(0, 80)}${text.length > 80 ? "…" : ""}”` }, { text })))) : el("div", { class: "empty-note", text: "Nothing unusual: the file reads cleanly." })),
+        attn.length ? el("span", { class: "badge warn", text: `${attn.length} need${attn.length === 1 ? "s" : ""} a look` }) : el("span", { class: "badge good", text: "Nothing needs a look" })),
+      attn.length ? el("ul", { class: "notes" }, attn.map(noteItem)) : null,
+      handled.length ? el("details", { class: "handled" }, el("summary", { text: `${plural(handled.length, "thing", "things")} handled automatically` }),
+        el("ul", { class: "notes" }, handled.map(noteItem))) : null,
+      !notes.length ? el("div", { class: "empty-note", text: "Nothing unusual: the file reads cleanly." }) : null),
+
+    el("details", { class: "card prose-card" }, el("summary", { text: "Read it as a paragraph" }),
+      el("div", { class: "pad" }, el("p", { class: "prose", text: describe(d).join(" ") }),
+        el("div", { class: "muted small", style: "margin-top:8px", text: "Written from the columns themselves, on this computer: it says what the data holds, not what it's for." }))),
+
     el("div", { class: "next" },
-      el("div", {}, el("div", { class: "t", text: "Next: a few quick questions" }),
-        el("div", { class: "s", text: "Your goal decides what matters. The data can't tell me that, so I ask." })),
-      el("div", { style: "display:flex;gap:10px" },
-        el("button", { class: "btn secondary", text: "See the columns", onclick: () => go("columns") }),
-        el("button", { class: "btn", text: "Answer the questions", onclick: () => go("questions") }))));
+      el("div", {}, el("div", { class: "t", text: "Next: a few quick questions" }), el("div", { class: "s", text: "Your goal decides what matters; the data can't tell me that." })),
+      el("button", { class: "btn", text: "Answer the questions →", onclick: () => go("questions") })));
+}
+
+function noteItem([kind, text]) {
+  return el("li", { class: `note ${kind}` },
+    el("span", { class: "ic" }, icon(kind === "attn" ? "alert" : kind === "done" ? "check" : "info", 14)),
+    el("span", { class: "tx", text }),
+    flagBtn({ kind: "note", label: `the note “${text.slice(0, 80)}${text.length > 80 ? "…" : ""}”` }, { text }));
 }
 
 // ================================================================ 2. columns
@@ -565,9 +836,11 @@ function openColumn(c) {
             profile: Object.fromEntries(Object.entries(p).filter(([k]) => k !== "most_common")), top: p.most_common }) }, "Feedback"),
         el("button", { class: "btn secondary small", onclick: closeDrawer }, icon("x", 14), "Close"))),
     el("div", { class: "kv" }, kv.map(([k, v]) => el("div", {}, el("div", { class: "k", text: k }), el("div", { class: "v", text: v })))),
-    c.chart ? el("div", { class: "sect" }, el("h4", { text: c.chart.kind === "time" ? "Rows over time" : "How the values are spread" }), bigChart(c)) : null,
+    c.chart ? el("div", { class: "sect" }, el("h4", { text: c.chart.kind === "time" ? "Rows over time" : "How the values are spread" }),
+      histogram(c.chart, c.unit, p.type === "number" ? p.median : null)) : null,
     p.most_common && p.most_common.length && t.family !== "id" && !c.masked ? el("div", { class: "sect" },
-      el("h4", { text: p.distinct > 5 ? `Most common (top 5 of ${n(p.distinct)})` : "Values" }), valueBars(p.most_common)) : null,
+      el("h4", { text: p.distinct > 5 ? `Most common (top 5 of ${n(p.distinct)})` : "Values" }),
+      hbars(p.most_common.map((x) => ({ label: String(x.value), value: 100 * x.share, n: x.count })), { unit: "%", max: 100 })) : null,
     p.note ? el("div", { class: "sect" }, el("h4", { text: "Good to know" }), el("p", { text: cap(p.note) + "." })) : null,
     flagText.length ? el("div", { class: "sect" }, el("h4", { text: "Notes" }), el("ul", { class: "notes", style: "padding:0" },
       flagText.map((tx) => el("li", { class: "note info", style: "padding:8px 0" }, el("span", { class: "ic" }, icon("info", 13)), el("span", { class: "tx", text: tx }))))) : null,
@@ -578,34 +851,107 @@ function closeDrawer() { $("drawer").hidden = true; }
 
 // ================================================================ 3. questions
 
-// What an answer changes (the server says, and a test proves it): the cleaned table now, how a column is
-// understood, only a note in the record, or the analysis that comes after cleaning.
+// What an answer changes (the server says, and a test proves it).
 const EFFECT = [
-  ["cleaning", "Changes the cleaned table", "Your answer changes the cleaned file. Press Apply to see exactly what changed."],
-  ["columns", "Changes how a column is understood", "Your answer changes what a column is taken to be — see it in Columns."],
-  ["noted", "Just confirming", "Your answer is written into the record. It doesn't change the table."],
-  ["later", "For the analysis (the next part)", "Nothing on this screen changes from these yet. They're kept with the file and decide what the analysis looks at and how — your goal most of all."],
+  ["cleaning", "Changes the cleaned table", "Your answer changes the cleaned file."],
+  ["columns", "Changes how a column is read", "Your answer changes what a column is taken to be."],
+  ["noted", "Just confirming", "Written into the record; the table stays as it is."],
+  ["later", "Steers the findings", "Decides what the findings look at — nothing in the table changes."],
 ];
+const EFFECT_OF = Object.fromEntries(EFFECT.map(([k, t, s]) => [k, [t, s]]));
+
+function orderedQuestions(qs) {
+  // The goal first (everything else follows from it), then what changes the table, then the rest.
+  const rank = { goal: 0, analysis_type: 1, target: 2 };
+  const eff = { cleaning: 3, columns: 4, noted: 5, later: 6 };
+  return qs.slice().sort((a, b) => (rank[a.id] ?? eff[a.effect || "later"]) - (rank[b.id] ?? eff[b.effect || "later"]));
+}
+
+const isAnswered = (x) => x.id in S.answers || x.confirmed;
 
 function questions() {
-  const d = S.data, qs = d.questions;
-  const answered = qs.filter((x) => x.id in S.answers || x.confirmed).length;
-  const waiting = S.pending.size;
+  const d = S.data, qs = orderedQuestions(d.questions);
+  const answered = qs.filter(isAnswered).length, waiting = S.pending.size;
+  if (S.qIndex === undefined || S.qIndex >= qs.length) S.qIndex = 0;
+  const mode = S.qMode || "one";
+  const seg = el("div", { class: "seg tight" }, [["one", "One at a time"], ["all", "All questions"]].map(([k, label]) =>
+    el("button", { class: k === mode ? "on" : "", text: label, onclick: () => { S.qMode = k; render(); } })));
+  const actions = el("div", { class: "sticky-actions" },
+    el("span", { class: "muted small", id: "pendingNote", text: waiting ? `${plural(waiting, "answer", "answers")} not applied yet` : "Everything shown is up to date" }),
+    el("button", { class: "btn secondary", text: "Save answers to a file", onclick: saveAnswersFile }),
+    el("button", { class: "btn" + (waiting ? " pulse" : ""), id: "applyBtn", text: "Apply my answers", onclick: () => applyAnswers([...S.pending]) }));
   return el("div", {},
-    pageHead("Your answers", "Only what the data can't tell me. A suggested answer is already picked: change anything that's wrong, then press Apply.",
-      el("div", { class: "progress" }, el("div", { class: "meter" }, el("span", { style: `width:${qs.length ? (100 * answered / qs.length).toFixed(0) : 100}%` })),
-        el("span", { class: "muted small", text: `${answered} of ${qs.length} answered` }))),
+    pageHead("Your answers", "Only what the data can't tell me. A suggestion is already picked — change what's wrong, then Apply.", seg),
     S.lastChange && S.lastChange.view === "questions" ? changeCard(S.lastChange) : null,
-    EFFECT.map(([key, title, sub]) => {
-      const list = qs.filter((x) => (x.effect || "later") === key);
-      return list.length ? el("div", { class: "qgroup" },
-        el("div", { class: "qgroup-head" }, el("span", { class: `effect e-${key}` }), el("div", {}, el("h3", { text: title }), el("p", { text: sub }))),
-        el("div", { class: "card" }, list.map(questionBlock))) : null;
-    }),
-    el("div", { class: "sticky-actions" },
-      el("span", { class: "muted small", id: "pendingNote", text: waiting ? `${plural(waiting, "answer", "answers")} not applied yet` : "Everything shown is up to date" }),
-      el("button", { class: "btn secondary", text: "Save answers to a file", onclick: saveAnswersFile }),
-      el("button", { class: "btn" + (waiting ? " pulse" : ""), id: "applyBtn", text: "Apply my answers", onclick: () => applyAnswers([...S.pending]) })));
+    mode === "one" ? wizard(qs) : el("div", { class: "stack" }, qs.map((x) => el("div", { class: "card" }, questionBlock(x, true)))),
+    el("div", { class: "qprogress muted small", text: `${answered} of ${qs.length} confirmed by you` }),
+    actions);
+}
+
+function wizard(qs) {
+  if (!qs.length) return el("div", { class: "card empty-note", text: "No questions for this file." });
+  const i = S.qIndex, x = qs[i];
+  const dots = el("div", { class: "qdots" }, qs.map((y, j) => {
+    const dot = el("button", { class: "qdot" + (j === i ? " on" : "") + (isAnswered(y) || y.id in S.answers ? " done" : ""),
+      "aria-label": `Question ${j + 1}`, onclick: () => { S.qIndex = j; render(); } });
+    return hover(dot, () => [`Question ${j + 1}`, [[isAnswered(y) ? "answered" : "suggestion kept", plainQuestion(y).slice(0, 70)]]]);
+  }));
+  const last = i === qs.length - 1;
+  return el("div", { class: "card wizard" },
+    el("div", { class: "wz-top" }, el("span", { class: "muted small", text: `Question ${i + 1} of ${qs.length}` }), dots),
+    questionBlock(x, false),
+    el("div", { class: "wz-nav" },
+      el("button", { class: "btn secondary", text: "← Back", disabled: i === 0, onclick: () => { S.qIndex = i - 1; render(); } }),
+      last ? el("button", { class: "btn", text: "Apply my answers", onclick: () => applyAnswers([...S.pending]) })
+        : el("button", { class: "btn", text: "Next →", onclick: () => { S.qIndex = i + 1; render(); } })));
+}
+
+const OPTION_WORDS = { yes: "Yes", no: "No", "not sure": "Not sure", all: "All of it", sample: "A sample of it", keep: "Keep as is",
+  mask: "Replace with codes", "leave out": "Leave out", none: "None of these", "day first": "Day first", "month first": "Month first",
+  categories: "Categories", "ordered categories": "Ordered categories", "counts or amounts": "Real counts or amounts",
+  "nothing happened": "Nothing happened then", "data lost": "Data was lost" };
+const OPTION_HELP = { "day first": "03-04 = 3 April", "month first": "03-04 = 4 March", mask: "Codes like customer_0001",
+  "leave out": "The columns are dropped", keep: "Kept as they are", categories: "Labels, no order",
+  "ordered categories": "Labels with an order", "counts or amounts": "Numbers you can add up", sample: "Results need care",
+  all: "Every case is here" };
+const prettyOption = (o) => OPTION_WORDS[o] || String(o);
+
+function questionBlock(x, compact) {
+  const current = S.answers[x.id] ?? x.answer ?? "";
+  const [effTitle] = EFFECT_OF[x.effect || "later"];
+  const mark = x.id in S.answers ? el("span", { class: "badge accent", text: "changed" })
+    : x.confirmed ? el("span", { class: "badge good", text: "answered" }) : el("span", { class: "badge", text: "suggested" });
+  let control;
+  const pick = (value, node) => {
+    setAnswer(x.id, value);
+    node.parentNode.querySelectorAll(".choice").forEach((b) => b.classList.remove("on"));
+    node.classList.add("on");
+  };
+  if (!x.options || !x.options.length) {
+    const input = el("input", { type: "text", class: "big-input", value: current,
+      placeholder: x.id === "goal" ? "e.g. Why did sales drop in the South last quarter?" : "Type your answer",
+      onchange: (e) => setAnswer(x.id, e.target.value.trim()) });
+    const asks = x.id === "goal" ? ideas(S.data) : [];
+    control = el("div", {}, input, asks.length ? el("div", { class: "quick" }, el("span", { class: "muted small", text: "Or pick one:" }),
+      asks.map((a) => el("button", { class: "chipbtn", text: a, onclick: () => { input.value = a; setAnswer(x.id, a); } }))) : null);
+  } else if (x.options.length <= 7) {
+    control = el("div", { class: "choices" + (compact ? "" : " tiles") }, x.options.map((o) => {
+      const label = x.id === "analysis_type" && GOAL_TYPES[o] ? GOAL_TYPES[o] : null;
+      const help = label ? label[1] : OPTION_HELP[o];
+      return el("button", { class: "choice" + (String(o) === String(current) ? " on" : ""), onclick: (e) => pick(o, e.currentTarget) },
+        el("span", { text: label ? label[0] : prettyOption(o) }), help ? el("small", { text: help }) : null);
+    }));
+  } else {
+    control = el("select", { class: "big-input", onchange: (e) => setAnswer(x.id, e.target.value) },
+      x.options.map((o) => el("option", { value: o, selected: String(o) === String(current), text: prettyOption(o) })));
+  }
+  return el("div", { class: "q" + (compact ? "" : " q-big") },
+    el("div", { class: "q-meta" }, el("span", { class: `effect-tag e-${x.effect || "later"}`, text: effTitle }),
+      el("span", { style: "display:flex;gap:6px;align-items:center" }, mark,
+        flagBtn({ kind: "question", id: x.id, label: `the question “${plainQuestion(x)}”` }, { question: x.question, suggested: x.answer, answer: S.answers[x.id] ?? null }))),
+    el("div", { class: "qt", text: plainQuestion(x) }),
+    el("div", { class: "qw", text: x.id === "analysis_type" ? "My suggestion comes from the words in your goal." : cap(x.why) }),
+    control);
 }
 
 // Re-run with the answers, and say what they changed: compare what the page showed before and after.
@@ -686,43 +1032,6 @@ function changeCard(ch) {
 
 const plainQuestion = (x) => x.id === "analysis_type" ? "What kind of answer are you looking for?" : x.question;
 
-const OPTION_WORDS = { yes: "Yes", no: "No", "not sure": "Not sure", all: "All of it", sample: "A sample of it", keep: "Keep as is",
-  mask: "Replace with codes", "leave out": "Leave out", none: "None of these", "day first": "Day first (03-04 = 3 April)",
-  "month first": "Month first (03-04 = 4 March)", categories: "Categories", "ordered categories": "Ordered categories",
-  "counts or amounts": "Real counts or amounts", "nothing happened": "Nothing happened then", "data lost": "Data was lost" };
-const prettyOption = (o) => OPTION_WORDS[o] || String(o);
-
-function questionBlock(x) {
-  const current = S.answers[x.id] ?? x.answer ?? "";
-  const mark = x.id in S.answers ? el("span", { class: "badge accent", text: "changed" })
-    : x.confirmed ? el("span", { class: "badge good", text: "answered" }) : el("span", { class: "badge", text: "suggested" });
-  let control;
-  const pick = (value, node) => {
-    setAnswer(x.id, value);
-    node.parentNode.querySelectorAll(".choice").forEach((b) => b.classList.remove("on"));
-    node.classList.add("on");
-  };
-  if (!x.options || !x.options.length) {
-    control = el("input", { type: "text", value: current,
-      placeholder: x.id === "goal" ? "e.g. Why did sales drop in the South last quarter?" : "Type your answer",
-      onchange: (e) => setAnswer(x.id, e.target.value.trim()) });
-  } else if (x.options.length <= 7) {
-    control = el("div", { class: "choices" }, x.options.map((o) => {
-      const label = x.id === "analysis_type" && GOAL_TYPES[o] ? GOAL_TYPES[o] : null;
-      return el("button", { class: "choice" + (String(o) === String(current) ? " on" : ""), onclick: (e) => pick(o, e.currentTarget) },
-        label ? label[0] : prettyOption(o), label ? el("small", { text: label[1] }) : null);
-    }));
-  } else {
-    control = el("select", { onchange: (e) => setAnswer(x.id, e.target.value) },
-      x.options.map((o) => el("option", { value: o, selected: String(o) === String(current), text: prettyOption(o) })));
-  }
-  const plain = { analysis_type: ["What kind of answer are you looking for?", "My suggestion is picked from the words in your goal."] }[x.id];
-  return el("div", { class: "q" }, el("div", { class: "qt" }, el("span", { text: plain ? plain[0] : x.question }),
-    el("span", { style: "display:flex;gap:6px;align-items:center" }, mark,
-      flagBtn({ kind: "question", id: x.id, label: `the question “${plain ? plain[0] : x.question}”` }, { question: x.question, suggested: x.answer, answer: S.answers[x.id] ?? null }))),
-    el("div", { class: "qw", text: plain ? plain[1] : cap(x.why) }), control);
-}
-
 function saveAnswersFile() {
   const blob = new Blob([JSON.stringify(S.answers, null, 2)], { type: "application/json" });
   const a = el("a", { href: URL.createObjectURL(blob), download: "answers.json" });
@@ -731,13 +1040,13 @@ function saveAnswersFile() {
 
 // ================================================================ 4. cleaning
 
-// Every change is one of five kinds, each with its own colour on this page.
+// Every change is one of five kinds, each with its own colour (validated palette; "missing" stays grey).
 const FIX_KIND = {
   read: ["Read properly", "text turned into real numbers, dates or yes/no"],
-  tidy: ["Tidied", "spaces, capitals or apostrophes made consistent"],
-  missing: ["Marked as missing", "codes like -99 or NA that mean “no value”"],
-  corrected: ["Corrected", "mistakes you approved"],
   emptied: ["Emptied", "values that couldn't be read, or can't be true"],
+  tidy: ["Tidied", "spaces, capitals or apostrophes made consistent"],
+  corrected: ["Corrected", "mistakes you approved"],
+  missing: ["Marked as missing", "codes like -99 or NA that mean “no value”"],
 };
 function kindOf(rule) {
   if (rule === "missing-value code") return "missing";
@@ -747,46 +1056,115 @@ function kindOf(rule) {
   return "read";
 }
 const fixSentence = (g) => RULE[g.rule] ? RULE[g.rule](g) : `${g.rule} (${n(g.count)})`;
+const kindColor = (k) => `var(--k-${k})`;
 
 function legend(kinds) {
   return el("div", { class: "legend" }, kinds.map((k) => el("span", { class: "lg", title: FIX_KIND[k][1] },
-    el("span", { class: `sw k-${k}` }), FIX_KIND[k][0])));
+    el("span", { class: "sw", style: `background:${kindColor(k)}` }), FIX_KIND[k][0])));
 }
 
-// Rows in, what took rows away, rows out.
+const CLEAN_TABS = [["table", "Before → after"], ["where", "Where in the file"], ["rows", "Rows"], ["fixes", "Every fix"], ["flags", "Flagged"]];
+
+function cleaning() {
+  const d = S.data, tab = S.cleanTab || "table";
+  const byKind = {};
+  d.fixes.groups.forEach((g) => { const k = kindOf(g.rule); byKind[k] = (byKind[k] || 0) + g.count; });
+  const total = Object.values(byKind).reduce((a, b) => a + b, 0);
+  const pending = d.decisions.filter((x) => !(x.id in S.answers));
+  const removed = d.reading.rows_read - d.table.rows;
+  const counts = { table: null, where: null, rows: removed > 0 ? removed : null, fixes: d.fixes.groups.length, flags: d.flags.length };
+  const tabs = el("div", { class: "tabs", role: "tablist" }, CLEAN_TABS.map(([k, label]) => el("button", {
+    class: "tab" + (k === tab ? " on" : ""), role: "tab", "aria-selected": k === tab ? "true" : "false",
+    onclick: () => { S.cleanTab = k; render(); } }, label, counts[k] ? el("span", { class: "c", text: n(counts[k]) }) : null)));
+  const body = { table: tablePreview, where: () => whereChanges(d), rows: () => rowJourney(d), fixes: () => fixList(d), flags: () => flagList(d) }[tab]();
+
+  return el("div", { class: "stack" },
+    pageHead("Cleaning", "Your original file is never changed. Anything that needs judgement waits for your OK."),
+    S.lastChange && S.lastChange.view === "cleaning" ? changeCard(S.lastChange) : null,
+    el("div", { class: "grid-4" },
+      el("div", { class: "card tile" }, el("div", { class: "t-label", text: "Values changed" }), el("div", { class: "t-value", text: n(total) }),
+        el("div", { class: "t-sub", text: total ? "every one listed" : "nothing needed fixing" })),
+      el("div", { class: "card tile" + (pending.length ? " attn" : "") }, el("div", { class: "t-label", text: "Waiting for you" }),
+        el("div", { class: "t-value", text: n(d.decisions.length) }), el("div", { class: "t-sub", text: d.decisions.length ? (pending.length ? `${pending.length} not decided yet` : "all decided") : "nothing to decide" })),
+      el("div", { class: "card tile" }, el("div", { class: "t-label", text: "Flagged, not changed" }), el("div", { class: "t-value", text: n(d.flags.length) }),
+        el("div", { class: "t-sub", text: d.flags.length ? "worth a look" : "none" })),
+      el("div", { class: "card tile" }, el("div", { class: "t-label", text: "Rows" }), el("div", { class: "t-value", text: `${n(d.reading.rows_read)} → ${n(d.table.rows)}` }),
+        el("div", { class: "t-sub", text: removed > 0 ? `${n(removed)} taken out` : removed < 0 ? "reshaped into more rows" : "none taken out" }))),
+    total ? el("div", { class: "card" },
+      el("div", { class: "card-head" }, el("h3", { text: "What kind of changes" }), el("span", { class: "muted small", text: "Click a kind to see only those in the table" })),
+      el("div", { class: "pad" }, stackBar(Object.keys(FIX_KIND).filter((k) => byKind[k]).map((k) =>
+        ({ key: k, label: FIX_KIND[k][0], value: byKind[k], unit: "values", color: kindColor(k) })),
+        { selected: S.kindFilter, onPick: (p) => { S.kindFilter = S.kindFilter === p.key ? null : p.key; S.cleanTab = "table"; render(); } }))) : null,
+    decisionsCard(d),
+    d.unclear.length ? el("div", { class: "alert warn" }, el("b", { text: "Couldn't tell which value is wrong: " }),
+      d.unclear.map((u) => `row ${u.row}, ${u.column}`).join("; "), ". These are left as they are.") : null,
+    el("div", { class: "card" }, tabs, body));
+}
+
+function decisionsCard(d) {
+  if (!d.decisions.length) return null;
+  const pending = d.decisions.filter((x) => !(x.id in S.answers));
+  return el("div", { class: "card" },
+    el("div", { class: "card-head" }, el("h3", { text: "Needs your decision" }),
+      el("span", { class: "muted small", text: "Nothing here changes unless you say yes" })),
+    d.decisions.map((x) => {
+      const cur = S.answers[x.id];
+      const yes = el("button", { class: "yes" + (cur === "yes" ? " on" : ""), text: "Yes, fix it" });
+      const no = el("button", { class: "no" + (cur === "no" ? " on" : ""), text: "No, leave it" });
+      yes.onclick = () => { setAnswer(x.id, "yes"); yes.classList.add("on"); no.classList.remove("on"); };
+      no.onclick = () => { setAnswer(x.id, "no"); no.classList.add("on"); yes.classList.remove("on"); };
+      return el("div", { class: "decision" },
+        el("div", { class: "dt" }, el("span", { text: (x.examples || []).length ? x.question.replace(/\s*\((data row|e\.g\.)[^()]*\)/, "") : x.question }),
+          flagBtn({ kind: "decision", id: x.id, label: `the proposed fix “${x.question}”` }, { question: x.question, why: x.why, answer: S.answers[x.id] ?? null })),
+        el("div", { class: "dw", text: cap(x.why) }),
+        (x.examples || []).length ? el("div", { class: "proposal" },
+          el("div", { class: "ph" }, el("span", { text: `If you say yes${x.count > x.examples.length ? ` (showing ${x.examples.length} of ${n(x.count)})` : ""}` }),
+            el("span", { text: `in “${x.column}”` })),
+          x.examples.map((e) => el("div", { class: "prow" }, el("span", { class: "r", text: `row ${n(e.row)}` }),
+            el("span", { class: "chip old", text: shown(e.before) }), el("span", { class: "arrow", text: "→" }),
+            el("span", { class: "chip new", text: shown(e.after) })))) : null,
+        el("div", { class: "yesno" }, yes, no));
+    }),
+    el("div", { class: "card-foot" },
+      pending.length ? el("span", { class: "muted small", text: `${pending.length} not decided yet — left unchanged` }) : null,
+      el("button", { class: "btn", text: "Apply my decisions", onclick: () => applyAnswers([...S.pending]) })));
+}
+
+// Rows in, what took rows away, rows out; the rows taken out shown crossed out.
 function rowJourney(d) {
   const t = d.table, by = Object.fromEntries(d.steps.map((s) => [s.step, s]));
   const skipped = [];
   const has = (flag) => d.warnings.some((w) => w.flag === flag);
-  if (has("metadata_lines")) skipped.push("title lines above the table");
+  if (has("metadata_lines")) skipped.push("title lines");
   if (has("totals_row")) skipped.push("a Total row");
-  if (has("footer_notes")) skipped.push("notes below the table");
+  if (has("footer_notes")) skipped.push("notes below");
   const stages = [el("div", { class: "stage start" }, el("div", { class: "num", text: n(d.reading.rows_read) }),
-    el("div", { class: "lbl", text: "rows read from the file" }),
-    skipped.length ? el("div", { class: "sub", text: `skipped ${listOf(skipped)}` }) : null)];
+    el("div", { class: "lbl", text: "rows read" }), skipped.length ? el("div", { class: "sub", text: `skipped ${listOf(skipped)}` }) : null)];
   const arrow = () => el("span", { class: "flow-arrow", "aria-hidden": "true" }, icon("chevron", 18));
-  const step = (num, lbl, sub) => { stages.push(arrow(), el("div", { class: "stage minus" }, el("div", { class: "num", text: num }),
-    el("div", { class: "lbl", text: lbl }), sub ? el("div", { class: "sub", text: sub }) : null)); };
-  if (by.sections && by.sections.done) step(`−${n(by.sections.removed)}`, "group-heading rows", "now a “section” column");
-  if (by.duplicates && by.duplicates.done) step(`−${n(by.duplicates.removed)}`, "exact copies removed");
+  const step = (num, lbl, sub) => stages.push(arrow(), el("div", { class: "stage minus" }, el("div", { class: "num", text: num }),
+    el("div", { class: "lbl", text: lbl }), sub ? el("div", { class: "sub", text: sub }) : null));
+  if (by.sections && by.sections.done) step(`−${n(by.sections.removed)}`, "group headings", "now a “section” column");
+  if (by.duplicates && by.duplicates.done) step(`−${n(by.duplicates.removed)}`, "exact copies");
   if (by.duplicates && by.duplicates.done === false) step("0", "copies removed", "you chose to keep them");
-  if (by.reshape && by.reshape.done) step("↻", "reshaped", "one row per period instead of one column per period");
+  if (by.reshape && by.reshape.done) step("↻", "reshaped", "one row per period");
   stages.push(arrow(), el("div", { class: "stage end" }, el("div", { class: "num", text: n(t.rows) }),
-    el("div", { class: "lbl", text: "rows in the cleaned table" }),
+    el("div", { class: "lbl", text: "rows kept" }),
     el("div", { class: "sub", text: d.reading.columns_read !== t.columns ? `${n(d.reading.columns_read)} → ${n(t.columns)} columns` : `${n(t.columns)} columns` })));
-  const gone = [["sections", "a group heading — its name is now in the “section” column"], ["duplicates", "an exact copy of an earlier row"]]
+  const gone = [["sections", "a group heading (now in the “section” column)"], ["duplicates", "an exact copy of an earlier row"]]
     .filter(([k]) => by[k] && by[k].done && (by[k].examples || []).length)
     .flatMap(([k, why]) => by[k].examples.map((r) => ({ ...r, why })));
-  return el("div", { class: "card" }, el("div", { class: "card-head" }, el("h3", { text: "What happened to the rows" })),
+  const shapeSteps = d.steps.filter((s) => STEP[s.step]);
+  return el("div", { class: "tabbody" },
     el("div", { class: "flow" }, stages),
-    gone.length ? el("div", { class: "gone" }, el("div", { class: "ideas-head", text: "Rows taken out (examples)" }),
-      gone.map((r) => el("div", { class: "gone-row" },
-        el("span", { class: "gone-vals", text: r.values.join("  ·  ") }),
-        el("span", { class: "gone-why", text: `line ${n(r.row)} of the file · ${r.why}` })))) : null);
+    gone.length ? el("div", { class: "gone" }, el("div", { class: "sub-head", text: "Rows taken out (examples)" }),
+      gone.map((r) => el("div", { class: "gone-row" }, el("span", { class: "gone-vals", text: r.values.join("  ·  ") }),
+        el("span", { class: "gone-why", text: `line ${n(r.row)} · ${r.why}` })))) : null,
+    shapeSteps.length ? el("div", { class: "gone" }, el("div", { class: "sub-head", text: "Changes to the table itself" }),
+      el("ul", { class: "notes flat" }, shapeSteps.map((s) => el("li", { class: `note ${s.done === false ? "info" : "done"}` },
+        el("span", { class: "ic" }, icon(s.done === false ? "info" : "check", 14)), el("span", { class: "tx", text: STEP[s.step](s) }))))) : null);
 }
 
-// One strip per column, first row on the left, last row on the right: a mark wherever values were changed,
-// coloured by the kind of change and stronger where more changed. Shows how much, what kind, and where.
+// One strip per column, first row on the left: a mark wherever values changed, coloured by kind.
 function whereChanges(d) {
   const rows = d.table.rows || 1, B = 60, slice = rows / B, per = {};
   for (const g of d.fixes.groups) {
@@ -801,308 +1179,266 @@ function whereChanges(d) {
     fl.count++; fl.bins.add(Math.min(B - 1, Math.floor(f.row * B / rows)));
   }
   const names = d.columns.map((c) => c.name).filter((c) => per[c] || flagged[c]);
-  if (!names.length) return null;
-  const used = new Set();
-  const rowAt = (i) => n(Math.floor(i * slice) + 1);
+  if (!names.length) return el("div", { class: "empty-note", text: "Nothing was changed or flagged." });
+  const used = new Set(), rowAt = (i) => n(Math.floor(i * slice) + 1);
   const lines = names.map((col) => {
     const p = per[col] || { total: 0, bins: Array.from({ length: B }, () => ({})) }, fl = flagged[col];
     const cells = p.bins.map((kinds, i) => {
-      const total = Object.values(kinds).reduce((s, v) => s + v, 0);
-      const flag = fl && fl.bins.has(i);
-      if (!total) return el("span", { class: flag ? "flagged" : "", title: flag ? `rows ${rowAt(i)}–${rowAt(i + 1)}: flagged for a look` : null });
-      const top = Object.keys(kinds).sort((a, b) => kinds[b] - kinds[a])[0];
+      const total = Object.values(kinds).reduce((s, v) => s + v, 0), flag = fl && fl.bins.has(i);
+      const top = total ? Object.keys(kinds).sort((a, b) => kinds[b] - kinds[a])[0] : null;
       Object.keys(kinds).forEach((k) => used.add(k));
-      const share = Math.min(1, total / Math.max(1, slice));
-      return el("span", { class: `k-${top}${flag ? " flagged" : ""}`, style: `opacity:${(0.35 + 0.65 * share).toFixed(2)}`,
-        title: `rows ${rowAt(i)}–${rowAt(i + 1)}: ${Object.entries(kinds).map(([k, v]) => `${n(v)} ${FIX_KIND[k][0].toLowerCase()}`).join(", ")}` });
+      const cell = el("span", { class: flag ? "flagged" : "", style: top ? `background:${kindColor(top)};opacity:${(0.35 + 0.65 * Math.min(1, total / Math.max(1, slice))).toFixed(2)}` : null });
+      return total || flag ? hover(cell, () => [`${col} · rows ${rowAt(i)}–${rowAt(i + 1)}`,
+        [...Object.entries(kinds).map(([k, v]) => [n(v), FIX_KIND[k][0].toLowerCase(), kindColor(k)]), ...(flag ? [["flagged", "worth a look"]] : [])]]) : cell;
     });
-    return el("div", { class: "wc-row" },
-      el("span", { class: "wc-name", text: col, title: col }), el("div", { class: "strip" }, cells),
+    return el("div", { class: "wc-row" }, el("span", { class: "wc-name", text: col, title: col }), el("div", { class: "strip" }, cells),
       el("span", { class: "wc-num" }, p.total ? `${pct(Math.min(1, p.total / rows))} changed` : "no changes",
         fl ? el("span", { class: "badge warn", text: `${n(fl.count)} flagged` }) : null));
   });
-  return el("div", { class: "card" },
-    el("div", { class: "card-head" }, el("h3", { text: "Where the changes are" }), legend(Object.keys(FIX_KIND).filter((k) => used.has(k)))),
+  return el("div", { class: "tabbody" },
+    el("div", { class: "tab-intro" }, el("span", { class: "muted small", text: "Each strip is one column from its first row (left) to its last. Point at a mark for details." }),
+      legend(Object.keys(FIX_KIND).filter((k) => used.has(k)))),
     el("div", { class: "wc" }, lines,
-      el("div", { class: "wc-row axisrow" }, el("span"), el("div", { class: "axis" }, el("span", { text: "row 1" }), el("span", { text: `row ${n(rows)}` })), el("span"))),
-    el("div", { class: "describe-foot muted small", text: "Each strip is one column, from its first row (left) to its last (right). A coloured mark means values there were changed; the stronger the colour, the more of them. Point at a mark for details." }));
+      el("div", { class: "wc-row axisrow" }, el("span"), el("div", { class: "axis" }, el("span", { text: "row 1" }), el("span", { text: `row ${n(rows)}` })), el("span"))));
 }
 
-function cleaning() {
-  const d = S.data;
-  const auto = d.fixes.groups.filter((g) => !g.rule.includes("(confirmed)"));
-  const autoCount = auto.reduce((s, g) => s + g.count, 0);
-  const pending = d.decisions.filter((x) => !(x.id in S.answers));
-  const item = (num, a, b) => el("div", { class: "item" }, el("span", { class: "n", text: num }), el("span", { class: "l" }, a, el("br"), b));
-  const banner = el("div", { class: "card banner" },
-    item(n(autoCount), "values fixed", "automatically"), el("div", { class: "sep" }),
-    item(n(d.decisions.length), "fixes wait for", "your decision"), el("div", { class: "sep" }),
-    item(n(d.flags.length), "values flagged", "to look at"), el("div", { class: "sep" }),
-    item(`${n(d.reading.rows_read)} → ${n(d.table.rows)}`, "rows before", "and after"));
-
-  const decisions = d.decisions.length ? el("div", { class: "card" },
-    el("div", { class: "card-head" }, el("h3", { text: "Needs your decision" }),
-      el("span", { class: "muted small", text: "Nothing here changes unless you say yes." })),
-    d.decisions.map((x) => {
-      const cur = S.answers[x.id];                 // nothing highlighted until the person decides
-      const yes = el("button", { class: "yes" + (cur === "yes" ? " on" : ""), text: "Yes, fix it" });
-      const no = el("button", { class: "no" + (cur === "no" ? " on" : ""), text: "No, leave it" });
-      yes.onclick = () => { setAnswer(x.id, "yes"); yes.classList.add("on"); no.classList.remove("on"); };
-      no.onclick = () => { setAnswer(x.id, "no"); no.classList.add("on"); yes.classList.remove("on"); };
-      return el("div", { class: "decision" },
-        el("div", { class: "dt", style: "display:flex;gap:8px;justify-content:space-between" },
-          el("span", { text: (x.examples || []).length ? x.question.replace(/\s*\((data row|e\.g\.)[^()]*\)/, "") : x.question }),
-          flagBtn({ kind: "decision", id: x.id, label: `the proposed fix “${x.question}”` }, { question: x.question, why: x.why, answer: S.answers[x.id] ?? null })),
-        el("div", { class: "dw", text: "Why: " + x.why }),
-        (x.examples || []).length ? el("div", { class: "proposal" },
-          el("div", { class: "ph" }, el("span", { text: `If you say yes${x.count > x.examples.length ? ` (showing ${x.examples.length} of ${n(x.count)})` : ""}` }),
-            el("span", { text: `in “${x.column}”` })),
-          x.examples.map((e) => el("div", { class: "prow" },
-            el("span", { class: "r", text: `row ${n(e.row)}` }),
-            el("span", { class: "chip old", text: shown(e.before) }),
-            el("span", { class: "arrow", text: "→" }),
-            el("span", { class: "chip new", text: shown(e.after) })))) : null,
-        el("div", { class: "yesno" }, yes, no));
-    }),
-    el("div", { style: "padding:14px 22px;border-top:1px solid var(--line-2);display:flex;justify-content:flex-end;gap:12px;align-items:center" },
-      pending.length ? el("span", { class: "muted small", text: `${pending.length} not answered yet — left unchanged` }) : null,
-      el("button", { class: "btn", text: "Apply my decisions", onclick: () => applyAnswers([...S.pending]) }))) : null;
-
-  const fixes = el("div", { class: "card" },
-    el("div", { class: "card-head" }, el("h3", { text: "What was fixed" }),
-      el("span", { class: "muted small", text: "One example shown; open a line for more." })),
-    d.fixes.groups.length ? d.fixes.groups.map((g) => {
-      const k = kindOf(g.rule), e0 = g.examples[0];
-      return el("details", { class: "fix" },
-        el("summary", {}, el("span", { class: `ic k-${k}`, title: FIX_KIND[k][0] }, icon("check", 14)),
-          el("span", { class: "what" }, el("b", { text: g.column }), " — ", fixSentence(g),
-            e0 ? el("span", { class: "inline-ex" }, el("span", { class: "b", text: shown(e0.before) }),
-              el("span", { class: "arrow", text: " → " }), el("span", { class: "a", text: shown(e0.after) })) : null),
-          el("span", { style: "display:flex;gap:6px;align-items:center" }, el("span", { class: "badge", text: n(g.count) }),
-            flagBtn({ kind: "fix", id: `${g.column}|${g.rule}`, label: `the fix on “${g.column}”: ${fixSentence(g)}` }, { group: g })),
-          el("span", { class: "chev" }, icon("chevron", 16))),
-        el("div", { class: "examples" },
-          g.mapping ? el("div", { class: "muted small", style: "padding:6px 0", text: "Each spelling always becomes the same value:" }) : null,
-          g.examples.map((e) => el("div", { class: "ex" },
-            el("span", { class: "b", text: shown(e.before) }), el("span", { class: "arrow", text: "→" }),
-            el("span", { class: "a", text: shown(e.after) }),
-            el("span", { class: "r", text: e.row ? `row ${n(e.row)}` : "" })))));
-    }) : el("div", { class: "empty-note", text: "Nothing needed fixing." }));
-
-  const shapeSteps = d.steps.filter((s) => STEP[s.step]);
-  const shape = shapeSteps.length ? el("div", { class: "card" },
-    el("div", { class: "card-head" }, el("h3", { text: "Changes to the table itself" })),
-    el("ul", { class: "notes" }, shapeSteps.map((s) => el("li", { class: `note ${s.done === false ? "info" : "done"}` },
-      el("span", { class: "ic" }, icon(s.done === false ? "info" : "check", 14)), el("span", { class: "tx", text: STEP[s.step](s) }))))) : null;
-
-  const flags = d.flags.length ? el("div", { class: "card" },
-    el("div", { class: "card-head" }, el("h3", { text: "Flagged for a look (not changed)" })),
-    el("div", { class: "tablewrap" }, el("table", {},
-      el("thead", {}, el("tr", {}, ["Row", "Column", "Why"].map((h) => el("th", { text: h })))),
-      el("tbody", {}, d.flags.slice(0, 300).map((x) => el("tr", {}, el("td", { class: "rownum", text: n(x.row + 1) }),
-        el("td", { text: x.column }), el("td", { text: cap(x.evidence) }))))))) : null;
-
-  const unclear = d.unclear.length ? el("div", { class: "alert warn" }, el("b", { text: "Couldn't tell which value is wrong: " }),
-    d.unclear.map((u) => `row ${u.row}, ${u.column}`).join("; "), ". These are left as they are.") : null;
-
-  return el("div", { class: "stack" },
-    pageHead("Cleaning", "Your original file is never changed. Every fix is listed, and anything that needs judgement waits for your OK."),
-    S.lastChange && S.lastChange.view === "cleaning" ? changeCard(S.lastChange) : null,
-    banner, decisions, unclear, tablePreview(), rowJourney(d), whereChanges(d), fixes, shape, flags);
+function fixList(d) {
+  if (!d.fixes.groups.length) return el("div", { class: "empty-note", text: "Nothing needed fixing." });
+  return el("div", { class: "tabbody flush" }, d.fixes.groups.map((g) => {
+    const k = kindOf(g.rule), e0 = g.examples[0];
+    return el("details", { class: "fix" },
+      el("summary", {}, el("span", { class: "ic", style: `background:${kindColor(k)}` }, icon("check", 13)),
+        el("span", { class: "what" }, el("b", { text: g.column }), " — ", fixSentence(g),
+          e0 ? el("span", { class: "inline-ex" }, el("span", { class: "chip old", text: shown(e0.before) }), " → ", el("span", { class: "chip new", text: shown(e0.after) })) : null),
+        el("span", { style: "display:flex;gap:6px;align-items:center" }, el("span", { class: "badge", text: n(g.count) }),
+          flagBtn({ kind: "fix", id: `${g.column}|${g.rule}`, label: `the fix on “${g.column}”: ${fixSentence(g)}` }, { group: g })),
+        el("span", { class: "chev" }, icon("chevron", 16))),
+      el("div", { class: "examples" },
+        g.mapping ? el("div", { class: "muted small", style: "padding:6px 0", text: "Each spelling always becomes the same value:" }) : null,
+        g.examples.map((e) => el("div", { class: "ex" }, el("span", { class: "chip old", text: shown(e.before) }), el("span", { class: "arrow", text: "→" }),
+          el("span", { class: "chip new", text: shown(e.after) }), el("span", { class: "r", text: e.row ? `row ${n(e.row)}` : "" })))));
+  }));
 }
 
-// The table three ways: before -> after in each changed cell (the default), the cleaned table alone, or the
-// file as it was read.
-const TABLE_MODES = [["diff", "Before → after"], ["clean", "Cleaned table"], ["orig", "Your file as it was"]];
+function flagList(d) {
+  if (!d.flags.length) return el("div", { class: "empty-note", text: "Nothing was flagged." });
+  return el("div", { class: "tablewrap" }, el("table", {},
+    el("thead", {}, el("tr", {}, ["Row", "Column", "Why it stands out"].map((h) => el("th", { text: h })))),
+    el("tbody", {}, d.flags.slice(0, 300).map((x) => el("tr", {}, el("td", { class: "rownum", text: n(x.row + 1) }),
+      el("td", { text: x.column }), el("td", { text: cap(x.evidence) }))))));
+}
+
+// The table three ways: before -> after in each changed cell (the default), the cleaned table, or the file as read.
+const TABLE_MODES = [["diff", "Before → after"], ["clean", "Cleaned"], ["orig", "As in your file"]];
 
 function tablePreview() {
-  const d = S.data, prev = d.preview, mode = S.tableMode || "diff";
+  const d = S.data, prev = d.preview, mode = S.tableMode || "diff", kf = S.kindFilter;
   const flagged = {};
   for (const f of d.flags) if (f.row < prev.rows.length) (flagged[f.row] ||= {})[f.column] = f.evidence;
-  const marked = new Set([...Object.keys(d.changed).map(Number), ...Object.keys(flagged).map(Number)]);
-  const used = new Set(Object.values(d.changed).flatMap((r) => Object.values(r).map((c) => kindOf(c[2]))));
-  const onlyMarked = mode === "diff" ? !S.showAllRows : false;
+  const keep = (ch) => !kf || kindOf(ch[2]) === kf;
+  const marked = new Set([...Object.entries(d.changed).filter(([, r]) => Object.values(r).some(keep)).map(([i]) => Number(i)),
+    ...(kf ? [] : Object.keys(flagged).map(Number))]);
+  const onlyMarked = mode === "diff" && !S.showAllRows;
   const seg = el("div", { class: "seg tight" }, TABLE_MODES.map(([k, label]) => el("button", { class: k === mode ? "on" : "", text: label,
     onclick: () => { S.tableMode = k; render(); } })));
-  const toggle = mode === "diff" ? el("label", { class: "toggle" }, el("input", { type: "checkbox", checked: !!S.showAllRows,
-    onchange: (e) => { S.showAllRows = e.target.checked; render(); } }), "Show unchanged rows too") : null;
-
   let body, note;
   if (mode === "orig") {
     const o = d.original;
-    note = `First ${n(o.rows.length)} rows exactly as read from the file, before any cleaning`;
+    note = `First ${n(o.rows.length)} rows exactly as read, before any cleaning`;
     body = el("table", {}, el("thead", {}, el("tr", {}, el("th", { text: "#" }), o.columns.map((h) => el("th", { text: h })))),
       el("tbody", {}, o.rows.map((r, i) => el("tr", {}, el("td", { class: "rownum", text: i + 1 }), r.map((v) => el("td", { text: v, title: v }))))));
   } else {
     const rows = prev.rows.map((r, i) => [i, r]).filter(([i]) => !onlyMarked || marked.has(i));
-    note = mode === "diff" ? (onlyMarked ? `${n(rows.length)} of the first ${n(prev.rows.length)} rows had something changed or flagged` : `First ${n(prev.rows.length)} of ${n(prev.total)} rows`)
-      : `First ${n(prev.rows.length)} of ${n(prev.total)} rows · coloured = changed (point at it for the old value)`;
+    note = onlyMarked ? `${n(rows.length)} of the first ${n(prev.rows.length)} rows have a change${kf ? ` of this kind` : " or a flag"}` : `First ${n(prev.rows.length)} of ${n(prev.total)} rows`;
     body = rows.length ? el("table", { class: mode === "diff" ? "difftable" : "" },
       el("thead", {}, el("tr", {}, el("th", { text: "#" }), prev.columns.map((h) => el("th", { text: h })))),
       el("tbody", {}, rows.map(([i, r]) => el("tr", {}, el("td", { class: "rownum", text: i + 1 }), r.map((v, j) => {
         const col = prev.columns[j], ch = (d.changed[String(i)] || {})[col], fl = (flagged[i] || {})[col];
         const num = /^-?[\d.,]+$/.test(v) ? "num" : "";
-        const flagTitle = fl ? `Flagged, not changed: ${fl}` : null;
-        if (!ch) return el("td", { class: `${num}${fl ? " flagcell" : ""}`, title: flagTitle || v, text: v });
+        if (!ch || !keep(ch)) {
+          const td = el("td", { class: `${num}${fl && !kf ? " flagcell" : ""}`, text: v });
+          return fl && !kf ? hover(td, () => [`Row ${i + 1} · ${col}`, [["flagged", "not changed"], [cap(fl), ""]]]) : td;
+        }
         const k = kindOf(ch[2]);
-        if (mode === "clean") return el("td", { class: `changed k-${k} ${num}`, title: `Was “${ch[0] || "(empty)"}” — ${FIX_KIND[k][0].toLowerCase()}`, text: v });
-        return el("td", { class: `diffcell k-${k} ${num}${fl ? " flagcell" : ""}`, title: `${FIX_KIND[k][0]}${fl ? ". " + flagTitle : ""}` },
-          el("div", { class: "old", text: shown(ch[0]) }),
-          el("div", { class: "new", text: shown(v) }));
+        const td = mode === "clean" ? el("td", { class: `changed ${num}`, style: `--k:${kindColor(k)}`, text: v })
+          : el("td", { class: `diffcell ${num}`, style: `--k:${kindColor(k)}` }, el("div", { class: "old", text: shown(ch[0]) }), el("div", { class: "new", text: shown(v) }));
+        return hover(td, () => [`Row ${i + 1} · ${col}`, [[shown(ch[0]), "was", "var(--bad)"], [shown(v), "now", kindColor(k)], [FIX_KIND[k][0], ""]]]);
       }))))) : null;
   }
-  return el("div", { class: "card" },
-    el("div", { class: "card-head" }, el("h3", { text: "The table, before and after" }), seg),
-    el("div", { class: "legend-row" }, el("div", { style: "display:flex;gap:18px;flex-wrap:wrap;align-items:center;justify-content:space-between" },
-      el("div", { style: "display:flex;gap:18px;flex-wrap:wrap;align-items:center" },
-        mode === "diff" ? el("span", { class: "diffkey" }, el("span", { class: "old", text: "old" }), " → ", el("span", { class: "new", text: "new" })) : null,
-        mode !== "orig" && used.size ? legend(Object.keys(FIX_KIND).filter((k) => used.has(k))) : null,
-        mode !== "orig" && Object.keys(flagged).length ? el("span", { class: "lg" }, el("span", { class: "sw flagsw" }), "Flagged, not changed") : null),
-      el("span", { class: "muted small" }, note, toggle ? " · " : "", toggle))),
-    body ? el("div", { class: "tablewrap" }, body) : el("div", { class: "empty-note", text: "Nothing was changed or flagged in the first rows. Tick “Show unchanged rows too” to see them." }));
+  return el("div", { class: "tabbody flush" },
+    el("div", { class: "tab-intro" },
+      el("div", { style: "display:flex;gap:14px;align-items:center;flex-wrap:wrap" }, seg,
+        kf ? el("button", { class: "chipbtn on", onclick: () => { S.kindFilter = null; render(); } }, `Only: ${FIX_KIND[kf][0]}  ✕`) : null),
+      el("span", { class: "muted small" }, note,
+        mode === "diff" ? el("label", { class: "toggle", style: "margin-left:12px" }, el("input", { type: "checkbox", checked: !!S.showAllRows,
+          onchange: (e) => { S.showAllRows = e.target.checked; render(); } }), "Show unchanged rows") : null)),
+    body ? el("div", { class: "tablewrap" }, body) : el("div", { class: "empty-note", text: "Nothing of this kind among the first rows." }));
 }
 
 // ================================================================ 5. findings (Part 3)
 
-const KIND_TITLE = {
-  correlation: (c) => `${c[0]} and ${c[1]}`,
-  group_difference: (c) => `${c[1]} by ${c[0]}`,
-  experiment_effect: (c) => `Effect of ${c[0]} on ${c[1]}`,
-  association: (c, f) => (f.detail.rates ? `${c[1]} by ${c[0]}` : `${c[0]} and ${c[1]}`),
-  trend: (c) => `${c[1]} over time`,
-  seasonal: (c) => `${c[1]} through the year`,
-  missing_with: (c) => `Gaps in ${c[0]} by ${c[1]}`,
-};
 const EFFECT_WORDS = {
-  r: "Correlation (r): −1 to 1; 0 means no straight-line link",
-  V: "Strength of the link (Cramér's V): 0 none, 1 complete",
-  d: "Size of the gap in standard deviations (Cohen's d)",
+  r: "Correlation r (−1 to 1; 0 = no straight-line link)",
+  V: "Strength of the link, Cramér's V (0 none, 1 complete)",
+  d: "Size of the gap, in standard deviations (Cohen's d)",
   h: "Size of the gap between the two shares (Cohen's h)",
-  eta2: "Share of the differences explained by the groups (η²)",
-  change: "Change over the whole period, in units of the ups and downs around the trend",
+  eta2: "Share of the differences the groups explain (η²)",
+  change: "Change over the whole period, in units of the ups and downs",
 };
 const strengthWord = (s) => s >= 0.5 ? "strong" : s >= 0.3 ? "moderate" : s >= 0.1 ? "weak" : "very weak";
-const yesNo = (v) => v === "True" ? "yes" : v === "False" ? "no" : v;
-const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const fmt = (v) => v === null || v === undefined ? "–" : Math.abs(v) >= 100 ? n(Math.round(v)) : Number(v).toLocaleString("en-IN", { maximumFractionDigits: Math.abs(v) < 10 ? 2 : 1 });
+const pairKey = (cols) => cols.slice().sort().join("|");
 
-function findingChart(ch) {
+function findingChart(ch, f) {
   if (!ch) return null;
-  const W = 520, H = 170;
-  const svg = (h = H) => el("svg", { viewBox: `0 0 ${W} ${h}`, class: "fchart", "aria-hidden": "true" });
   if (ch.type === "bars") {
-    const items = ch.items.slice().sort((a, b) => b.value - a.value).slice(0, 10);
-    const max = Math.max(...items.map((x) => x.value), 0) || 1;
-    return el("div", { class: "hbars" }, items.map((x) => el("div", { class: "hbar" + (x.n < 30 ? " thin" : "") },
-      el("span", { class: "lab", text: yesNo(x.label), title: yesNo(x.label) }),
-      el("span", { class: "track" }, el("span", { style: `width:${Math.max(0.5, 100 * x.value / max).toFixed(1)}%` })),
-      el("span", { class: "num", text: `${fmt(x.value)}${ch.unit === "%" ? "%" : ""} · ${n(x.n)} rows` }))));
+    const lead = f && f.detail && f.detail.high !== undefined ? String(f.detail.high) : null;
+    return hbars(ch.items.map((x) => ({ label: yesNo(x.label), raw: x.label, value: x.value, n: x.n })), {
+      unit: ch.unit === "%" ? "%" : "", highlight: lead !== null ? (x) => x.raw === lead : null });
   }
-  if (ch.type === "scatter") {
-    const s = svg(), pad = 8;
-    const [x0, x1] = [Math.min(...ch.x), Math.max(...ch.x)], [y0, y1] = [Math.min(...ch.y), Math.max(...ch.y)];
-    const X = (v) => pad + (W - 2 * pad) * (v - x0) / ((x1 - x0) || 1), Y = (v) => H - pad - (H - 2 * pad) * (v - y0) / ((y1 - y0) || 1);
-    ch.x.forEach((v, i) => s.append(el("circle", { _svg: true, cx: X(v).toFixed(1), cy: Y(ch.y[i]).toFixed(1), r: 2.6, fill: "var(--accent)", "fill-opacity": 0.45 })));
-    return el("div", {}, s, el("div", { class: "axis" }, el("span", { text: `${ch.labels[0]} ${fmt(x0)}` }), el("span", { text: `→ ${fmt(x1)}` })),
-      el("div", { class: "muted small", text: `Up the chart: ${ch.labels[1]} (${fmt(y0)} to ${fmt(y1)}). Each dot is a row${ch.x.length >= 400 ? " (a sample of 400)" : ""}.` }));
-  }
-  if (ch.type === "line") {
-    const s = svg(), pad = 8, ys = ch.y.concat(ch.fit);
-    const [y0, y1] = [Math.min(...ys), Math.max(...ys)];
-    const X = (i) => pad + (W - 2 * pad) * i / Math.max(1, ch.y.length - 1), Y = (v) => H - pad - (H - 2 * pad) * (v - y0) / ((y1 - y0) || 1);
-    s.append(el("polyline", { _svg: true, points: ch.y.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" "), fill: "none", stroke: "var(--bar)", "stroke-width": 1.5 }));
-    s.append(el("line", { _svg: true, x1: X(0), y1: Y(ch.fit[0]), x2: X(ch.y.length - 1), y2: Y(ch.fit[1]), stroke: "var(--accent)", "stroke-width": 2.5, "stroke-dasharray": "6 4" }));
-    return el("div", {}, s, el("div", { class: "axis" }, el("span", { text: ch.x[0] }), el("span", { text: ch.x[ch.x.length - 1] })),
-      el("div", { class: "muted small", text: "Thin line: the values. Dashed: the trend through them." }));
-  }
-  if (ch.type === "months") {
-    const s = svg(150), max = Math.max(...ch.values.map(Math.abs)) || 1, mid = 75, bw = W / 12;
-    ch.values.forEach((v, i) => {
-      const h = 64 * Math.abs(v) / max;
-      s.append(el("rect", { _svg: true, x: i * bw + 4, width: bw - 8, y: v >= 0 ? mid - h : mid, height: Math.max(1, h), rx: 3, fill: v >= 0 ? "var(--accent)" : "var(--bar)" },
-        el("title", { _svg: true, text: `${MONTH_SHORT[i]}: ${v >= 0 ? "+" : ""}${fmt(v)} against the year's level` })));
-    });
-    s.append(el("line", { _svg: true, x1: 0, x2: W, y1: mid, y2: mid, stroke: "var(--line)" }));
-    return el("div", {}, s, el("div", { class: "months-axis" }, MONTH_SHORT.map((m) => el("span", { text: m }))),
-      el("div", { class: "muted small", text: "Each month against the year's usual level, after any trend is taken out." }));
-  }
-  if (ch.type === "table") {
-    const tot = ch.counts.map((r) => r.reduce((a, b) => a + b, 0));
-    return el("div", { class: "tablewrap", style: "max-height:260px" }, el("table", { class: "heat" },
-      el("thead", {}, el("tr", {}, el("th", { text: "" }), ch.columns.map((c) => el("th", { text: yesNo(c) })))),
-      el("tbody", {}, ch.rows.map((r, i) => el("tr", {}, el("th", { text: yesNo(r) }), ch.counts[i].map((v) => {
-        const share = tot[i] ? v / tot[i] : 0;
-        return el("td", { class: "num", style: `background:rgba(99,102,241,${(0.08 + 0.6 * share).toFixed(2)})`, title: `${pct(share)} of ${yesNo(r)}`, text: n(v) });
-      }))))));
-  }
+  if (ch.type === "scatter") return scatter(ch);
+  if (ch.type === "line") return lineChart(ch);
+  if (ch.type === "months") return monthsChart(ch.values, (f && f.detail.highs) || [], (f && f.detail.lows) || []);
+  if (ch.type === "table") return heatTable(ch);
   return null;
 }
 
-function findingCard(f) {
-  const title = (KIND_TITLE[f.kind] || ((c) => c.join(" and ")))(f.columns, f);
+function findingCard(f, open) {
   const e = f.effect || {};
-  return el("div", { class: "card finding" + (f.reported ? "" : " held") },
+  const card = el("article", { class: "card finding" + (f.reported ? "" : " held"), id: `f-${pairKey(f.columns)}-${f.kind}` },
     el("div", { class: "f-head" },
       el("div", { class: "f-title" },
-        el("span", { class: `badge ${f.reported ? "good" : "warn"}`, text: f.reported ? "Clear finding" : "Held back" }),
-        el("h3", { text: cap(title) })),
-      el("div", { style: "display:flex;gap:8px;align-items:center" },
-        f.reported ? el("span", { class: "strength", title: "How strong the link is" },
-          el("span", { class: "meter" }, el("span", { style: `width:${Math.min(100, 100 * f.strength).toFixed(0)}%` })), strengthWord(f.strength)) : null,
-        flagBtn({ kind: "finding", id: `${f.kind}|${f.columns.join("|")}`, label: `the finding “${title}”` }, { summary: f.summary, why_not: f.why_not, effect: f.effect, q: f.q }))),
-    el("p", { class: "f-sum", text: f.summary }),
-    f.chart ? el("div", { class: "f-chart" }, findingChart(f.chart)) : null,
-    !f.reported && f.why_not ? el("div", { class: "f-why" }, el("b", { text: "Why it's held back: " }), f.why_not) : null,
-    f.notes.length ? el("div", { class: "f-notes" }, f.notes.map((t) => el("div", { text: t }))) : null,
-    el("details", { class: "tech" }, el("summary", { text: "The numbers behind it" }),
+        el("div", { class: "f-badges" },
+          el("span", { class: `badge ${f.reported ? "good" : "warn"}`, text: f.reported ? "Clear finding" : "Held back" }),
+          f.about_goal ? el("span", { class: "badge accent", text: "About your goal" }) : null),
+        el("h3", { text: f.headline })),
+      el("div", { class: "f-side" },
+        f.reported ? hover(el("span", { class: "strength" },
+          el("span", { class: "meter" }, el("span", { style: `width:${Math.min(100, 100 * f.strength).toFixed(0)}%` })), strengthWord(f.strength)),
+          () => ["How strong", [[strengthWord(f.strength), ""], [`${fmt(e.value)}`, EFFECT_WORDS[e.name] || e.name]]]) : null,
+        flagBtn({ kind: "finding", id: `${f.kind}|${f.columns.join("|")}`, label: `the finding “${f.headline}”` }, { headline: f.headline, summary: f.summary, why_not: f.why_not, effect: f.effect, q: f.q }))),
+    !f.reported && f.why_not ? el("div", { class: "f-why" }, icon("alert", 15), el("span", { text: f.why_not })) : null,
+    f.chart ? el("div", { class: "f-chart" }, findingChart(f.chart, f)) : null,
+    f.notes.length ? el("div", { class: "f-notes" }, f.notes.map((t) => el("div", {}, icon("info", 13), el("span", { text: t })))) : null,
+    el("details", { class: "tech", open: open || null }, el("summary", { text: "In detail" }),
+      el("p", { class: "f-sum", text: f.summary }),
       el("div", { class: "kv f-kv" },
         e.name ? el("div", {}, el("div", { class: "k", text: EFFECT_WORDS[e.name] || e.name }),
           el("div", { class: "v", text: `${fmt(e.value)}${e.ci ? `  (95% interval ${fmt(e.ci[0])} to ${fmt(e.ci[1])})` : ""}` })) : null,
-        el("div", {}, el("div", { class: "k", text: "Chance it's a false alarm, counting every test (q)" }), el("div", { class: "v", text: f.q < 0.001 ? "below 0.1%" : pct(f.q) })),
+        el("div", {}, el("div", { class: "k", text: "Chance it's a false alarm, counting every comparison" }), el("div", { class: "v", text: f.q < 0.001 ? "below 0.1%" : pct(f.q) })),
         el("div", {}, el("div", { class: "k", text: "Rows used" }), el("div", { class: "v", text: n(f.n) })),
         f.detail.rank ? el("div", {}, el("div", { class: "k", text: `Check by order only (${f.detail.rank.name})` }),
           el("div", { class: "v", text: f.detail.rank.p < 0.05 ? "agrees" : "does not agree" })) : null)));
+  return card;
 }
+
+// Every column against every other: the darker the cell, the stronger the link; outlined cells were held back.
+function relationshipMap(x) {
+  const cols = Object.keys(x.roles).filter((c) => x.roles[c] !== "time");
+  if (cols.length < 3) return null;
+  const best = {};
+  for (const m of x.map) {
+    if (m.kind === "missing_with" || m.kind === "seasonal" || m.kind === "trend") continue;
+    const k = pairKey(m.columns);
+    if (!best[k] || (m.reported && !best[k].reported) || (m.reported === best[k].reported && m.strength > best[k].strength)) best[k] = m;
+  }
+  const shown = cols.slice(0, 16);
+  // Each pair once: the lower triangle (row below column).
+  const grid = el("div", { class: "rmap", style: `grid-template-columns: max-content repeat(${shown.length - 1}, 34px)` });
+  grid.append(el("span"));
+  shown.slice(0, -1).forEach((c) => grid.append(el("span", { class: "rm-col", title: c }, el("span", { text: c }))));
+  shown.slice(1).forEach((a, ii) => {
+    const i = ii + 1;
+    grid.append(el("span", { class: "rm-row", text: a, title: a }));
+    shown.slice(0, -1).forEach((b, j) => {
+      if (j >= i) { grid.append(el("span", { class: "rm-cell self" })); return; }
+      const m = best[pairKey([a, b])];
+      if (!m) { grid.append(el("span", { class: "rm-cell none", title: "not compared" })); return; }
+      const cell = el("span", { class: "rm-cell" + (m.reported ? "" : " held"),
+        style: m.reported ? `--a:${(0.15 + 0.85 * Math.min(1, m.strength / 0.6)).toFixed(2)}` : null });
+      grid.append(hover(cell, () => [m.headline, [[m.reported ? strengthWord(m.strength) : "held back", m.reported ? "link" : "not reported"]]],
+        () => { S.findSel = pairKey([a, b]); S.findTab = "all"; render(); setTimeout(() => { const t = document.querySelector(".finding"); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); }, 30); }));
+    });
+  });
+  return el("div", { class: "card" },
+    el("div", { class: "card-head" }, el("h3", { text: "Relationship map" }), el("span", { class: "muted small", text: "Every pair that was compared · click a square to see it" })),
+    el("div", { class: "pad" }, el("div", { class: "rmap-layout" }, el("div", { class: "rmap-wrap" }, grid), strongest(x)),
+      el("div", { class: "legend", style: "margin-top:12px" },
+        el("span", { class: "lg" }, el("span", { class: "sw ramp" }), "weak → strong link"),
+        el("span", { class: "lg" }, el("span", { class: "sw heldsw" }), "compared, held back"),
+        el("span", { class: "lg" }, el("span", { class: "sw nonesw" }), "not compared")),
+      cols.length > shown.length ? el("div", { class: "muted small", text: `The first ${shown.length} of ${cols.length} columns are shown.` }) : null));
+}
+
+// The strongest reported links, as a short list beside the map; each opens its finding.
+function strongest(x) {
+  const top = x.map.filter((m) => m.reported && m.kind !== "missing_with").sort((a, b) => b.strength - a.strength).slice(0, 6);
+  if (!top.length) return null;
+  return el("div", { class: "strongest" }, el("div", { class: "sub-head", style: "margin-top:0", text: "Strongest links" }),
+    top.map((m) => el("button", { class: "sl-item", onclick: () => { S.findSel = pairKey(m.columns); S.findTab = "all"; render();
+      setTimeout(() => { const t = document.querySelector(".finding"); if (t) t.scrollIntoView({ behavior: "smooth", block: "start" }); }, 30); } },
+      el("span", { class: "meter" }, el("span", { style: `width:${Math.min(100, 100 * m.strength).toFixed(0)}%` })),
+      el("span", { class: "sl-text", text: m.headline }))));
+}
+
+const FIND_TABS = [["goal", "About your goal"], ["all", "All clear findings"], ["gaps", "Gaps"], ["held", "Held back"]];
 
 function findings() {
   const d = S.data, x = d.explore;
   if (!x) {
+    ANIMATE.view = null;                                 // the findings, once here, are a first view
     if (!S.exploring) { S.exploring = true; analyze(false, true).finally(() => { S.exploring = false; }); }
-    return el("div", { class: "empty-note", text: "Looking for what goes with what…" });
+    return el("div", { class: "card empty-note", text: "Looking for what goes with what…" });
   }
-  const g = x.goal, about = x.findings.filter((f) => f.about_goal);
-  const other = x.findings.filter((f) => !f.about_goal && f.reported && f.kind !== "missing_with");
-  const gaps = x.findings.filter((f) => !f.about_goal && f.reported && f.kind === "missing_with");
-  const type = GOAL_TYPES[g.type] ? GOAL_TYPES[g.type][0] : g.type;
-  const section = (title, sub, list) => list.length ? el("div", { class: "qgroup" },
-    el("div", { class: "qgroup-head" }, el("div", {}, el("h3", { text: title }), sub ? el("p", { text: sub }) : null)),
-    el("div", { class: "stack" }, list.map(findingCard))) : null;
+  const g = x.goal, type = GOAL_TYPES[g.type] ? GOAL_TYPES[g.type][0] : g.type;
+  const about = x.findings.filter((f) => f.about_goal);
+  const clear = x.findings.filter((f) => f.reported && f.kind !== "missing_with");
+  const gaps = x.findings.filter((f) => f.reported && f.kind === "missing_with");
+  const heldShown = x.findings.filter((f) => !f.reported);
+  const lists = { goal: about, all: clear, gaps, held: heldShown };
+  let tab = S.findTab || (about.length ? "goal" : "all");
+  if (!lists[tab].length && !S.findSel) tab = about.length ? "goal" : clear.length ? "all" : "held";
+  let list = lists[tab];
+  if (S.findSel) list = x.findings.filter((f) => pairKey(f.columns) === S.findSel);
+  const topAnswer = about.find((f) => f.reported) || clear[0];
+  const tabs = el("div", { class: "tabs" }, FIND_TABS.map(([k, label]) => el("button", { class: "tab" + (k === tab && !S.findSel ? " on" : ""),
+    onclick: () => { S.findTab = k; S.findSel = null; render(); } }, label, el("span", { class: "c", text: n(k === "held" ? x.tests - x.reported : lists[k].length) }))));
+
   return el("div", { class: "stack" },
-    pageHead("Findings", "What goes with what in your data. Every comparison is checked before it is shown, and anything that doesn't hold up is kept out — with the reason."),
-    el("div", { class: "card summary" },
-      el("div", { class: "sentence", text: g.text ? `Your goal: “${g.text}”` : "No goal given yet, so everything that stands out is shown. Add a goal in “Your answers” to focus it." }),
-      g.text ? el("div", { class: "sub", text: `Read as: ${type}${g.target ? ` · the outcome: ${q(g.target)}` : ""}` }) : null,
-      el("div", { class: "facts" },
-        el("span", { class: "fact", text: `${n(x.tests)} comparisons checked` }),
-        el("span", { class: "fact", text: `${n(x.reported)} clear enough to report` }),
-        el("span", { class: "fact", text: `${n(x.tests - x.reported)} held back` }),
-        x.split ? el("span", { class: "fact", text: `${n(x.split.explored_rows)} rows explored · ${n(x.split.held_out_rows)} kept unseen for testing a model later` }) : null),
-      g.randomised ? el("div", { class: "alert good", style: "margin:14px 0 0", text: `${q(g.experiment)} split the rows at random, so differences between its groups can be read as effects.` }) : null,
-      g.not_randomised ? el("div", { class: "alert warn", style: "margin:14px 0 0", text: cap(g.not_randomised) + "." }) : null,
-      el("details", { class: "tech" }, el("summary", { text: "How to read this" }),
-        el("ul", { class: "howto" },
-          el("li", { text: "“Goes with” means the two move together in this data. It doesn't say one causes the other — only a randomised experiment can." }),
-          el("li", { text: "Many comparisons are run, so some would look real by luck. Only results that stay clear after counting every comparison are reported: among reported findings, at most about 1 in 20 could be luck." }),
-          el("li", { text: "Each one is also checked: does it hold without the most extreme rows, does it flip inside groups of another column, does a third column explain it away? If so, it is held back and the reason is given." }),
-          el("li", { text: "Small groups (under 30 rows) are marked: their numbers are rough." })))),
-    section("About your goal", g.target ? `Everything involving ${q(g.target)}${g.text ? " or the words in your goal" : ""}, held back or not.` : "Everything involving the words in your goal.", about),
-    section("Other things that stand out", null, other),
-    section("Gaps that go with groups", "Where a column is empty much more often for one group: anything worked out from it leans away from that group.", gaps),
-    x.held.length ? el("details", { class: "card heldlist" },
-      el("summary", { text: `Looked at, but not reported (${n(x.held_total)})` }),
-      el("ul", {}, x.held.map((h) => el("li", {}, el("div", { text: h.summary }), el("div", { class: "muted small", text: h.why_not })))),
-      x.held_total > x.held.length ? el("div", { class: "muted small", style: "padding:0 22px 16px", text: `The first ${x.held.length} are listed; all are in exploration.json.` }) : null) : null,
-    !about.length && !other.length && !gaps.length ? el("div", { class: "card empty-note", text: "Nothing stood out clearly enough to report. That is a result too: the data doesn't show strong links between these columns." }) : null);
+    pageHead("Findings", "What goes with what. Every comparison is counted and checked before it's shown."),
+    el("div", { class: "card fhero" },
+      el("div", { class: "fhero-main" },
+        el("div", { class: "eyebrow", text: g.text ? `Your goal · ${type}` : "No goal yet" }),
+        el("h2", { class: "fhero-line", text: g.text ? `“${g.text}”` : "Everything that stands out is shown" }),
+        el("div", { class: "facts" },
+          g.target ? el("span", { class: "fact", text: `Outcome: ${g.target}` }) : null,
+          x.split ? el("span", { class: "fact", text: `${n(x.split.explored_rows)} rows explored · ${n(x.split.held_out_rows)} kept unseen for testing a model` }) : null,
+          !g.text ? el("button", { class: "link", text: "Add a goal", onclick: () => go("questions") }) : null)),
+      el("div", { class: "fhero-nums" },
+        el("div", {}, el("div", { class: "fhero-num", text: n(x.reported) }), el("div", { class: "fhero-cap", text: "clear findings" })),
+        el("div", {}, el("div", { class: "fhero-num second", text: n(x.tests) }), el("div", { class: "fhero-cap", text: "comparisons checked" })))),
+    g.randomised ? el("div", { class: "alert good", text: `${q(g.experiment)} split the rows at random, so differences between its groups can be read as effects.` }) : null,
+    g.not_randomised ? el("div", { class: "alert warn", text: cap(g.not_randomised) + "." }) : null,
+    topAnswer ? el("div", { class: "card answer" },
+      el("div", { class: "eyebrow", text: about.includes(topAnswer) ? "The clearest answer to your goal" : "The strongest finding" }),
+      el("h2", { class: "answer-line", text: topAnswer.headline }),
+      el("div", { class: "answer-chart" }, findingChart(topAnswer.chart, topAnswer))) : el("div", { class: "card empty-note",
+      text: "Nothing stood out clearly enough to report. That is a result too: the data doesn't show strong links between these columns." }),
+    relationshipMap(x),
+    el("div", { class: "card tabcard" }, tabs,
+      S.findSel ? el("div", { class: "tab-intro" }, el("button", { class: "chipbtn on", onclick: () => { S.findSel = null; render(); } },
+        `Showing: ${S.findSel.split("|").join(" and ")}  ✕`)) : null,
+      tab === "held" && !S.findSel ? el("div", { class: "tab-intro" }, el("span", { class: "muted small",
+        text: "Looked at but not reported: each says why. Most are simply not clear enough once every comparison is counted." })) : null),
+    el("div", { class: "stack" }, list.length ? list.map((f) => findingCard(f, !!S.findSel)) : el("div", { class: "card empty-note", text: "Nothing here." }),
+      tab === "held" && !S.findSel && x.held.length ? el("div", { class: "card" }, el("div", { class: "card-head" }, el("h3", { text: "Also held back" })),
+        el("ul", { class: "heldlist" }, x.held.map((h) => el("li", {}, el("b", { text: h.headline }), el("div", { class: "muted small", text: h.why_not })))),
+        x.held_total > x.held.length ? el("div", { class: "muted small pad", text: `The first ${x.held.length} are listed; all are in exploration.json.` }) : null) : null),
+    el("details", { class: "card prose-card" }, el("summary", { text: "How to read this" }),
+      el("ul", { class: "howto pad" },
+        el("li", { text: "“Goes with” means two things move together in this data — not that one causes the other. Only a randomised experiment can show cause." }),
+        el("li", { text: "Many comparisons are run, so some would look real by luck. Only results that stay clear after counting every comparison are reported: at most about 1 in 20 of them could be luck." }),
+        el("li", { text: "Each is checked: does it hold without the most extreme rows, does it flip inside groups of another column, does a third column explain it away? If so it's held back, with the reason." }),
+        el("li", { text: "Groups under 30 rows are drawn lighter: their numbers are rough." }))));
 }
 
 // ================================================================ 6. download
