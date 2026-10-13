@@ -49,6 +49,7 @@ UPLOADS = OUTPUT / "uploads"
 CHECKED = OUTPUT / "checked"            # every file opened here: a log, and a copy of files kept elsewhere
 FEEDBACK = OUTPUT / "feedback" / "feedback.jsonl"
 NL = chr(10)                            # one JSON object per line
+LOG = True                              # off with --no-log (a developer's preview must not fill the owner's log)
 TOKEN = secrets.token_urlsafe(18)
 WORK = threading.Lock()                 # one analysis at a time: they are CPU-heavy
 PREVIEW_ROWS = 100
@@ -286,6 +287,8 @@ def log_checked(record: dict, rows: int, cols: int) -> dict:
     """Note every file opened in the app, and keep a copy of files that live outside the project, so the
     same version can be analysed later even if the original is changed or moved. Same file, one copy."""
     f = record["file"]
+    if not LOG:
+        return {"copy": None, "kept_in_project": None, "logged": False}
     src = Path(f["path"]).resolve()
     inside = ROOT.resolve() in src.parents
     copy = None
@@ -441,4 +444,6 @@ def main(port: int = 8765) -> None:
 
 
 if __name__ == "__main__":
-    main(int(sys.argv[1]) if len(sys.argv) > 1 else 8765)
+    args = [a for a in sys.argv[1:] if a != "--no-log"]
+    LOG = "--no-log" not in sys.argv[1:]
+    main(int(args[0]) if args else 8765)
