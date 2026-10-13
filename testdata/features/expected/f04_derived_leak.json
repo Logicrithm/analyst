@@ -1,0 +1,23 @@
+{
+  "name": "f04_derived_leak",
+  "file": "f04_derived_leak.csv",
+  "split": "dev",
+  "answers": {
+    "goal": "Predict the order total",
+    "target": "total_inr",
+    "pii": "keep"
+  },
+  "note": "rate times quantity is the total: the rate (same unit as the target) is held out",
+  "expect": {
+    "columns": [
+      "quantity",
+      "discount_pct"
+    ]
+  },
+  "never": [
+    "total_inr"
+  ],
+  "leaks": [
+    "rate_inr"
+  ]
+}

@@ -85,6 +85,8 @@ const RULE = {   // a change rule -> a sentence
   "boolean written as text": (g) => `turned ${n(g.count)} answers into Yes / No`,
   "missing-value code": (g) => `marked ${n(g.count)} codes as missing (they mean “no value”)`,
   "unreadable": (g) => `emptied ${n(g.count)} values that couldn't be read — they're flagged so you can check them`,
+  "unit converted": (g) => `converted ${n(g.count)} values written in other units into the column's main unit`,
+  "open-ended value": (g) => `kept ${n(g.count)} open-ended values like “> 10” as their bound — flagged, as the real number is unknown`,
   "spaces": (g) => `removed extra spaces in ${n(g.count)} values`,
   "same value, different case or spacing": (g) => `made ${n(g.count)} spellings consistent`,
   "doubled apostrophe": (g) => `fixed ${n(g.count)} doubled apostrophes`,
@@ -484,12 +486,14 @@ function openFile(f) {
   analyze(false);
 }
 
-async function analyze(save, explore) {
+async function analyze(save, explore, feats) {
   $("error").hidden = true;
   explore = !!(explore || save || S.view === "findings");
-  busy(true, save ? "Writing the files…" : explore ? "Looking for what goes with what…" : S.data ? "Updating with your answers…" : `Reading ${S.file.name}…`);
+  feats = !!(feats || save || S.view === "features");
+  busy(true, save ? "Writing the files…" : feats ? "Turning the columns into features…" : explore ? "Looking for what goes with what…"
+    : S.data ? "Updating with your answers…" : `Reading ${S.file.name}…`);
   try {
-    S.data = await api("/api/analyze", { path: S.file.path, sheet: S.sheet, answers: S.answers, save, explore });
+    S.data = await api("/api/analyze", { path: S.file.path, sheet: S.sheet, answers: S.answers, save, explore, features: feats });
     if (!S.sheet && S.data.file.sheet) S.sheet = S.data.file.sheet;
     await loadFeedback();
     render();
@@ -516,7 +520,8 @@ function render() {
   $("stepCleaning").textContent = pending ? `${pending} need${pending === 1 ? "s" : ""} your decision`
     : d.fixes.total ? `${n(d.fixes.total)} values fixed` : tidied ? "Table tidied" : "Nothing to fix";
   $("stepFindings").textContent = d.explore ? `${plural(d.explore.reported, "clear finding", "clear findings")}` : "What goes with what";
-  const views = { overview, columns, questions, cleaning, findings, download, feedback };
+  $("stepFeatures").textContent = d.features ? `${n(d.features.features)} features` : "Ready for a model";
+  const views = { overview, columns, questions, cleaning, findings, features, download, feedback };
   ANIMATE.on = ANIMATE.view !== S.view;
   ANIMATE.view = S.view;
   fill($("view"), views[S.view]());
@@ -1441,7 +1446,72 @@ function findings() {
         el("li", { text: "Groups under 30 rows are drawn lighter: their numbers are rough." }))));
 }
 
-// ================================================================ 6. download
+// ================================================================ 6. features (Part 4)
+
+const HOW_WORDS = { number: "Number, as it is", yesno: "Yes / no → 1 / 0", date: "Date → year, month, weekday, age",
+  onehot: "One yes/no column per kind", frequency: "How common each kind is", split: "Split into its parts" };
+
+const slugOf = (t) => String(t).toLowerCase().replace(/[^0-9a-z]+/g, "_").replace(/^_+|_+$/g, "") || "x";
+function featureChip(name, st, base) {
+  // The part after the column's own name: 'overlooking_garden_park' -> 'garden park', 'floor_total' -> 'total'.
+  const label = name !== base && name.startsWith(base) ? name.slice(base.length).replace(/^_+/, "") : name;
+  const extra = name.endsWith("__missing") ? "was it empty?" : name.endsWith("__log") ? "log scale" : name.endsWith("__freq") ? "how common" : null;
+  const chip = el("span", { class: "fchip" + (extra ? " aux" : "") }, el("span", { text: label.replace(/__/g, " · ").replace(/_/g, " ") }));
+  return hover(chip, () => [name, st ? (st.yesno ? [[pct(st.mean), "of rows are 1 (yes)"]]
+    : [[fmt(st.mean), "average"], [`${fmt(st.min)} – ${fmt(st.max)}`, "range"]]) : []]);
+}
+
+function features() {
+  const d = S.data, x = d.features;
+  if (!x) {
+    ANIMATE.view = null;
+    if (!S.featuring) { S.featuring = true; analyze(false, false, true).finally(() => { S.featuring = false; }); }
+    return el("div", { class: "card empty-note", text: "Turning the columns into features…" });
+  }
+  const used = x.plan.filter((p) => p.use === "feature"), out = x.plan.filter((p) => p.use === "left out");
+  const target = x.plan.find((p) => p.use === "target");
+  const leakNotes = x.notes.filter((n) => n.startsWith("Held out"));
+  const row = (p) => {
+    const base = slugOf(p.column);
+    return el("div", { class: "fmap-row" + (p.use === "left out" ? " out" : p.use === "target" ? " target" : "") },
+      el("div", { class: "fm-col" }, el("b", { text: p.column }), el("span", { class: "muted small", text: p.use === "feature" ? HOW_WORDS[p.how] || p.how : p.use === "target" ? "the outcome" : "left out" })),
+      el("span", { class: "fm-arrow", "aria-hidden": "true" }, p.use === "feature" ? "→" : p.use === "target" ? "◎" : "✕"),
+      el("div", { class: "fm-out" }, p.use === "feature"
+        ? el("div", { class: "fchips" }, p.features.map((f) => featureChip(f, x.stats[f], base)))
+        : el("span", { class: "fm-why", text: cap(p.why) })));
+  };
+  return el("div", { class: "stack" },
+    pageHead("Features", "Your columns turned into numbers a model can learn from. Every step is learned from the training rows only, and saved so it can be repeated on new data."),
+    el("div", { class: "card fhero" },
+      el("div", { class: "fhero-main" },
+        el("div", { class: "eyebrow", text: x.target ? `Ready to predict ${x.target}` : "No outcome chosen yet" }),
+        el("h2", { class: "fhero-line", text: `${n(x.plan.filter((p) => p.use !== "target").length)} columns became ${n(x.features)} features` }),
+        el("div", { class: "facts" },
+          x.test ? el("span", { class: "fact", text: `Learned from ${n(x.train)} training rows · ${n(x.test)} kept unseen for testing` })
+            : el("span", { class: "fact", text: `Learned from all ${n(x.rows)} rows` }),
+          !x.target ? el("button", { class: "link", text: "Choose what to predict", onclick: () => go("questions") }) : null)),
+      el("div", { class: "fhero-nums" },
+        el("div", {}, el("div", { class: "fhero-num", text: n(x.features) }), el("div", { class: "fhero-cap", text: "features" })),
+        el("div", {}, el("div", { class: "fhero-num second", text: n(out.length) }), el("div", { class: "fhero-cap", text: "left out" })))),
+    leakNotes.length ? el("div", { class: "alert warn" }, el("b", { text: "Likely leak held out. " }),
+      leakNotes.map((t) => el("div", { text: t.replace(/^Held out /, "") }))) : null,
+    x.notes.filter((t) => !t.startsWith("Held out")).map((t) => el("div", { class: "alert warn", text: t })),
+    el("div", { class: "card" },
+      el("div", { class: "card-head" }, el("h3", { text: "From your columns to features" }), el("span", { class: "muted small", text: "Point at a feature for its numbers" })),
+      el("div", { class: "fmap" }, target ? row(target) : null, used.map(row), out.length ? el("div", { class: "sub-head pad0", text: "Left out, and why" }) : null, out.map(row))),
+    el("details", { class: "card prose-card" }, el("summary", { text: `The feature table (first ${x.preview.rows.length} rows)` }),
+      el("div", { class: "tablewrap" }, el("table", {},
+        el("thead", {}, el("tr", {}, el("th", { text: "#" }), x.preview.columns.map((c) => el("th", { text: c })))),
+        el("tbody", {}, x.preview.rows.map((r, i) => el("tr", {}, el("td", { class: "rownum", text: i + 1 }), r.map((v) => el("td", { class: "num", text: v === null ? "" : fmt(v) })))))))),
+    el("details", { class: "card prose-card" }, el("summary", { text: "How this was done" }),
+      el("ul", { class: "howto pad" },
+        el("li", { text: "Each column becomes features by a rule from its type — never picked by looking at results." }),
+        el("li", { text: "Anything learned (the middle value used to fill gaps, the list of kinds, how common each kind is) comes from the training rows only, so the test rows stay a fair test." }),
+        el("li", { text: "IDs, row numbers, free text, personal details and the outcome itself never become features. A column that gives the answer away — on its own, or multiplied by another — is held out." }),
+        el("li", { text: "Kinds rarer than 1% fold into “other”. A column that is often empty also gets a “was it empty?” feature, because missing can itself mean something." }))));
+}
+
+// ================================================================ 7. download
 
 function download() {
   const d = S.data, saved = d.saved;
@@ -1452,6 +1522,9 @@ function download() {
     ["cleaning.json", "Cleaning record", "Everything that was done, asked and flagged.", "file"],
     ["intake.json", "Understanding record", "What was worked out about the file, and your answers.", "file"],
     ["exploration.json", "Findings record", "Every comparison run, with its numbers, checks, and why it was reported or held back.", "file"],
+    ["features.parquet", "Feature table", "The numbers a model learns from, with the outcome and which rows are for training or testing.", "table"],
+    ["recipe.json", "Feature recipe", "Everything learned from the training rows — repeats the same features on new data.", "file"],
+    ["features.json", "Feature plan", "Each column: what it became, or why it was left out.", "file"],
   ];
   return el("div", { class: "stack" },
     pageHead("Download", "The cleaned files are written into the project's output folder on this computer. Your original file is not touched."),

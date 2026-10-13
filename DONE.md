@@ -542,6 +542,24 @@ with more than 5% unreadable values stays text (beers can sizes); anything liste
 
 ---
 
+## Part 2, after its exam: fixes from the owner's own file (2026-10-14)
+The exam result above stands as it was. These came from a real 187,531-row property file the owner tested:
+- [x] Amounts written with Indian words: '85 Lac' = 85,00,000, '1.42 Cr' = 1,42,00,000 (exact, no rounding);
+      also lakh/crore/thousand/k/million/billion. Part 1 now counts scale words as evidence of an amount
+- [x] A word among numbers ('Call for Price', 5% of rows) is a missing-value code, when such words are few
+      (at most 3) and a small minority (at most 20% of rows), and never a yes/no word. Caught by the existing
+      tests while building: 'abc' in two thirds of rows must stay text; 'Yes'/'No' among 1/0 are answers
+- [x] Another unit in the same column is converted when its size is fixed (sq yd, sq m, acre, hectare,
+      cent, ground; kg/g/lb; km/m/ft; l/ml), each cell logged ('unit converted'). Regional land units
+      (marla, kanal, bigha, biswa) differ by state: emptied and flagged, never guessed
+- [x] Open-ended values ('> 10', '10+', 'up to 7') kept as their bound and flagged, no longer emptied
+- [x] Speed: the property file took 994 s; now 302 s. Long texts skip the number patterns (a number is never
+      40+ characters), free text and never-repeating columns skip the value-disagreement check, a phone number
+      is never longer than 24 characters
+- [x] Checked after: 631 tests pass; the clean suite has no line worse than its baseline
+
+---
+
 # Part 3 (exploration) — definition of done
 Written 2026-10-11, before building. Research: docs/research/notes/exploration.md. Input: the clean,
 typed table and records from Part 2 (`output/clean/<file>/`), and the person's goal from Part 1.
@@ -661,3 +679,67 @@ typed table and records from Part 2 (`output/clean/<file>/`), and the person's g
 - Traps: Simpson reversals and one-point correlations caught, at least 90% each
 - Titanic's published survival figures reproduced exactly
 - Final exam: the generated holdout, run once, rules written first
+
+---
+
+# Part 4 (features) — definition of done
+Written 2026-10-14, before building. Research: docs/research/notes/features.md. Input: the cleaned table
+(Part 2), the exploration record with the goal, target and split (Part 3). Output: a feature table and a
+recipe that rebuilds the same features on new rows, for Part 5.
+
+## Rules (decided now; the owner can overrule any of them)
+1. Features are made by rules from column types and meanings, never chosen by looking at results
+2. Anything learned (fills, level lists, frequencies) is fitted on the training rows only and applied to
+   the rest; the recipe is saved and replays exactly
+3. Never features: ids and row numbers, free text as it is, personal info (unless the person said keep),
+   the target itself, and leakage columns the person confirmed. A column that, multiplied or divided by
+   one other column, reproduces the target (r at least 0.98 on the log scale, on training rows) is held
+   out as a likely leak, with the reason (price per sqft x area = price)
+4. Packed cells are split by rules proven on real cells: "2 out of 4", "1 Covered, 2 Open", comma lists
+   of options, a leading count in a title ("3 BHK ..."); dates become year, month, day of week and age
+5. Categories: up to 15 levels one yes/no column each; rarer than 1% of training rows fold into
+   "Other"; more levels: how common the level is (frequency). No target encoding in version 1
+6. Gaps: an "is missing" yes/no column when 5% or more of training rows are empty; numbers filled with
+   the training median, categories with "Missing"; both recorded
+7. Heavily skewed amounts (99th percentile at least 10 times the median, none negative) also get a log
+8. Everything stays on this computer
+
+## Steps
+- [x] Step 1: test cases — `testdata/build_feature_cases.py` -> `testdata/features/`: 5 dev and 2 holdout tables
+      (packed cells, rare levels, a 60-kind category, gaps, dates, an id, a person's name, free text, a column
+      recorded after the outcome, a rate x quantity = total leak), each with an answer key. Grader:
+      `tools/feature_grading.py`, `grade.py --suite features|features-holdout`
+- [x] Step 2: the column plan (`analyst/features.py`, plan_columns): each column feature / target / left out,
+      with the reason in words, from its type and meaning only
+- [x] Step 3: splitters (`analyst/feature_split.py`): 'x out of y' (Ground = 0, basements below 0), counts by
+      kind, option lists, a leading count in free text. Structured patterns are tried first, even in a
+      column Part 1 called free text (a floor column with many values was called text, and the leading-count
+      rule latched onto 'N out')
+- [x] Step 4: fit on training rows only (fit_recipe reads nothing else), apply to all, replay from JSON.
+      Two leak checks on training rows: one column alone predicting the target (at least 99.5%; a refund
+      flag that mirrors churn, which Part 1 missed because it only checks columns with 3+ values), and a
+      column that times/divided by another reproduces the target (r at least 0.98 on the log scale).
+      A target with a date column splits by time even when Part 1 named no time column (not birth dates)
+- [x] Step 5: `analyst/features_output.py` (features.parquet with target and train/test part, recipe.json,
+      features.json with a checked schema); `python -m analyst features <file>`; Analyst Studio step 6
+      'Features' with a columns-to-features map
+- [x] Dev results: every line 100% (columns 24/24, values 16/16, never 9/9, leak 1/1, fill 1/1, training-rows
+      only 5/5, replay 5/5); 8 tests
+- [x] The property file (187,531 rows, Parts 1, 2 and 4 in 227 s): floor number 100%, building height 99.97%,
+      covered and open parking 100%, overlooking options 100%, BHK 99.51% of the cells that hold them.
+      price_in_rupees (price per sqft) held out: times super_area it gives the price (r = 0.9999996)
+
+## Final exam (rules written 2026-10-14, before the run; run once)
+- `grade.py --suite features-holdout` once on the 2 holdout tables, never looked at while building
+- Pass: every expected column present; never-features 100%; the planted leak held out; training-rows-only
+  and replay 100%. Whatever comes out is written here as it is; a miss is fixed afterwards and checked on
+  new cases, not by re-running the exam
+
+## Measured, with targets set now
+- Planted cases: every expected feature present with the right values (100%)
+- Leakage: changing every held-out row changes no fitted value (100%); the planted leak, ids, free text
+  and personal info never appear as features (100%)
+- Replay: the saved recipe rebuilds byte-identical features from the cleaned table (100%)
+- The property file: floor, building height, covered and open parking, BHK and the overlooking options
+  extracted for at least 99% of the cells that hold them
+- Final exam: held-out generated cases, run once, rules written first

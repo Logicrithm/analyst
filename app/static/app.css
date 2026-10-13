@@ -615,3 +615,22 @@ table.heat td.hot { box-shadow: inset 0 0 0 2px var(--ink); }
 .sl-item .meter > span { background: var(--s1); }
 .sl-text { line-height: 1.35; }
 @media (max-width: 560px) { .appbar .file-name { display: none; } .fhero-nums { gap: 20px; } }
+
+/* ---------- features ---------- */
+.fmap { display: flex; flex-direction: column; padding: 6px 0 12px; }
+.fmap-row { display: grid; grid-template-columns: minmax(150px, 230px) 28px 1fr; gap: 12px; align-items: center; padding: 10px 22px; }
+.fmap-row + .fmap-row { border-top: 1px solid var(--line-2); }
+.fm-col { display: flex; flex-direction: column; min-width: 0; }
+.fm-col b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fm-arrow { color: var(--s1); font-size: 18px; text-align: center; font-weight: 700; }
+.fmap-row.out { opacity: .75; }
+.fmap-row.out .fm-arrow { color: var(--muted); font-size: 14px; }
+.fmap-row.target { background: var(--accent-soft); }
+.fmap-row.target .fm-arrow { color: var(--accent); }
+.fm-why { color: var(--ink-2); font-size: 13px; }
+.fchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.fchip { font-size: 12.5px; padding: 3px 10px; border-radius: 99px; background: var(--s1-wash); color: var(--ink); border: 1px solid transparent; outline: none; }
+.fchip.aux { background: var(--surface-2); color: var(--ink-2); border-color: var(--line-2); }
+.fchip.hot, .fchip:focus-visible { border-color: var(--s1); }
+.sub-head.pad0 { padding: 0 22px; }
+@media (max-width: 700px) { .fmap-row { grid-template-columns: 1fr; gap: 4px; } .fm-arrow { display: none; } }

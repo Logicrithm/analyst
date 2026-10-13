@@ -1,0 +1,32 @@
+{
+  "name": "h1_mixed",
+  "file": "h1_mixed.csv",
+  "split": "holdout",
+  "answers": {
+    "goal": "Predict the listing price",
+    "target": "price_inr",
+    "pii": "keep"
+  },
+  "note": "exam: 'x of y', options, a derived leak",
+  "expect": {
+    "columns": [
+      "floor_number",
+      "floor_total",
+      "amenities_gym",
+      "amenities_lift",
+      "amenities_security",
+      "seller__self",
+      "area_sqft"
+    ],
+    "rows": {
+      "0": {}
+    }
+  },
+  "never": [
+    "listing_no",
+    "price_inr"
+  ],
+  "leaks": [
+    "price_per_sqft_inr"
+  ]
+}
