@@ -37,6 +37,15 @@ def _same_columns(f, cols) -> bool:
     return list(f["columns"]) == list(cols)            # [group, value]: order matters
 
 
+def _same_value(have, want) -> bool:
+    """A group named by meaning: cleaning turns 'No' into false, so 'False' and 'No' are the same group."""
+    from analyst.values import parse_bool
+    if str(have) == str(want):
+        return True
+    h, w = parse_bool(str(have)), parse_bool(str(want))
+    return h is not None and h == w
+
+
 def _caveat(f, kind):
     return next((c for c in f.get("caveats", []) if c.get("kind") == kind), None)
 
@@ -50,7 +59,7 @@ def grade_case(card, key, out) -> None:
         hit = [f for f in reported if f["kind"] == want["kind"] and _same_columns(f, want["columns"])]
         right = any((want.get("direction") is None or want["kind"] == "group_difference"
                      or f.get("direction") == want["direction"])
-                    and (want.get("high") is None or str(f.get("high")) == str(want["high"])) for f in hit)
+                    and (want.get("high") is None or _same_value(f.get("high"), want["high"])) for f in hit)
         card.check(f"found:{want['kind']}", f"{name} :: {want['columns']}", True, right)
 
     trapped = {tuple(t["columns"]) for t in key["traps"]}
@@ -60,7 +69,7 @@ def grade_case(card, key, out) -> None:
             continue
         bad = [f for f in reported if f["kind"] == m["kind"] and _same_columns(f, m["columns"])
                and not f.get("caveats")
-               and (m.get("high") is None or str(f.get("high")) == str(m["high"]))]
+               and (m.get("high") is None or _same_value(f.get("high"), m["high"]))]
         card.check("no_false_claim", f"{name} :: {m['columns']}", [], [f["columns"] for f in bad])
 
     for t in key["traps"]:

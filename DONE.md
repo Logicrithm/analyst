@@ -595,21 +595,64 @@ typed table and records from Part 2 (`output/clean/<file>/`), and the person's g
 - [x] scipy 1.17.1 installed in the project's .venv with the owner's OK (2026-10-12), in requirements.txt
 
 ## Step 3 — relationships
-- [ ] The right measure for each pair of column types, with an effect size, a 95% interval and a
-      p-value; the false discovery rate held at 5% across all pairs tested
+- [x] `analyst/explore_relations.py`: number x number correlation (Pearson r, Fisher interval, Spearman
+      check); group x number gap (two groups: Welch t, gap with its interval, Cohen's d, or Cohen's h for a
+      yes/no outcome; more groups: ANOVA, eta squared with a resampled interval, the Olkin-Finn interval above
+      20,000 rows); group x group association (chi-square, Cramér's V with a resampled interval; for a
+      yes/no outcome the share of yes in each group); time: yearly cycle (Kruskal-Wallis by month after the
+      trend is removed) and trend (Theil-Sen slope with Kendall's test, after any cycle is removed); gaps that
+      go with a group. One Benjamini-Hochberg correction at 5% over every test; Cohen's 'small' is the floor
+- [x] Proved: Cramér's V equal to scipy on 200 random tables; Welch p and gap equal to scipy;
+      Benjamini-Hochberg checked by hand
+- [x] Noise: `tools/explore_noise.py` makes 200 tables of independent columns (40 to 2,000 rows, 3 to
+      14 columns, 3,958 tests): 9 reported anything, **4.5%** (limit 5%). It sits near the limit by design:
+      a 5% false discovery rate allows about that on pure noise
+- [x] Speed: the resampled intervals took 160 s on Titanic (scipy's chi-square called 8,000 times); now
+      vectorised, about 7 s on top of reading and cleaning
 
 ## Step 4 — checks before reporting
-- [ ] Rank-based agreement, the extreme-1% test, Simpson reversals inside likely confounders, small groups
+- [x] Before a result is reported: a rank-only test agrees; it survives without the most extreme 1% of
+      rows; a two-group comparison does not reverse inside another grouping column (Simpson, by a weighted
+      within-group gap); a correlation does not vanish with a third number held fixed (partial
+      correlation); groups under 30 rows are marked. Anything about the goal is checked even when not
+      significant, because the person reads it anyway
+- [x] Held-back results stay listed with the reason in words, the most telling reason first
+- [x] Found and fixed while building: the checks first named yes/no groups 1/0 while findings named them
+      True/False, so on Titanic 'survivors paid more' was wrongly held back; the gap is now taken between
+      groups of at least 30 rows, so a 3-row group sets no record; tied peak months are all named
+      (electricity: May, June and July within noise of each other)
 
 ## Step 5 — the goal decides the plan
-- [ ] Descriptive: totals, shares and trends by the grain and the columns the goal names. Diagnostic:
-      what differs between groups / what goes with the outcome. Predictive: the split, then the target
-      and what goes with it in the training part. Causal: the experiment's difference with its interval,
-      or associations with the causal warning
+- [x] The plan is made from the goal type and column roles before any result: predictive and
+      prescriptive goals with a target test the target against every column on the training part only
+      (80/20, by time when there is a time column, else random with a fixed seed; the held-out rows are
+      recorded with a hash so Part 5 rebuilds the same split); other goals test every usable pair; time
+      columns add cycle and trend; columns with gaps are tested against every group
+- [x] A randomised experiment is checked first: if its groups differ on anything recorded (p < 0.01 and
+      at least a small effect) they were not assigned at random. The kidney-stone table has a 'treatment'
+      column but treatment goes with stone size (V 0.52), so it is treated as observational. Only a real
+      experiment's finding may say 'caused'; a test checks that nothing else does
 
 ## Step 6 — findings and output
-- [ ] Findings in plain words, ranked by size and relevance to the goal, each with its numbers and
-      caveats; an exploration record with a fixed schema; `python -m analyst explore <file>`
+- [x] Findings in plain words with their numbers and caveats, ranked: reported first, then about the goal,
+      then by strength; gaps after relationships. `analyst/explore_output.py`: exploration.json with a
+      checked schema (every test listed, reported or not). `python -m analyst explore <file>`
+- [x] Analyst Studio step 5 'Findings': about your goal, other things that stand out, gaps that go with
+      groups, and everything held back with its reason; a chart for each (bars, scatter, trend line,
+      months, table); 'how to read this' in plain words
+- [x] Results on dev (`grade.py --suite explore`): every line 100% — planted findings 12/12 with the
+      right group or direction, no false claims 7/7, traps 3/3 (Simpson, one point, confounded), profile
+      numbers 425/425. Titanic: women 233/314, men 109/577, classes 136/216, 87/184, 119/491, exactly
+
+## Final exam (rules written 2026-10-13, before the run; run once)
+- Run `grade.py --suite explore-holdout` once on the 4 holdout tables, never looked at while building
+- Pass: planted findings with the right direction at least 90%; no false claims 100%; every trap caught;
+  numbers 100%. Whatever comes out is written here as it is; a miss is fixed only afterwards, and the fix
+  is checked on new tables, not by re-running the exam until it passes
+- [x] Result, run once on 2026-10-13: planted findings 6/6 (correlation 1/1, group difference 2/2,
+      association 1/1, trend 1/1, yearly cycle 1/1), the Simpson trap 1/1, no false claims 2/2, profile
+      numbers 335/335. **Passed.** Caveat, honestly: 4 tables is a small exam; the
+      noise run (200 tables) and Titanic are the broader evidence
 
 ## Measured, with targets set now
 - Numbers: 100% equal to independent reference computations on the dev tables

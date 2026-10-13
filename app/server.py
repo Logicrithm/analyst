@@ -39,7 +39,8 @@ from analyst.clean import clean_record  # noqa: E402
 from analyst.clean_ask import cleaning_questions  # noqa: E402
 from analyst.clean_output import save_cleaning  # noqa: E402
 from analyst.clean_suspicious import apply_proposals  # noqa: E402
-from analyst.explore import meanings  # noqa: E402
+from analyst.explore import explore_cleaned, meanings  # noqa: E402
+from analyst.explore_output import chart, finding_record, save_exploration  # noqa: E402
 from analyst.explore_profile import profile_table  # noqa: E402
 from analyst.intake import _plain, build_record_and_table, save_record  # noqa: E402
 
@@ -174,7 +175,7 @@ def _change_groups(cleaned, types: dict) -> list[dict]:
     return sorted(out, key=lambda g: -g["count"])
 
 
-def analyze(path: str, sheet: str | None, answers: dict, save: bool = False) -> dict:
+def analyze(path: str, sheet: str | None, answers: dict, save: bool = False, explore: bool = False) -> dict:
     record, res = build_record_and_table(path, sheet=sheet or None, ask=from_answers(answers))
     cleaned = clean_record(record, res=res)              # nothing judged is applied yet
     questions, unclear = cleaning_questions(cleaned)
@@ -268,13 +269,39 @@ def analyze(path: str, sheet: str | None, answers: dict, save: bool = False) -> 
         "original": _preview(res.frame, 50),
     }
     out["checked"] = log_checked(record, len(frame), len(frame.columns))
+    explored = explore_cleaned(cleaned) if explore or save else None
+    if explored is not None:
+        out["explore"] = explore_page(explored)
     if save:
         intake_path = save_record(record)
         folder = save_cleaning(cleaned)
+        names = ["table.csv", "table.parquet", "changes.csv", "cleaning.json", "intake.json"]
+        if explored is not None:
+            save_exploration(explored, folder)
+            names.append("exploration.json")
         out["saved"] = {"folder": str(folder), "intake": str(intake_path),
                         "files": [{"name": n, "url": f"/api/download?file={quote(str((folder / n).relative_to(OUTPUT)))}"}
-                                  for n in ("table.csv", "table.parquet", "changes.csv", "cleaning.json", "intake.json")]}
+                                  for n in names]}
     return _plain(out)
+
+
+MAX_HELD = 80                          # held-back results listed on the page (all are in exploration.json)
+
+
+def explore_page(e) -> dict:
+    """Part 3 for the page: every finding about the goal or clear enough to report, with a chart; the rest
+    in a short list with the reason they were held back."""
+    shown, held = [], []
+    for f in e.findings:
+        rec = finding_record(f)
+        if f["reported"] or f["about_goal"]:
+            rec["chart"] = chart(f, e.rows, e.roles)
+            shown.append(rec)
+        elif len(held) < MAX_HELD:
+            held.append({k: rec[k] for k in ("kind", "columns", "summary", "why_not")})
+    return {"goal": e.goal, "tests": e.tests, "split": e.split, "roles": e.roles, "rows": int(len(e.rows)),
+            "reported": sum(f["reported"] for f in e.findings), "findings": shown, "held": held,
+            "held_total": sum(not f["reported"] and not f["about_goal"] for f in e.findings)}
 
 
 # ---------------------------------------------------------------- what was checked, and feedback
@@ -426,7 +453,7 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/analyze":
                 with WORK:
                     return self._json(200, analyze(path, data.get("sheet"), data.get("answers") or {},
-                                                   bool(data.get("save"))))
+                                                   bool(data.get("save")), bool(data.get("explore"))))
             return self._json(404, {"error": "unknown request"})
         except Exception as exc:                          # show the problem on the page, keep running
             return self._json(500, {"error": f"{type(exc).__name__}: {exc}", "trace": traceback.format_exc()[-2500:]})

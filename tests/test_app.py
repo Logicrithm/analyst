@@ -57,7 +57,7 @@ def test_page_data_is_grouped_and_uses_page_names():
 def test_saving_writes_the_files_and_links_to_them():
     d = server.analyze(str(FILES / "c04_categories.csv"), None, {}, save=True)
     names = [f["name"] for f in d["saved"]["files"]]
-    assert names == ["table.csv", "table.parquet", "changes.csv", "cleaning.json", "intake.json"]
+    assert names == ["table.csv", "table.parquet", "changes.csv", "cleaning.json", "intake.json", "exploration.json"]
     assert all((Path(d["saved"]["folder"]) / n).exists() for n in names)
 
 
@@ -150,6 +150,23 @@ def test_before_and_after_for_decisions_and_removed_rows():
     dup = next(s for s in server.analyze(str(FILES / "c08_duplicates_whitespace.csv"), None, {})["steps"]
                if s["step"] == "duplicates")
     assert dup["removed"] == 4 and len(dup["examples"]) == 4 and all(e["row"] > 1 and e["values"] for e in dup["examples"])
+
+
+def test_findings_for_the_page_and_the_saved_record():
+    path = str(ROOT / "testdata" / "explore" / "files" / "d11_confounded.csv")
+    answers = {"goal": "Do ice cream sales go with drownings?", "pii": "keep"}
+    assert "explore" not in server.analyze(path, None, answers)          # only when asked: it takes time
+    d = server.analyze(path, None, answers, explore=True)
+    json.dumps(d, allow_nan=False)
+    x = d["explore"]
+    assert x["tests"] == 3 and x["reported"] == 2
+    held = next(f for f in x["findings"] if not f["reported"])
+    assert held["columns"] == ["ice_cream_sales", "drownings"] and "temperature_c" in held["why_not"]
+    assert all(f["chart"]["type"] == "scatter" and len(f["chart"]["x"]) == 365 for f in x["findings"])
+    saved = server.analyze(path, None, answers, save=True)
+    assert "exploration.json" in [f["name"] for f in saved["saved"]["files"]]
+    rec = json.loads((Path(saved["saved"]["folder"]) / "exploration.json").read_text(encoding="utf-8"))
+    assert rec["tests"] == 3 and len(rec["findings"]) == 3
 
 
 def test_file_list_shows_what_test_files_hide():

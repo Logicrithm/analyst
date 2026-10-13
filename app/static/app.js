@@ -279,11 +279,12 @@ function openFile(f) {
   analyze(false);
 }
 
-async function analyze(save) {
+async function analyze(save, explore) {
   $("error").hidden = true;
-  busy(true, save ? "Writing the cleaned files…" : S.data ? "Updating with your answers…" : `Reading ${S.file.name}…`);
+  explore = !!(explore || save || S.view === "findings");
+  busy(true, save ? "Writing the files…" : explore ? "Looking for what goes with what…" : S.data ? "Updating with your answers…" : `Reading ${S.file.name}…`);
   try {
-    S.data = await api("/api/analyze", { path: S.file.path, sheet: S.sheet, answers: S.answers, save });
+    S.data = await api("/api/analyze", { path: S.file.path, sheet: S.sheet, answers: S.answers, save, explore });
     if (!S.sheet && S.data.file.sheet) S.sheet = S.data.file.sheet;
     await loadFeedback();
     render();
@@ -309,7 +310,8 @@ function render() {
   const tidied = d.steps.some((s) => STEP[s.step] && s.done !== false);
   $("stepCleaning").textContent = pending ? `${pending} need${pending === 1 ? "s" : ""} your decision`
     : d.fixes.total ? `${n(d.fixes.total)} values fixed` : tidied ? "Table tidied" : "Nothing to fix";
-  const views = { overview, columns, questions, cleaning, download, feedback };
+  $("stepFindings").textContent = d.explore ? `${plural(d.explore.reported, "clear finding", "clear findings")}` : "What goes with what";
+  const views = { overview, columns, questions, cleaning, findings, download, feedback };
   fill($("view"), views[S.view]());
 }
 
@@ -960,7 +962,150 @@ function tablePreview() {
     body ? el("div", { class: "tablewrap" }, body) : el("div", { class: "empty-note", text: "Nothing was changed or flagged in the first rows. Tick “Show unchanged rows too” to see them." }));
 }
 
-// ================================================================ 5. download
+// ================================================================ 5. findings (Part 3)
+
+const KIND_TITLE = {
+  correlation: (c) => `${c[0]} and ${c[1]}`,
+  group_difference: (c) => `${c[1]} by ${c[0]}`,
+  experiment_effect: (c) => `Effect of ${c[0]} on ${c[1]}`,
+  association: (c, f) => (f.detail.rates ? `${c[1]} by ${c[0]}` : `${c[0]} and ${c[1]}`),
+  trend: (c) => `${c[1]} over time`,
+  seasonal: (c) => `${c[1]} through the year`,
+  missing_with: (c) => `Gaps in ${c[0]} by ${c[1]}`,
+};
+const EFFECT_WORDS = {
+  r: "Correlation (r): −1 to 1; 0 means no straight-line link",
+  V: "Strength of the link (Cramér's V): 0 none, 1 complete",
+  d: "Size of the gap in standard deviations (Cohen's d)",
+  h: "Size of the gap between the two shares (Cohen's h)",
+  eta2: "Share of the differences explained by the groups (η²)",
+  change: "Change over the whole period, in units of the ups and downs around the trend",
+};
+const strengthWord = (s) => s >= 0.5 ? "strong" : s >= 0.3 ? "moderate" : s >= 0.1 ? "weak" : "very weak";
+const yesNo = (v) => v === "True" ? "yes" : v === "False" ? "no" : v;
+const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const fmt = (v) => v === null || v === undefined ? "–" : Math.abs(v) >= 100 ? n(Math.round(v)) : Number(v).toLocaleString("en-IN", { maximumFractionDigits: Math.abs(v) < 10 ? 2 : 1 });
+
+function findingChart(ch) {
+  if (!ch) return null;
+  const W = 520, H = 170;
+  const svg = (h = H) => el("svg", { viewBox: `0 0 ${W} ${h}`, class: "fchart", "aria-hidden": "true" });
+  if (ch.type === "bars") {
+    const items = ch.items.slice().sort((a, b) => b.value - a.value).slice(0, 10);
+    const max = Math.max(...items.map((x) => x.value), 0) || 1;
+    return el("div", { class: "hbars" }, items.map((x) => el("div", { class: "hbar" + (x.n < 30 ? " thin" : "") },
+      el("span", { class: "lab", text: yesNo(x.label), title: yesNo(x.label) }),
+      el("span", { class: "track" }, el("span", { style: `width:${Math.max(0.5, 100 * x.value / max).toFixed(1)}%` })),
+      el("span", { class: "num", text: `${fmt(x.value)}${ch.unit === "%" ? "%" : ""} · ${n(x.n)} rows` }))));
+  }
+  if (ch.type === "scatter") {
+    const s = svg(), pad = 8;
+    const [x0, x1] = [Math.min(...ch.x), Math.max(...ch.x)], [y0, y1] = [Math.min(...ch.y), Math.max(...ch.y)];
+    const X = (v) => pad + (W - 2 * pad) * (v - x0) / ((x1 - x0) || 1), Y = (v) => H - pad - (H - 2 * pad) * (v - y0) / ((y1 - y0) || 1);
+    ch.x.forEach((v, i) => s.append(el("circle", { _svg: true, cx: X(v).toFixed(1), cy: Y(ch.y[i]).toFixed(1), r: 2.6, fill: "var(--accent)", "fill-opacity": 0.45 })));
+    return el("div", {}, s, el("div", { class: "axis" }, el("span", { text: `${ch.labels[0]} ${fmt(x0)}` }), el("span", { text: `→ ${fmt(x1)}` })),
+      el("div", { class: "muted small", text: `Up the chart: ${ch.labels[1]} (${fmt(y0)} to ${fmt(y1)}). Each dot is a row${ch.x.length >= 400 ? " (a sample of 400)" : ""}.` }));
+  }
+  if (ch.type === "line") {
+    const s = svg(), pad = 8, ys = ch.y.concat(ch.fit);
+    const [y0, y1] = [Math.min(...ys), Math.max(...ys)];
+    const X = (i) => pad + (W - 2 * pad) * i / Math.max(1, ch.y.length - 1), Y = (v) => H - pad - (H - 2 * pad) * (v - y0) / ((y1 - y0) || 1);
+    s.append(el("polyline", { _svg: true, points: ch.y.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" "), fill: "none", stroke: "var(--bar)", "stroke-width": 1.5 }));
+    s.append(el("line", { _svg: true, x1: X(0), y1: Y(ch.fit[0]), x2: X(ch.y.length - 1), y2: Y(ch.fit[1]), stroke: "var(--accent)", "stroke-width": 2.5, "stroke-dasharray": "6 4" }));
+    return el("div", {}, s, el("div", { class: "axis" }, el("span", { text: ch.x[0] }), el("span", { text: ch.x[ch.x.length - 1] })),
+      el("div", { class: "muted small", text: "Thin line: the values. Dashed: the trend through them." }));
+  }
+  if (ch.type === "months") {
+    const s = svg(150), max = Math.max(...ch.values.map(Math.abs)) || 1, mid = 75, bw = W / 12;
+    ch.values.forEach((v, i) => {
+      const h = 64 * Math.abs(v) / max;
+      s.append(el("rect", { _svg: true, x: i * bw + 4, width: bw - 8, y: v >= 0 ? mid - h : mid, height: Math.max(1, h), rx: 3, fill: v >= 0 ? "var(--accent)" : "var(--bar)" },
+        el("title", { _svg: true, text: `${MONTH_SHORT[i]}: ${v >= 0 ? "+" : ""}${fmt(v)} against the year's level` })));
+    });
+    s.append(el("line", { _svg: true, x1: 0, x2: W, y1: mid, y2: mid, stroke: "var(--line)" }));
+    return el("div", {}, s, el("div", { class: "months-axis" }, MONTH_SHORT.map((m) => el("span", { text: m }))),
+      el("div", { class: "muted small", text: "Each month against the year's usual level, after any trend is taken out." }));
+  }
+  if (ch.type === "table") {
+    const tot = ch.counts.map((r) => r.reduce((a, b) => a + b, 0));
+    return el("div", { class: "tablewrap", style: "max-height:260px" }, el("table", { class: "heat" },
+      el("thead", {}, el("tr", {}, el("th", { text: "" }), ch.columns.map((c) => el("th", { text: yesNo(c) })))),
+      el("tbody", {}, ch.rows.map((r, i) => el("tr", {}, el("th", { text: yesNo(r) }), ch.counts[i].map((v) => {
+        const share = tot[i] ? v / tot[i] : 0;
+        return el("td", { class: "num", style: `background:rgba(99,102,241,${(0.08 + 0.6 * share).toFixed(2)})`, title: `${pct(share)} of ${yesNo(r)}`, text: n(v) });
+      }))))));
+  }
+  return null;
+}
+
+function findingCard(f) {
+  const title = (KIND_TITLE[f.kind] || ((c) => c.join(" and ")))(f.columns, f);
+  const e = f.effect || {};
+  return el("div", { class: "card finding" + (f.reported ? "" : " held") },
+    el("div", { class: "f-head" },
+      el("div", { class: "f-title" },
+        el("span", { class: `badge ${f.reported ? "good" : "warn"}`, text: f.reported ? "Clear finding" : "Held back" }),
+        el("h3", { text: cap(title) })),
+      el("div", { style: "display:flex;gap:8px;align-items:center" },
+        f.reported ? el("span", { class: "strength", title: "How strong the link is" },
+          el("span", { class: "meter" }, el("span", { style: `width:${Math.min(100, 100 * f.strength).toFixed(0)}%` })), strengthWord(f.strength)) : null,
+        flagBtn({ kind: "finding", id: `${f.kind}|${f.columns.join("|")}`, label: `the finding “${title}”` }, { summary: f.summary, why_not: f.why_not, effect: f.effect, q: f.q }))),
+    el("p", { class: "f-sum", text: f.summary }),
+    f.chart ? el("div", { class: "f-chart" }, findingChart(f.chart)) : null,
+    !f.reported && f.why_not ? el("div", { class: "f-why" }, el("b", { text: "Why it's held back: " }), f.why_not) : null,
+    f.notes.length ? el("div", { class: "f-notes" }, f.notes.map((t) => el("div", { text: t }))) : null,
+    el("details", { class: "tech" }, el("summary", { text: "The numbers behind it" }),
+      el("div", { class: "kv f-kv" },
+        e.name ? el("div", {}, el("div", { class: "k", text: EFFECT_WORDS[e.name] || e.name }),
+          el("div", { class: "v", text: `${fmt(e.value)}${e.ci ? `  (95% interval ${fmt(e.ci[0])} to ${fmt(e.ci[1])})` : ""}` })) : null,
+        el("div", {}, el("div", { class: "k", text: "Chance it's a false alarm, counting every test (q)" }), el("div", { class: "v", text: f.q < 0.001 ? "below 0.1%" : pct(f.q) })),
+        el("div", {}, el("div", { class: "k", text: "Rows used" }), el("div", { class: "v", text: n(f.n) })),
+        f.detail.rank ? el("div", {}, el("div", { class: "k", text: `Check by order only (${f.detail.rank.name})` }),
+          el("div", { class: "v", text: f.detail.rank.p < 0.05 ? "agrees" : "does not agree" })) : null)));
+}
+
+function findings() {
+  const d = S.data, x = d.explore;
+  if (!x) {
+    if (!S.exploring) { S.exploring = true; analyze(false, true).finally(() => { S.exploring = false; }); }
+    return el("div", { class: "empty-note", text: "Looking for what goes with what…" });
+  }
+  const g = x.goal, about = x.findings.filter((f) => f.about_goal);
+  const other = x.findings.filter((f) => !f.about_goal && f.reported && f.kind !== "missing_with");
+  const gaps = x.findings.filter((f) => !f.about_goal && f.reported && f.kind === "missing_with");
+  const type = GOAL_TYPES[g.type] ? GOAL_TYPES[g.type][0] : g.type;
+  const section = (title, sub, list) => list.length ? el("div", { class: "qgroup" },
+    el("div", { class: "qgroup-head" }, el("div", {}, el("h3", { text: title }), sub ? el("p", { text: sub }) : null)),
+    el("div", { class: "stack" }, list.map(findingCard))) : null;
+  return el("div", { class: "stack" },
+    pageHead("Findings", "What goes with what in your data. Every comparison is checked before it is shown, and anything that doesn't hold up is kept out — with the reason."),
+    el("div", { class: "card summary" },
+      el("div", { class: "sentence", text: g.text ? `Your goal: “${g.text}”` : "No goal given yet, so everything that stands out is shown. Add a goal in “Your answers” to focus it." }),
+      g.text ? el("div", { class: "sub", text: `Read as: ${type}${g.target ? ` · the outcome: ${q(g.target)}` : ""}` }) : null,
+      el("div", { class: "facts" },
+        el("span", { class: "fact", text: `${n(x.tests)} comparisons checked` }),
+        el("span", { class: "fact", text: `${n(x.reported)} clear enough to report` }),
+        el("span", { class: "fact", text: `${n(x.tests - x.reported)} held back` }),
+        x.split ? el("span", { class: "fact", text: `${n(x.split.explored_rows)} rows explored · ${n(x.split.held_out_rows)} kept unseen for testing a model later` }) : null),
+      g.randomised ? el("div", { class: "alert good", style: "margin:14px 0 0", text: `${q(g.experiment)} split the rows at random, so differences between its groups can be read as effects.` }) : null,
+      g.not_randomised ? el("div", { class: "alert warn", style: "margin:14px 0 0", text: cap(g.not_randomised) + "." }) : null,
+      el("details", { class: "tech" }, el("summary", { text: "How to read this" }),
+        el("ul", { class: "howto" },
+          el("li", { text: "“Goes with” means the two move together in this data. It doesn't say one causes the other — only a randomised experiment can." }),
+          el("li", { text: "Many comparisons are run, so some would look real by luck. Only results that stay clear after counting every comparison are reported: among reported findings, at most about 1 in 20 could be luck." }),
+          el("li", { text: "Each one is also checked: does it hold without the most extreme rows, does it flip inside groups of another column, does a third column explain it away? If so, it is held back and the reason is given." }),
+          el("li", { text: "Small groups (under 30 rows) are marked: their numbers are rough." })))),
+    section("About your goal", g.target ? `Everything involving ${q(g.target)}${g.text ? " or the words in your goal" : ""}, held back or not.` : "Everything involving the words in your goal.", about),
+    section("Other things that stand out", null, other),
+    section("Gaps that go with groups", "Where a column is empty much more often for one group: anything worked out from it leans away from that group.", gaps),
+    x.held.length ? el("details", { class: "card heldlist" },
+      el("summary", { text: `Looked at, but not reported (${n(x.held_total)})` }),
+      el("ul", {}, x.held.map((h) => el("li", {}, el("div", { text: h.summary }), el("div", { class: "muted small", text: h.why_not })))),
+      x.held_total > x.held.length ? el("div", { class: "muted small", style: "padding:0 22px 16px", text: `The first ${x.held.length} are listed; all are in exploration.json.` }) : null) : null,
+    !about.length && !other.length && !gaps.length ? el("div", { class: "card empty-note", text: "Nothing stood out clearly enough to report. That is a result too: the data doesn't show strong links between these columns." }) : null);
+}
+
+// ================================================================ 6. download
 
 function download() {
   const d = S.data, saved = d.saved;
@@ -970,6 +1115,7 @@ function download() {
     ["changes.csv", "Change log (CSV)", "Every cell that changed: before, after and why.", "list"],
     ["cleaning.json", "Cleaning record", "Everything that was done, asked and flagged.", "file"],
     ["intake.json", "Understanding record", "What was worked out about the file, and your answers.", "file"],
+    ["exploration.json", "Findings record", "Every comparison run, with its numbers, checks, and why it was reported or held back.", "file"],
   ];
   return el("div", { class: "stack" },
     pageHead("Download", "The cleaned files are written into the project's output folder on this computer. Your original file is not touched."),
