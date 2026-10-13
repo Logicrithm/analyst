@@ -1,4 +1,4 @@
-# Try Parts 1 to 3 yourself
+# Try Parts 1 to 4 yourself
 
 Everything runs on this computer; nothing is sent anywhere. Open a terminal and go to the project
 folder first:
@@ -14,7 +14,7 @@ caught.
     .venv/Scripts/python app/server.py
 
 Then open http://127.0.0.1:8765 in your browser. Pick a test file (each says what it hides) or open any
-file from your computer. Seven steps on the left:
+file from your computer. Eight steps on the left:
 
 1. **Overview** — the file in plain words (what it covers, its main numbers, how rows group, gaps), a few
    questions the data could answer (click one to make it your goal), and what was noticed.
@@ -30,15 +30,19 @@ file from your computer. Seven steps on the left:
 5. **Findings** — what goes with what (Part 3). Your goal decides what is compared; every comparison is
    counted and checked (extreme rows, groups that reverse it, a third column that explains it away)
    before it is shown. Held-back results are listed with the reason. A chart for each.
-6. **Download** — writes the same files as the commands below, plus exploration.json (every comparison).
-7. **Your feedback** — the notes you saved for this file.
+6. **Features** — your columns turned into numbers a model can learn from (Part 4): a map of each column
+   and what it became, or why it was left out (ids, free text, personal info, and anything that gives the
+   answer away). Choose what to predict in "Your answers" first.
+7. **Download** — writes the same files as the commands below, plus exploration.json, features.parquet,
+   recipe.json and features.json.
+8. **Your feedback** — the notes you saved for this file.
 
 The page talks only to this computer; files you open from elsewhere are copied into output/uploads/.
 Stop it with Ctrl+C in the terminal.
 
 Feedback: the Feedback button at the top, or the small speech-bubble next to a note, a column (in its
 details), a fix, a decision or a question. Choose "Looks right", "Something's wrong" or "An idea" and say
-what you expected; it is saved with what the app showed you. Step 7 lists your notes for that file.
+what you expected; it is saved with what the app showed you. Step 8 lists your notes for that file.
 Everything stays in the project folder: notes in output/feedback/feedback.jsonl, a log of every file you
 opened in output/checked/log.jsonl, and a copy of files opened from outside the project in
 output/checked/files/ (so the same version can be checked later). `python tools/feedback_report.py`
@@ -111,3 +115,11 @@ Test tables with planted findings and traps (in `testdata/explore/files/`, the a
 - `d09_one_point.csv` — one extreme row makes two unrelated columns look linked
 - `d11_confounded.csv` — ice cream and drownings go together only through temperature
 - `d06_experiment.csv` — a real randomised A/B test: only here may it say "caused"
+
+## Part 4 — features for a model
+
+    .venv/Scripts/python -m analyst features "path/to/your file.csv"
+
+Parts 1 and 2 (with their questions; say what to predict), then each column's plan in words and the
+features made. Writes features.parquet (with the outcome and which rows are training or test), recipe.json
+(repeats the same features on new data) and features.json. Test tables: `testdata/features/files/`.

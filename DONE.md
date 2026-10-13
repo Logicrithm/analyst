@@ -734,6 +734,9 @@ recipe that rebuilds the same features on new rows, for Part 5.
 - Pass: every expected column present; never-features 100%; the planted leak held out; training-rows-only
   and replay 100%. Whatever comes out is written here as it is; a miss is fixed afterwards and checked on
   new cases, not by re-running the exam
+- [x] Result, run once on 2026-10-14: expected columns 12/12, never-features 4/4, the derived leak held out
+      1/1 (price per sqft x area = price), training-rows only 2/2, replay 2/2. **Passed.** Honestly: 2 tables
+      is a small exam; the property file (187,531 rows) is the broader evidence
 
 ## Measured, with targets set now
 - Planted cases: every expected feature present with the right values (100%)
