@@ -22,6 +22,7 @@ from collections import Counter
 from analyst.columns import DATE_FORMATS, DATETIME_FORMATS, _as_float, _date_format, looks_like_dates
 from analyst.places import place_codes, place_names
 from analyst.values import NUMBER_UNIT as _NUMBER_UNIT
+from analyst.values import _SCALE as _SCALE_WORD
 from analyst.values import parse_number
 from analyst.vocab import CATEGORY_WORDS, GIVEN_NAMES, ORDERED_SCALES, YES_NO
 
@@ -122,6 +123,8 @@ def _phone(v: str) -> bool:
     """Phone numbers the world over: 7-15 digits, written with the usual +, spaces,
     brackets, dots or dashes ('(916) 947-4305', '+33 (0)3 80 26 21 30')."""
     s = v.strip()
+    if len(s) > 24:                      # '+33 (0)3 80 26 21 30' is 20: a longer text is not a phone number
+        return False
     digits = re.sub(r"[^0-9]", "", s)
     return 7 <= len(digits) <= 15 and bool(re.fullmatch(r"[+(]?[0-9][0-9 ()./-]*[0-9]", s))
 
@@ -321,7 +324,8 @@ def _label(col, values):
         if ok and len(ok) >= 0.95 * len(sample):
             units = {u for _, u, _ in ok if u}
             fractions = sum(1 for _, _, whole in ok if not whole)
-            if units or fractions >= 0.5 * len(ok):
+            scaled = sum(1 for v in sample if _SCALE_WORD.search(v.strip()))    # '85 Lac', '1.2 Cr': amounts
+            if units or fractions >= 0.5 * len(ok) or scaled >= 0.5 * len(ok):
                 if units & {"INR", "USD", "EUR", "GBP"} or words & _MONEY_WORDS:
                     return "currency", f"{len(ok)}/{len(sample)} values are amounts once ₹, Rs., $ or grouping is removed", None
                 if units == {"%"} or words & _PCT_WORDS:

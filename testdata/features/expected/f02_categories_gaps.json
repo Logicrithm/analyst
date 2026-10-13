@@ -1,0 +1,33 @@
+{
+  "name": "f02_categories_gaps",
+  "file": "f02_categories_gaps.csv",
+  "split": "dev",
+  "answers": {
+    "goal": "Predict sales",
+    "target": "sales",
+    "pii": "keep"
+  },
+  "note": "levels under 1% fold into other; 60 kinds become a frequency; a 10%-empty number",
+  "expect": {
+    "columns": [
+      "city__pune",
+      "city__delhi",
+      "city__kochi",
+      "city__agra",
+      "city__other",
+      "store__freq",
+      "size_sqft",
+      "size_sqft__missing"
+    ],
+    "absent": [
+      "city__shimla"
+    ],
+    "fill": {
+      "size_sqft": "median"
+    }
+  },
+  "never": [
+    "sales"
+  ],
+  "leaks": []
+}

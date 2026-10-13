@@ -41,6 +41,9 @@ from analyst.clean_output import save_cleaning  # noqa: E402
 from analyst.clean_suspicious import apply_proposals  # noqa: E402
 from analyst.explore import explore_cleaned, meanings, strength  # noqa: E402
 from analyst.explore_output import chart, finding_record, save_exploration  # noqa: E402
+from analyst.features import features_cleaned  # noqa: E402
+from analyst.features_output import save_features  # noqa: E402
+from analyst.features_output import summary as feature_summary  # noqa: E402
 from analyst.explore_profile import profile_table  # noqa: E402
 from analyst.intake import _plain, build_record_and_table, save_record  # noqa: E402
 
@@ -175,7 +178,8 @@ def _change_groups(cleaned, types: dict) -> list[dict]:
     return sorted(out, key=lambda g: -g["count"])
 
 
-def analyze(path: str, sheet: str | None, answers: dict, save: bool = False, explore: bool = False) -> dict:
+def analyze(path: str, sheet: str | None, answers: dict, save: bool = False, explore: bool = False,
+            features: bool = False) -> dict:
     record, res = build_record_and_table(path, sheet=sheet or None, ask=from_answers(answers))
     cleaned = clean_record(record, res=res)              # nothing judged is applied yet
     questions, unclear = cleaning_questions(cleaned)
@@ -272,6 +276,9 @@ def analyze(path: str, sheet: str | None, answers: dict, save: bool = False, exp
     explored = explore_cleaned(cleaned) if explore or save else None
     if explored is not None:
         out["explore"] = explore_page(explored)
+    featured = features_cleaned(cleaned) if features or save else None
+    if featured is not None:
+        out["features"] = features_page(featured)
     if save:
         intake_path = save_record(record)
         folder = save_cleaning(cleaned)
@@ -279,10 +286,25 @@ def analyze(path: str, sheet: str | None, answers: dict, save: bool = False, exp
         if explored is not None:
             save_exploration(explored, folder)
             names.append("exploration.json")
+        if featured is not None:
+            save_features(featured, folder)
+            names += ["features.parquet", "recipe.json", "features.json"]
         out["saved"] = {"folder": str(folder), "intake": str(intake_path),
                         "files": [{"name": n, "url": f"/api/download?file={quote(str((folder / n).relative_to(OUTPUT)))}"}
                                   for n in names]}
     return _plain(out)
+
+
+def features_page(f) -> dict:
+    """Part 4 for the page: each column and what it became (or why not), the notes, and a preview."""
+    s = feature_summary(f)
+    t = f.table
+    stats = {c: {"min": float(t[c].min()), "max": float(t[c].max()), "mean": float(t[c].mean()),
+                 "yesno": bool(set(t[c].dropna().unique()) <= {0.0, 1.0})} for c in t.columns}
+    head = t.head(40)
+    return {"target": f.target_name, "rows": int(len(t)), "features": int(t.shape[1]), "train": int(len(f.train)),
+            "test": int(len(f.test)), "split": f.split, "notes": f.notes, "plan": s["plan"], "stats": stats,
+            "preview": {"columns": list(head.columns), "rows": [[None if pd.isna(v) else float(v) for v in r] for r in head.itertuples(index=False)]}}
 
 
 MAX_HELD = 80                          # held-back results listed on the page (all are in exploration.json)
@@ -456,7 +478,8 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/analyze":
                 with WORK:
                     return self._json(200, analyze(path, data.get("sheet"), data.get("answers") or {},
-                                                   bool(data.get("save")), bool(data.get("explore"))))
+                                                   bool(data.get("save")), bool(data.get("explore")),
+                                                   bool(data.get("features"))))
             return self._json(404, {"error": "unknown request"})
         except Exception as exc:                          # show the problem on the page, keep running
             return self._json(500, {"error": f"{type(exc).__name__}: {exc}", "trace": traceback.format_exc()[-2500:]})

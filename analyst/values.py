@@ -15,14 +15,57 @@ CURRENCIES = {"₹": "INR", "rs": "INR", "rs.": "INR", "inr": "INR", "rupees": "
 # Units written after a number. Only these count: an unknown word after a number is not a unit.
 UNITS = {"kg", "g", "gm", "gms", "mg", "lb", "lbs", "oz", "t", "km", "m", "cm", "mm", "mi", "ft", "in", "l", "ltr",
          "ml", "sqft", "sq ft", "sq m", "sqm", "acre", "acres", "ha", "hrs", "hr", "h", "min", "mins", "sec", "s",
-         "days", "yrs", "years", "pcs", "nos", "units", "kwh", "w", "kw", "mw", "°c", "c", "mbps", "gb", "mb"}
+         "days", "yrs", "years", "pcs", "nos", "units", "kwh", "w", "kw", "mw", "°c", "c", "mbps", "gb", "mb",
+         "sqyrd", "sq yd", "sqyd", "hectare", "cent", "ground", "marla", "kanal", "bigha", "biswa", "biswa2",
+         "aankadam", "guntha"}
 # Spelled-out units are the same unit ('12.0 ounce' and '12.0 oz.' in one column are both oz).
 UNIT_SYNONYMS = {"ounce": "oz", "ounces": "oz", "fl oz": "oz", "kilogram": "kg", "kilograms": "kg", "kgs": "kg",
                  "gram": "g", "grams": "g", "litre": "l", "litres": "l", "liter": "l", "liters": "l", "ltrs": "l",
                  "millilitre": "ml", "milliliter": "ml", "pound": "lb", "pounds": "lb", "inch": "in", "inches": "in",
                  "metre": "m", "metres": "m", "meter": "m", "meters": "m", "kilometre": "km", "kilometer": "km",
                  "centimetre": "cm", "centimeter": "cm", "hour": "hr", "hours": "hr", "minute": "min",
-                 "minutes": "min", "second": "sec", "seconds": "sec", "piece": "pcs", "pieces": "pcs"}
+                 "minutes": "min", "second": "sec", "seconds": "sec", "piece": "pcs", "pieces": "pcs",
+                 "sq ft": "sqft", "sq. ft.": "sqft", "sq.ft.": "sqft", "sq.ft": "sqft", "square feet": "sqft",
+                 "sq m": "sqm", "sq. m.": "sqm", "square metres": "sqm", "square meters": "sqm",
+                 "sq yd": "sqyrd", "sqyd": "sqyrd", "sq. yd.": "sqyrd", "square yards": "sqyrd", "acres": "acre",
+                 "hectares": "ha", "hectare": "ha", "cents": "cent", "grounds": "ground", "kanals": "kanal",
+                 "marlas": "marla", "bighas": "bigha"}
+# A unit -> (what it measures, how many of the base unit it is). Only units with one fixed size: a marla,
+# kanal or bigha differs from state to state, so a value in one is never converted.
+UNIT_FACTORS = {"sqft": ("area", 1.0), "sqyrd": ("area", 9.0), "sqm": ("area", 10.763910417), "acre": ("area", 43560.0),
+                "ha": ("area", 107639.10417), "cent": ("area", 435.6), "ground": ("area", 2400.0), "guntha": ("area", 1089.0),
+                "kg": ("mass", 1000.0), "g": ("mass", 1.0), "gm": ("mass", 1.0), "gms": ("mass", 1.0), "mg": ("mass", 0.001),
+                "lb": ("mass", 453.59237), "lbs": ("mass", 453.59237), "oz": ("mass", 28.349523125),
+                "km": ("length", 1000.0), "m": ("length", 1.0), "cm": ("length", 0.01), "mm": ("length", 0.001),
+                "mi": ("length", 1609.344), "ft": ("length", 0.3048), "in": ("length", 0.0254),
+                "l": ("volume", 1000.0), "ltr": ("volume", 1000.0), "ml": ("volume", 1.0)}
+REGIONAL_UNITS = {"marla", "kanal", "bigha", "biswa", "biswa2", "aankadam"}
+# Words that scale a number: '42 Lac' is 42,00,000; '1.2 Cr' is 1,20,00,000.
+SCALES = {"lac": 10**5, "lacs": 10**5, "lakh": 10**5, "lakhs": 10**5, "cr": 10**7, "crore": 10**7, "crores": 10**7,
+          "thousand": 10**3, "k": 10**3, "mn": 10**6, "million": 10**6, "bn": 10**9, "billion": 10**9}
+_SCALE = re.compile(r"\s*(" + "|".join(sorted(SCALES, key=len, reverse=True)) + r")\.?$", re.I)
+# '> 10', '10+', 'more than 10': an open-ended value, read as its bound.
+_OPEN = re.compile(r"^(>=?|≥|<=?|≤|more than|over|above|at least|less than|under|below|up ?to)\s*(.+?)$|^(.+?)\s*\+$", re.I)
+
+
+def convert_unit(value, unit: str, to: str):
+    """value in unit -> value in to, or None when the two measure different things or a size isn't fixed."""
+    a, b = UNIT_FACTORS.get(unit), UNIT_FACTORS.get(to)
+    if a is None or b is None or a[0] != b[0]:
+        return None
+    return value * a[1] / b[1]
+
+
+def parse_open(text: str, decimal: str | None = None):
+    """'> 10' -> (10, None, True, '>'); '10+' -> (10, None, True, '+'). None when not an open-ended number."""
+    if len(str(text)) > MAX_NUMBER_TEXT:
+        return None
+    m = _OPEN.match(str(text).strip())
+    if not m:
+        return None
+    sign, body = (m.group(1), m.group(2)) if m.group(1) else ("+", m.group(3))
+    got = parse_number(body, decimal)
+    return None if got is None else (*got, sign.lower())
 _UNIT_WORDS = "|".join(sorted((re.escape(u) for u in UNITS | set(UNIT_SYNONYMS)), key=len, reverse=True))
 NUMBER_UNIT = re.compile(rf"[-+]?[\d.,]*\d\s*({_UNIT_WORDS})\.?", re.I)
 
@@ -35,13 +78,16 @@ _INDIAN = re.compile(r"[1-9]\d?(?:,\d{2})*,\d{3}")
 _EUROPEAN = re.compile(r"[1-9]\d{0,2}(?:\.\d{3})+")  # a group never starts with 0
 
 
+MAX_NUMBER_TEXT = 40                                     # '₹ 1,23,45,678.50 crore' is 23 characters
+
+
 def parse_number(text: str, decimal: str | None = None):
     """'₹1,23,456.50' -> (123456.5, 'INR', False); '12.5%' -> (12.5, '%', False); '1.234,56 €' ->
     (1234.56, 'EUR', False); '1200' -> (1200, None, True). The last item says the text was a whole
     number. decimal is the file's decimal mark when known. None when it isn't plainly a number."""
     s = str(text).strip()
-    if not s:
-        return None
+    if not s or len(s) > MAX_NUMBER_TEXT or not any(ch.isdigit() for ch in s):
+        return None                                      # a sentence is not a number: skip the patterns
     negative = False
     if s.startswith("(") and s.endswith(")"):          # accounting: (1,200) is -1200
         negative, s = True, s[1:-1].strip()
@@ -50,7 +96,14 @@ def parse_number(text: str, decimal: str | None = None):
     if m:
         unit, s = CURRENCIES[m.group(1).lower()], s[m.end():]
     s = _RECEIPT_DASH.sub("", s)                          # '12,000/-' (Indian receipts)
-    m = _SUFFIX.search(s)
+    scale = 1
+    m = _SCALE.search(s)
+    if m and m.start() > 0:                              # '42 Lac', '1.2 Cr', '₹ 3.5 lakh'
+        scale, s = SCALES[m.group(1).lower()], s[:m.start()]
+        m2 = _SUFFIX.search(s)                           # '42 Lac INR' never happens; '₹42 Lac' did above
+        if m2 and m2.start() > 0 and CURRENCIES.get(m2.group(1).lower()):
+            unit, s = CURRENCIES[m2.group(1).lower()], s[:m2.start()]
+    m = _SUFFIX.search(s) if scale == 1 else None
     if m and m.start() > 0:
         word = m.group(1).lower()
         found = CURRENCIES.get(word) or ("%" if word == "%" else UNIT_SYNONYMS.get(word, word))
@@ -78,6 +131,11 @@ def parse_number(text: str, decimal: str | None = None):
         return None
     is_whole = not frac
     value = int(digits) if is_whole else float(f"{digits}.{frac}")
+    if scale != 1:                                       # exact: 1.42 Cr is 14,200,000, not 14,199,999.99
+        from decimal import Decimal
+        exact = Decimal(f"{digits}.{frac}" if frac else digits) * scale
+        is_whole = exact == exact.to_integral_value()
+        value = int(exact) if is_whole else float(exact)
     return (-value if negative else value), unit, is_whole
 
 

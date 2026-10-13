@@ -1,0 +1,46 @@
+{
+  "name": "f01_packed",
+  "file": "f01_packed.csv",
+  "split": "dev",
+  "answers": {
+    "goal": "Predict the price",
+    "target": "price",
+    "pii": "keep"
+  },
+  "note": "'2 out of 4' style cells, counts by kind, option lists, a count at the start of a title",
+  "expect": {
+    "rows": {
+      "0": {
+        "floor_number": 0,
+        "floor_total": 4,
+        "car_parking_covered": 2,
+        "car_parking_open": 1,
+        "overlooking_garden_park": 1,
+        "overlooking_main_road": 1,
+        "overlooking_pool": 0,
+        "title_bhk": 3
+      },
+      "1": {
+        "floor_number": -2,
+        "floor_total": 9,
+        "overlooking_pool": 1,
+        "overlooking_main_road": 0,
+        "car_parking__missing": 1
+      }
+    },
+    "columns": [
+      "floor_number",
+      "floor_total",
+      "car_parking_covered",
+      "car_parking_open",
+      "overlooking_main_road",
+      "overlooking_garden_park",
+      "overlooking_pool",
+      "title_bhk"
+    ]
+  },
+  "never": [
+    "price"
+  ],
+  "leaks": []
+}

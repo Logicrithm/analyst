@@ -1,0 +1,31 @@
+{
+  "name": "f05_dates",
+  "file": "f05_dates.csv",
+  "split": "dev",
+  "answers": {
+    "goal": "Predict visits",
+    "target": "visits",
+    "pii": "keep"
+  },
+  "note": "a date becomes year, month, weekday and age; split by time",
+  "expect": {
+    "columns": [
+      "date__year",
+      "date__month",
+      "date__weekday",
+      "date__days_before_latest",
+      "promo"
+    ],
+    "rows": {
+      "0": {
+        "date__year": 2024,
+        "date__month": 3,
+        "date__weekday": 4
+      }
+    }
+  },
+  "never": [
+    "visits"
+  ],
+  "leaks": []
+}

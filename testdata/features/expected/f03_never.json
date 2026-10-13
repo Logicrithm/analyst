@@ -1,0 +1,25 @@
+{
+  "name": "f03_never",
+  "file": "f03_never.csv",
+  "split": "dev",
+  "answers": {
+    "goal": "Predict which customers churn",
+    "target": "churned",
+    "pii": "mask",
+    "leakage": "yes"
+  },
+  "note": "an id, a person's name, free text, a column recorded after the outcome, and the target",
+  "expect": {
+    "columns": [
+      "tenure_months"
+    ]
+  },
+  "never": [
+    "customer_id",
+    "name",
+    "support_notes",
+    "refund_issued",
+    "churned"
+  ],
+  "leaks": []
+}

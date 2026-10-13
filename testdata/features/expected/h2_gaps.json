@@ -1,0 +1,26 @@
+{
+  "name": "h2_gaps",
+  "file": "h2_gaps.csv",
+  "split": "holdout",
+  "answers": {
+    "goal": "Predict late payment",
+    "target": "late_payment",
+    "pii": "keep",
+    "date_order:joined": "day first"
+  },
+  "note": "exam: a skewed number with gaps, a day-first date",
+  "expect": {
+    "columns": [
+      "grade__a",
+      "income",
+      "income__missing",
+      "income__log",
+      "joined__year"
+    ]
+  },
+  "never": [
+    "application",
+    "late_payment"
+  ],
+  "leaks": []
+}

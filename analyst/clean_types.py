@@ -18,7 +18,9 @@ import re
 
 import pandas as pd
 
-from .values import CURRENCIES, UNITS, date_formats, date_order, parse_bool, parse_date, parse_number, parse_time
+from .columns import _placeholder
+from .values import (CURRENCIES, REGIONAL_UNITS, UNITS, convert_unit, date_formats, date_order, parse_bool, parse_date,
+                     parse_number, parse_open, parse_time)
 
 NUMERIC_MEANINGS = {"currency", "measure", "count", "percentage"}
 CATEGORY_MEANINGS = {"nominal", "ordinal", "geo", "boolean"}
@@ -96,7 +98,10 @@ def _read_one(target, t, r, decimal, formats):
             return r, None, "typed"
     if target == "number":
         got = parse_number(t, decimal)
-        return got if got else (None, None, None)
+        if got:
+            return got
+        opened = parse_open(t, decimal)                 # '> 10': kept as its bound, flagged
+        return (opened[0], opened[1], ("open", opened[3], opened[2])) if opened else (None, None, None)
     if target == "date":
         return parse_date(t, formats), None, "date"
     if target == "time":
@@ -154,8 +159,21 @@ def convert_types(out, record: dict) -> None:
         raw = list(out.raw[col]) if out.raw is not None and col in out.raw.columns else [None] * len(text)
         missing = [(t == "" and _blank(r)) or t in tokens for t, r in zip(text, raw)]
         present = {t for t, m in zip(text, missing) if not m}
-        target = _target(storage, info["meaning"], info["flags"], present, said, name,
-                         [t for t, m in zip(text, missing) if not m])
+        # A few words with no digits among numbers ('Call for Price' among '85 Lac') are placeholders:
+        # judged without them, and if the column is numbers they mean "no value".
+        words = set() if said.get(f"missing:{name}") == "no" else {
+            v for v in present if _placeholder(v) and parse_number(v) is None and parse_open(v) is None
+            and parse_bool(v) is None}                    # 'Yes'/'No' among 1/0 are answers, not placeholders
+        in_rows = sum(1 for t, m in zip(text, missing) if not m and t in words)
+        kept = sum(1 for m in missing if not m) or 1
+        # Only a few, and a small minority of rows: two thirds 'abc' is a text column, not numbers.
+        words = words if len(words) <= MAX_PLACEHOLDERS and in_rows <= MAX_PLACEHOLDER_SHARE * kept else set()
+        target = _target(storage, info["meaning"], info["flags"], present - words, said, name,
+                         [t for t, m in zip(text, missing) if not m and t not in words])
+        if words and target == "number":
+            tokens |= words
+            missing = [m or t in words for t, m in zip(text, missing)]
+            present -= words
 
         order, formats = None, None
         if target == "date":
@@ -180,11 +198,17 @@ def convert_types(out, record: dict) -> None:
             target = "string"
             results = [(None, None, "missing") if m else (t, None, "text") for t, m in zip(text, missing)]
 
-        unit = None
+        unit, converted = None, {}
         if target == "number":
             units = [u for v, u, _ in results if v is not None and u]
             unit = max(set(units), key=units.count) if units else header_unit(name)
-            kind = "integer" if all(w is True for v, _, w in results if v is not None) else "float"
+            for i, (v, u, note) in enumerate(results):    # another unit with a fixed size: converted, logged
+                if v is not None and u and unit and u != unit and (c := convert_unit(v, u, unit)) is not None:
+                    c = round(c, 6)
+                    converted[i] = u
+                    results[i] = (int(c) if float(c).is_integer() else c, unit, float(c).is_integer())
+            kind = "integer" if all(w is True or (isinstance(w, tuple) and w[2]) for v, _, w in results
+                                    if v is not None) else "float"
         elif target == "date":
             kind = "datetime" if storage == "datetime" or any(isinstance(v, dt.datetime) for v, _, _ in results) \
                 else "date"
@@ -198,8 +222,15 @@ def convert_types(out, record: dict) -> None:
                     log(i, col, t, None, "missing-value code", f"{t!r} means missing in this column")
                 values.append(None)
                 continue
+            regional = target == "number" and v is not None and u in REGIONAL_UNITS and u != unit
             if target == "number" and v is not None and u and unit and u != unit:
-                v = None                                   # a different unit is never converted silently
+                v = None                                   # a unit that can't be converted is never guessed
+            if regional:
+                log(i, col, t, None, "unreadable", f"a {u}'s size differs from state to state, so it isn't converted to {unit}")
+                out.flags.append({"row": i, "column": col, "flag": "unreadable",
+                                  "evidence": f"{t!r}: a {u}'s size differs by state, so it isn't turned into {unit}"})
+                values.append(None)
+                continue
             if v is None and target != "string":
                 log(i, col, t, None, "unreadable", f"could not read {t!r} as {kind}")
                 out.flags.append({"row": i, "column": col, "flag": "unreadable", "evidence": f"{t!r} is not a {kind}"})
@@ -210,6 +241,14 @@ def convert_types(out, record: dict) -> None:
             elif kind == "datetime" and not isinstance(v, dt.datetime):
                 v = dt.datetime(v.year, v.month, v.day)
             values.append(v)
+            if i in converted:
+                log(i, col, t, v, "unit converted", f"{t!r} is {v:g} {unit}")
+                continue
+            if isinstance(note, tuple) and note[0] == "open":
+                log(i, col, t, v, "open-ended value", f"{t!r} has no exact value; kept as its bound {v:g}")
+                out.flags.append({"row": i, "column": col, "flag": "open_ended",
+                                  "evidence": f"{t!r} has no exact value: kept as {v:g}, a bound, not the real number"})
+                continue
             if target != "string":
                 pk = (t, kind)
                 if pk not in plain_cache:
@@ -232,6 +271,8 @@ def convert_types(out, record: dict) -> None:
 
 
 MAX_MAPPING = 20
+MAX_PLACEHOLDERS = 3
+MAX_PLACEHOLDER_SHARE = 0.2
 
 
 def _as_mapping(entries, rule):

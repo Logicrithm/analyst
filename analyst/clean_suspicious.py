@@ -148,14 +148,21 @@ def _entity_conflicts(out, record=None):
         return
     keyish = [c for c in frame.columns if frame[c].dtype == object or str(frame[c].dtype) == "Int64"]
     personal = {c for c in frame.columns if record and str(_meaning(out, record, c)[0]).startswith("pii_")}
-    keyish = [c for c in keyish if c not in personal]
-    cats = [c for c in frame.columns if frame[c].dtype == object and c not in personal]   # never propose names
+    # Free text and columns that hardly repeat can't decide anything; skipping them before any grouping
+    # keeps big tables fast (a 500-character description, unique per row, was most of the time).
+    distinct = {c: frame[c].nunique() for c in frame.columns}
+    prose = {c for c in frame.columns if record and _meaning(out, record, c)[0] == "text"}
+    usable = {c for c in frame.columns if c not in personal and c not in prose and 2 <= distinct[c] <= 0.5 * n}
+    keyish = [c for c in keyish if c in usable]
+    cats = [c for c in frame.columns if frame[c].dtype == object and c in usable]   # never propose names
     seen = {(p["row"], p["column"]) for p in out.proposals}
     memo = {}
 
     def strength(a, b):
         """How well a decides b: (share of rows agreeing with their group's usual b, usual b per a,
         that share per a, group sizes). None when a doesn't repeat enough to say."""
+        if a not in usable or b not in usable:
+            return None
         if (a, b) in memo:
             return memo[(a, b)]
         result = None
@@ -182,7 +189,7 @@ def _entity_conflicts(out, record=None):
 
     for a in keyish:
         for b in cats:
-            if a == b or frame[b].nunique() < 2 or frame[b].nunique() > 0.5 * n:
+            if a == b:
                 continue
             st = strength(a, b)
             if st is None or st[0] < 0.95 or st[0] == 1.0:
