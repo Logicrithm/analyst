@@ -1,4 +1,4 @@
-# Try Parts 1 and 2 yourself
+# Try Parts 1 to 3 yourself
 
 Everything runs on this computer; nothing is sent anywhere. Open a terminal and go to the project
 folder first:
@@ -14,7 +14,7 @@ caught.
     .venv/Scripts/python app/server.py
 
 Then open http://127.0.0.1:8765 in your browser. Pick a test file (each says what it hides) or open any
-file from your computer. Six steps on the left:
+file from your computer. Seven steps on the left:
 
 1. **Overview** — the file in plain words (what it covers, its main numbers, how rows group, gaps), a few
    questions the data could answer (click one to make it your goal), and what was noticed.
@@ -23,18 +23,22 @@ file from your computer. Six steps on the left:
    understood, just a confirmation, or the analysis that comes next (your goal). Press *Apply my
    answers* and a green card says exactly what changed (with before → after examples), or that nothing
    in the table did because the answer is for the analysis.
-4. **Cleaning** — what happened to the rows (read → removed → kept), where in each column values were
-   changed (one strip per column, top of the file on the left, coloured by kind of fix), each fix with
-   an example, the fixes waiting for your yes, and the cleaned table with changed cells coloured.
-5. **Download** — writes the same files as the commands below.
-6. **Your feedback** — the notes you saved for this file.
+4. **Cleaning** — the table before → after (each changed cell shows the old value crossed out above the
+   new one; "Your file as it was" shows the original), each fix waiting for your yes with what it would
+   change, what happened to the rows (with the rows taken out), where in each column values changed,
+   and every fix with an example.
+5. **Findings** — what goes with what (Part 3). Your goal decides what is compared; every comparison is
+   counted and checked (extreme rows, groups that reverse it, a third column that explains it away)
+   before it is shown. Held-back results are listed with the reason. A chart for each.
+6. **Download** — writes the same files as the commands below, plus exploration.json (every comparison).
+7. **Your feedback** — the notes you saved for this file.
 
 The page talks only to this computer; files you open from elsewhere are copied into output/uploads/.
 Stop it with Ctrl+C in the terminal.
 
 Feedback: the Feedback button at the top, or the small speech-bubble next to a note, a column (in its
 details), a fix, a decision or a question. Choose "Looks right", "Something's wrong" or "An idea" and say
-what you expected; it is saved with what the app showed you. Step 6 lists your notes for that file.
+what you expected; it is saved with what the app showed you. Step 7 lists your notes for that file.
 Everything stays in the project folder: notes in output/feedback/feedback.jsonl, a log of every file you
 opened in output/checked/log.jsonl, and a copy of files opened from outside the project in
 output/checked/files/ (so the same version can be checked later). `python tools/feedback_report.py`
@@ -92,3 +96,18 @@ Test files with a known catch (in `testdata/clean/files/`):
 
 For each problem: the file, the column (or row), what it did, and what you expected. If a file is
 private, describe the problem instead of sharing the file.
+
+## Part 3 — what goes with what
+
+    .venv/Scripts/python -m analyst explore "path/to/your file.csv"
+
+Parts 1 and 2 (with their questions), then the findings in plain words, each with its numbers; the ones
+about your goal that were held back are listed with the reason. Writes exploration.json next to the
+cleaned files.
+
+Test tables with planted findings and traps (in `testdata/explore/files/`, the answer in
+`testdata/explore/expected/`):
+- `d08_simpson.csv` — overall treatment B looks better, but A is better for small and for large stones
+- `d09_one_point.csv` — one extreme row makes two unrelated columns look linked
+- `d11_confounded.csv` — ice cream and drownings go together only through temperature
+- `d06_experiment.csv` — a real randomised A/B test: only here may it say "caused"
