@@ -1,15 +1,35 @@
 """Part 3: exploration.
 
     explored = explore(path, answers={...})      # Parts 1 and 2 first (no judgement fix applied), then this
+    explored = explore_cleaned(cleaned)          # from a cleaning already made
 
-Step 2: the profile of every column. Steps 3-6 add relationships, checks, the goal's plan and findings;
-tools/grade.py --suite explore measures it.
+1. Profile every column (explore_profile).
+2. Decide the plan from the goal and the column types, before any result is seen (plan_for).
+3. Run every comparison in the plan; hold the false discovery rate at 5% across all of them
+   (explore_relations).
+4. Check each candidate: ranks agree, it survives without the extreme 1%, no reversal inside another
+   column's groups, no third column that explains it away, small groups labelled.
+5. Say what was found in plain words, ranked by how much it matters to the goal.
+
+tools/grade.py --suite explore measures it against tables with planted findings and traps.
 """
 from __future__ import annotations
 
+import hashlib
+import itertools
+import math
 from dataclasses import dataclass, field
 
+import numpy as np
+import pandas as pd
+
+from . import explore_relations as rel
 from .explore_profile import profile_table
+from .meaning import header_words
+from .table import _EXPERIMENT_WORDS
+
+SPLIT_FRACTION = 0.2              # predictive goals: the last 20% (in time) or a random 20% is kept unseen
+CURRENCY = {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£"}
 
 
 @dataclass
@@ -18,13 +38,16 @@ class Explored:
     findings: list[dict] = field(default_factory=list)   # every relationship looked at, reported or held back
     plan: list[dict] = field(default_factory=list)       # what was run and why, decided before results
     split: dict | None = None                             # predictive goals: which rows were explored
+    roles: dict = field(default_factory=dict)             # column -> num | cat | bool | time (the rest left out)
+    goal: dict = field(default_factory=dict)              # the goal, its type, the target
+    tests: int = 0                                        # how many tests the false discovery rate covers
+    rows: object = field(default=None, repr=False)       # the rows explored (predictive goals: the training part)
     cleaned: object = field(default=None, repr=False)    # Part 2's result the exploration started from
 
 
 def explore(path, answers: dict | None = None) -> Explored:
     from .clean import clean
-    cleaned = clean(path, answers=answers)
-    return Explored(profile=profile_table(cleaned.frame, cleaned.units, meanings(cleaned)), cleaned=cleaned)
+    return explore_cleaned(clean(path, answers=answers))
 
 
 def meanings(cleaned) -> dict:
@@ -35,3 +58,353 @@ def meanings(cleaned) -> dict:
         src = src[0] if isinstance(src, list) else src
         out[col] = by_name.get(src)
     return out
+
+
+# ---------------------------------------------------------------- the plan (decided before results)
+
+def _clean_name(cleaned, file_name):
+    if file_name is None:
+        return None
+    for col, src in cleaned.names.items():
+        if src == file_name or (isinstance(src, list) and file_name in src):
+            return col
+    return file_name if file_name in cleaned.frame.columns else None
+
+
+def _variant(frame, roles):
+    """The column that assigned rows to groups in an experiment (Part 1's rule)."""
+    for col, role in roles.items():
+        if role not in ("cat", "bool"):
+            continue
+        values = {str(v).strip().lower() for v in frame[col].dropna().unique()}
+        if len(values) <= 5 and (header_words(col) & _EXPERIMENT_WORDS or "control" in values):
+            return col
+    return None
+
+
+def _pair_kind(ra, rb):
+    if ra == rb == "num":
+        return "correlation"
+    if {ra, rb} <= {"cat", "bool"}:
+        return "association"
+    if "num" in (ra, rb) and ({ra, rb} & {"cat", "bool"}):
+        return "group_difference"
+    return None
+
+
+def _ordered(kind, a, b, roles, target):
+    """group_difference: [group, number]; association: the target last, so it reads as the outcome."""
+    if kind == "group_difference":
+        return [a, b] if roles[a] != "num" else [b, a]
+    if kind == "association" and (a == target or (roles[a] == "bool" and roles[b] != "bool" and b != target)):
+        return [b, a]
+    return [a, b]
+
+
+def plan_for(frame, roles, goal_type, target, time_col, variant) -> list[dict]:
+    plan = []
+    usable = [c for c in roles if roles[c] != "time"]
+    effect_why = "a randomised experiment: the difference between its groups is the effect"
+    if variant:
+        outcomes = [target] if target in usable and target != variant else \
+                   [y for y in usable if y != variant and roles[y] in ("num", "bool")]
+        plan += [{"kind": "experiment_effect", "columns": [variant, y], "why": effect_why} for y in outcomes]
+    done = {tuple(sorted(p["columns"])) for p in plan}
+    focused = goal_type in ("predictive", "prescriptive") and target in usable
+    for a, b in itertools.combinations(usable, 2):
+        if (focused and target not in (a, b)) or tuple(sorted((a, b))) in done:
+            continue
+        kind = _pair_kind(roles[a], roles[b])
+        if kind:
+            plan.append({"kind": kind, "columns": _ordered(kind, a, b, roles, target),
+                         "why": f"every pair with the target ({target})" if focused else "every pair of usable columns"})
+    if time_col:
+        for y in usable:
+            if roles[y] == "num" and (not focused or y == target):
+                plan.append({"kind": "seasonal", "columns": [time_col, y], "why": "a time column: is there a yearly cycle?"})
+                plan.append({"kind": "trend", "columns": [time_col, y], "why": "a time column: does it rise or fall?"})
+    groups = [c for c in usable if roles[c] in ("cat", "bool")]
+    for c in frame.columns:
+        if 0.01 <= frame[c].isna().mean() <= 0.99:
+            plan += [{"kind": "missing_with", "columns": [c, g], "why": f"{c} has gaps: do they go with a group?"}
+                     for g in groups if g != c]
+    return plan
+
+
+def _imbalance(frame, variant, roles, target) -> str | None:
+    """A randomised experiment's groups look alike on everything recorded before the outcome. A clear
+    difference (p < 0.01 and at least a small effect) means they were not assigned at random."""
+    for col, role in roles.items():
+        if col in (variant, target) or role == "time":
+            continue
+        if role == "num":
+            res = rel.group_difference(rel.labels(frame[variant]), rel.numbers(frame[col]))
+            big = res and abs(res["effect"]["value"]) >= rel.MIN_EFFECT[res["effect"]["name"]]
+        else:
+            res = rel.association(rel.labels(frame[variant]), rel.labels(frame[col]))
+            big = res and res["effect"]["value"] >= rel.MIN_EFFECT["V"]
+        if res and big and res["p"] < 0.01:
+            return (f"{variant}'s groups differ in {col} (p = {res['p']:.1g}), so they were not assigned at random; "
+                    "its comparisons are treated as observations, not as an experiment")
+    return None
+
+
+def make_split(frame, time_col) -> tuple[np.ndarray, dict]:
+    """Rows to explore, and the record Part 5 needs to rebuild the same split."""
+    n = len(frame)
+    if time_col:
+        order = np.argsort(rel.as_time(frame[time_col]).to_numpy(), kind="stable")
+        cut = int(round(n * (1 - SPLIT_FRACTION)))
+        train, test = np.sort(order[:cut]), np.sort(order[cut:])
+        how = {"method": "by time", "column": time_col}
+    else:
+        rng = np.random.default_rng(rel.SEED)
+        test = np.sort(rng.choice(n, size=int(round(n * SPLIT_FRACTION)), replace=False))
+        train = np.setdiff1d(np.arange(n), test)
+        how = {"method": "random", "seed": rel.SEED}
+    digest = hashlib.sha256(",".join(map(str, test.tolist())).encode()).hexdigest()[:16]
+    return train, {**how, "fraction_held_out": SPLIT_FRACTION, "explored_rows": int(len(train)),
+                   "held_out_rows": int(len(test)), "held_out_sha": digest,
+                   "why": "a predictive goal: the held-out rows stay unseen so Part 5 can test the model honestly"}
+
+
+# ---------------------------------------------------------------- run, correct, check
+
+def _lab(frame, col, roles):
+    """Group labels; a yes/no column (even one stored as 1/0) reads True/False."""
+    if roles.get(col) == "bool":
+        x = rel.numbers(frame[col])
+        return pd.Series([None if math.isnan(v) else "True" if v > 0 else "False" for v in x], index=frame.index, dtype=object)
+    return rel.labels(frame[col])
+
+
+def _run(frame, item, roles, seasons):
+    kind, cols = item["kind"], item["columns"]
+    if kind == "correlation":
+        return rel.correlation(rel.numbers(frame[cols[0]]), rel.numbers(frame[cols[1]]))
+    if kind in ("group_difference", "experiment_effect"):
+        g, y = _lab(frame, cols[0], roles), rel.numbers(frame[cols[1]])
+        res = rel.group_difference(g, y, yes_no=roles.get(cols[1]) == "bool")
+        if res and roles.get(cols[1]) == "bool":
+            res["rates"] = rel.rates(g, frame[cols[1]])
+        if res and kind == "experiment_effect":
+            names = [x["group"] for x in res["groups"]]
+            res["control"] = next((x for x in names if x.strip().lower() in ("control", "a")), sorted(names)[0])
+            res["direction"] = "+" if res["high"] != res["control"] else "-"
+        if res and roles.get(cols[0]) == "bool":
+            res["direction"] = "+" if res["high"] == "True" else "-"
+        return res
+    if kind == "association":
+        res = rel.association(_lab(frame, cols[0], roles), _lab(frame, cols[1], roles))
+        if res and roles.get(cols[1]) == "bool":
+            res["rates"] = rel.rates(_lab(frame, cols[0], roles), frame[cols[1]])
+            res["high"] = max(res["rates"], key=lambda r: r["rate"])["group"]
+        return res
+    if kind == "seasonal":
+        return rel.seasonal(frame, *cols)
+    if kind == "trend":
+        return rel.trend(frame, *cols, remove_season=seasons.get(cols[1], False))
+    if kind == "missing_with":
+        return rel.missing_with(frame[cols[0]], _lab(frame, cols[1], roles))
+    return None
+
+
+BLOCKING = ["simpson", "confounded", "one_point", "rank_disagrees"]       # most telling first
+
+
+def _two_groups(frame, col, roles):
+    return roles.get(col) in ("cat", "bool") and frame[col].nunique() == 2
+
+
+def _checks(frame, f, roles):
+    caveats = []
+    lab = lambda c: _lab(frame, c, roles)         # noqa: E731  the same group names as the finding
+    kind, cols = f["kind"], f["columns"]
+    if kind in ("correlation", "group_difference") and f.get("rank") and f["rank"]["p"] >= rel.ALPHA:
+        caveats.append({"kind": "rank_disagrees", "measure": f["rank"]["name"], "p": f["rank"]["p"]})
+    if kind in ("correlation", "group_difference"):
+        caveats.append(rel.check_extremes(frame, f, roles, lab))
+    if kind == "group_difference" and _two_groups(frame, cols[0], roles):
+        caveats.append(rel.check_simpson(frame, f, roles, lab))
+    if kind == "association":
+        if roles.get(cols[1]) == "bool" and _two_groups(frame, cols[0], roles):
+            caveats.append(rel.check_simpson(frame, f, roles, lab))
+        elif roles.get(cols[0]) == "bool" and _two_groups(frame, cols[1], roles):
+            caveats.append(rel.check_simpson(frame, {**f, "columns": [cols[1], cols[0]]}, roles, lab))
+    if kind == "correlation":
+        caveats.append(rel.check_confounded(frame, f, roles, None))
+    caveats.append(rel.check_small({"groups": f.get("groups") or f.get("rates") or []}))
+    return [c for c in caveats if c]
+
+
+def explore_cleaned(cleaned) -> Explored:
+    record = cleaned.intake
+    frame = cleaned.frame.reset_index(drop=True)
+    means = meanings(cleaned)
+    profile = profile_table(frame, cleaned.units, means)
+    person, ds = record["person"], record["dataset"]
+    goal_type = person.get("analysis_type") or "descriptive"
+    target = _clean_name(cleaned, person.get("target"))
+    roles = rel.column_roles(frame, profile, means)
+    time_col = _clean_name(cleaned, ds.get("time_column"))
+    if roles.get(time_col) != "time":
+        time_col = next((c for c, r in roles.items() if r == "time"), None)
+    variant = _variant(frame, roles) if ds.get("kind") == "experiment" else None
+    unbalanced = _imbalance(frame, variant, roles, target) if variant else None
+    if unbalanced:                       # groups that differ before the outcome were not assigned at random
+        variant = None
+
+    split, rows = None, frame
+    if goal_type in ("predictive", "prescriptive") and target in roles:
+        keep, split = make_split(frame, time_col)
+        rows = frame.iloc[keep].reset_index(drop=True)
+
+    plan = plan_for(rows, roles, goal_type, target, time_col, variant)
+    results, seasons = [], {}
+    for item in sorted(plan, key=lambda p: p["kind"] != "seasonal"):      # a cycle is removed before a trend
+        res = _run(rows, item, roles, seasons)
+        if item["kind"] == "seasonal":
+            seasons[item["columns"][1]] = bool(res and res["p"] < rel.ALPHA)
+        if res is not None:
+            results.append({"kind": item["kind"], "columns": item["columns"], "direction": None, "high": None, **res})
+
+    goal_words = header_words(person.get("goal") or "")
+    for f, q in zip(results, rel.benjamini_hochberg([r["p"] for r in results])):
+        f["q"] = q
+        f["significant"] = q < rel.ALPHA
+        f["big_enough"] = rel.big_enough(f)
+        if f["kind"] == "experiment_effect":
+            f["big_enough"] = True       # the one comparison the experiment was run for: any clear effect counts
+        f["about_goal"] = bool(target and target in f["columns"]) or any(header_words(c) & goal_words for c in f["columns"])
+        # The checks run on candidates, and on everything about the goal: the person reads those numbers anyway.
+        f["caveats"] = _checks(rows, f, roles) if (f["significant"] and f["big_enough"]) or f["about_goal"] else []
+        blocked = sorted((c for c in f["caveats"] if c["kind"] in BLOCKING), key=lambda c: BLOCKING.index(c["kind"]))
+        f["reported"] = f["significant"] and f["big_enough"] and not blocked
+        f["why_not"] = None if f["reported"] else (
+            caveat_text(blocked[0], f) if blocked
+            else "Not clear enough once every test is counted: it could be chance." if not f["significant"]
+            else "Real, but too small to matter.")
+        f["summary"] = words(f, roles, cleaned.units)
+        f["notes"] = [caveat_text(c, f) for c in f["caveats"] if c["kind"] not in BLOCKING]
+
+    results.sort(key=lambda f: (not f["reported"], f["kind"] == "missing_with", not f["about_goal"], -strength(f)))
+    return Explored(profile=profile, findings=results, plan=plan, split=split, roles=roles,
+                    goal={"text": person.get("goal"), "type": goal_type, "target": target,
+                          "experiment": variant, "time": time_col, "randomised": bool(variant),
+                          "not_randomised": unbalanced},
+                    tests=len(results), rows=rows, cleaned=cleaned)
+
+
+def strength(f) -> float:
+    e = f.get("effect") or {}
+    v = abs(e.get("value") or 0)
+    return {"r": v, "V": v, "d": min(1, v / 2), "eta2": math.sqrt(v), "change": min(1, v / 5)}.get(e.get("name"), v)
+
+
+# ---------------------------------------------------------------- plain words
+
+def num(v, unit=None) -> str:
+    if v is None or (isinstance(v, float) and not math.isfinite(v)):
+        return "–"
+    a = abs(v)
+    s = f"{v:,.0f}" if a >= 100 else f"{v:,.1f}" if a >= 10 else f"{v:,.2f}"
+    if unit in CURRENCY:
+        return ("-" if v < 0 else "") + CURRENCY[unit] + s.lstrip("-")
+    if unit == "%":
+        return s + "%"
+    return f"{s} {unit}" if unit else s
+
+
+def _label(col, value, roles):
+    if roles.get(col) == "bool":
+        return f"{col} = {'yes' if value == 'True' else 'no' if value == 'False' else value}"
+    return f"{col} = {value}"
+
+
+def _trusted(items):
+    """The groups with at least 30 rows, when two or more have; otherwise all of them."""
+    big = [x for x in items if x["n"] >= rel.SMALL_GROUP]
+    return big if len(big) >= 2 else items
+
+
+def words(f, roles, units) -> str:
+    k, c = f["kind"], f["columns"]
+    e = f.get("effect") or {}
+    ci = e.get("ci")
+    ci_text = f" (95% interval {ci[0]:.2f} to {ci[1]:.2f})" if ci else ""
+    if k == "correlation":
+        r = e["value"]
+        strong = "strongly " if abs(r) >= 0.5 else "" if abs(r) >= 0.3 else "slightly "
+        return (f"Higher {c[0]} {strong}goes with {'higher' if r > 0 else 'lower'} {c[1]}: r = {r:.2f}{ci_text}, "
+                f"{f['n']:,} rows.")
+    if k in ("group_difference", "experiment_effect"):
+        u = units.get(c[1])
+        if f.get("rates"):
+            rs = sorted(_trusted(f["rates"]), key=lambda x: -x["rate"])
+            head = f"{c[1]} is yes for " + ", ".join(
+                f"{x['rate']:.0%} of {_label(c[0], x['group'], roles)} ({x['yes']:,} of {x['n']:,})" for x in rs[:4])
+            g = f["gap"]
+            gap = f"a gap of {g['value'] * 100:.1f} points (95% interval {g['ci'][0] * 100:.1f} to {g['ci'][1] * 100:.1f})"
+        else:
+            gs = sorted(_trusted(f["groups"]), key=lambda x: -x["mean"])
+            head = f"Average {c[1]}: " + ", ".join(f"{num(x['mean'], u)} for {_label(c[0], x['group'], roles)}" for x in gs[:4]) \
+                   + (", …" if len(gs) > 4 else "")
+            g = f["gap"]
+            gap = f"a gap of {num(g['value'], u)} (95% interval {num(g['ci'][0], u)} to {num(g['ci'][1], u)})"
+        if k == "experiment_effect":
+            return (f"{head}; {gap}. The groups were assigned at random, so the difference was most likely caused by "
+                    f"{c[0]} = {f['high']}.")
+        return f"{head}; {gap} between the highest and the lowest."
+    if k == "association":
+        if f.get("rates"):
+            rs = sorted(_trusted(f["rates"]), key=lambda x: -x["rate"])
+            return (f"{c[1]} goes with {c[0]}: yes for {rs[0]['rate']:.0%} of {c[0]} = {rs[0]['group']} ({rs[0]['yes']:,} of "
+                    f"{rs[0]['n']:,}) against {rs[-1]['rate']:.0%} of {c[0]} = {rs[-1]['group']} ({rs[-1]['yes']:,} of "
+                    f"{rs[-1]['n']:,}); Cramér's V {e['value']:.2f}{ci_text}.")
+        m = f["most_over"]
+        return (f"{c[0]} and {c[1]} go together (Cramér's V {e['value']:.2f}{ci_text}): {c[0]} = {m['row']} comes with "
+                f"{c[1]} = {m['column']} {m['lift']:.1f} times as often as chance would give.")
+    if k == "trend":
+        u, p = units.get(c[1]), f["per_year"]
+        return (f"{c[1]} {'rose' if p['value'] > 0 else 'fell'} by about {num(abs(p['value']), u)} a year "
+                f"(95% interval {num(p['ci'][0], u)} to {num(p['ci'][1], u)}): from about {num(f['start'], u)} to "
+                f"{num(f['end'], u)} between {f['first']} and {f['last']}.")
+    if k == "seasonal":
+        tops, lows = f.get("highs") or [f["high"]], f.get("lows") or [f["low"]]
+        both = lambda xs: xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]   # noqa: E731
+        return (f"{c[1]} follows a yearly cycle: highest around {both(tops)}, lowest around {both(lows)}, a swing of "
+                f"about {num(f['swing'], units.get(c[1]))}.")
+    if k == "missing_with":
+        gs = sorted(_trusted(f["groups"]), key=lambda x: -x["rate"])
+        rest = gs[1:]
+        other = sum(x["missing"] for x in rest) / max(1, sum(x["n"] for x in rest))
+        against = _label(c[1], rest[0]["group"], roles) if len(rest) == 1 else "the rest"
+        return (f"{c[0]} is empty for {gs[0]['rate']:.0%} of {_label(c[1], gs[0]['group'], roles)} against {other:.0%} of "
+                f"{against}, so anything worked out from {c[0]} leans away from that group.")
+    return ""
+
+
+CAVEAT_WORDS = {
+    "one_point": lambda c, f: f"It comes from a few extreme rows: without the most extreme {c['rows']} it is not there.",
+    "rank_disagrees": lambda c, f: f"A test that looks only at the order of values ({c['measure']}) does not see it, so a few values drive it.",
+    "simpson": lambda c, f: _simpson_words(c, f),
+    "confounded": lambda c, f: (f"{f['columns'][0]} and {f['columns'][1]} go together only through {c['by']}: with {c['by']} "
+                                f"held fixed the link is gone (r {c['r']:.2f} becomes {c['r_held']:.2f})."),
+    "small_groups": lambda c, f: (f"Some groups are small (under 30 rows: {', '.join(map(str, c['groups'][:5]))}), so "
+                                  "their numbers are rough."),
+}
+
+
+def _simpson_words(c, f) -> str:
+    share = bool(f.get("rates"))
+    gap = (lambda v: f"{v * 100:+.0f} points") if share else (lambda v: f"{v:+.2f}")
+    inside = "; ".join(f"{c['by']} = {x['level']}: {gap(x['gap'])}" for x in c["inside"][:6])
+    first, second = ({'True': 'yes', 'False': 'no'}.get(c[k], c[k]) for k in ('first', 'second'))
+    return (f"It reverses once {c['by']} is taken into account. Overall {first} minus {second} is "
+            f"{gap(c['overall_gap'])}, but inside the {c['by']} groups it points the other way ({inside}). "
+            f"{c['by']} explains the overall picture.")
+
+
+def caveat_text(c, f) -> str:
+    fn = CAVEAT_WORDS.get(c["kind"])
+    return fn(c, f) if fn else c["kind"]

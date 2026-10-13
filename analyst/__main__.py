@@ -6,6 +6,8 @@
     python -m analyst ask <file> [--answers a.json] [--save out.json]   Step 5 alone
     python -m analyst clean <file>                     Parts 1 and 2: asks, cleans, writes output/clean/<file>/
     python -m analyst clean <file> --defaults          ask nothing: Part 1's suggestions, no judgement fixes
+    python -m analyst explore <file>                   Parts 1-3: asks, cleans, explores; prints the findings and
+                                                       writes exploration.json next to the cleaned files
 
 Records go to output/intake/ (cleanings to output/clean/) inside the project folder unless --out says otherwise.
 Nothing leaves this computer.
@@ -89,6 +91,46 @@ def _clean(args) -> int:
     return 0
 
 
+def _explore(args) -> int:
+    from .clean_ask import clean_with_person
+    from .clean_output import save_cleaning
+    from .explore import explore_cleaned
+    from .explore_output import save_exploration
+    try:
+        cleaned = clean_with_person(args.file, _asker(args), sheet=args.sheet)
+    except (IntakeError, ValueError) as exc:
+        print(f"Stopped: {exc}", file=sys.stderr)
+        return 1
+    explored = explore_cleaned(cleaned)
+    folder = save_cleaning(cleaned, args.out)
+    path = save_exploration(explored, folder)
+    g = explored.goal
+    reported = [f for f in explored.findings if f["reported"]]
+    print()
+    print(f"Goal: {g['text'] or '(none given)'} ({g['type']}" + (f", target {g['target']}" if g["target"] else "") + ")")
+    if explored.split:
+        s = explored.split
+        print(f"Explored {s['explored_rows']:,} rows; {s['held_out_rows']:,} kept unseen for testing a model ({s['method']}).")
+    if g.get("not_randomised"):
+        print("Note: " + g["not_randomised"])
+    print(f"{explored.tests} comparisons run; {len(reported)} clear enough to report (false discovery rate 5%).")
+    print()
+    for f in reported:
+        print(" *", f["summary"])
+        for n in f["notes"]:
+            print("     note:", n)
+    held = [f for f in explored.findings if not f["reported"] and f["about_goal"]]
+    if held:
+        print()
+        print("About your goal, but not reported:")
+        for f in held:
+            print(" -", f["summary"])
+            print("     why not:", f["why_not"])
+    print()
+    print(f"Saved {path}")
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="python -m analyst")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -111,8 +153,15 @@ def main(argv=None) -> int:
     how.add_argument("--answers", help="JSON file of {question id: answer}, for Part 1 and cleaning questions")
     how.add_argument("--defaults", action="store_true", help="ask nothing; no judgement fix is applied")
     p_cl.add_argument("--out", help="folder to write into (default: output/clean/)")
+    p_ex = sub.add_parser("explore", help="Parts 1-3: intake, cleaning and exploration, with the findings")
+    p_ex.add_argument("file")
+    p_ex.add_argument("--sheet")
+    how = p_ex.add_mutually_exclusive_group()
+    how.add_argument("--answers", help="JSON file of {question id: answer}")
+    how.add_argument("--defaults", action="store_true", help="ask nothing; no judgement fix is applied")
+    p_ex.add_argument("--out", help="folder to write into (default: output/clean/)")
     args = parser.parse_args(argv)
-    return {"intake": _intake, "ask": _ask, "clean": _clean}[args.command](args)
+    return {"intake": _intake, "ask": _ask, "clean": _clean, "explore": _explore}[args.command](args)
 
 
 if __name__ == "__main__":
