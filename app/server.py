@@ -181,8 +181,13 @@ def analyze(path: str, sheet: str | None, answers: dict, save: bool = False) -> 
     for q in questions:
         given = answers.get(q.id)
         answer = given if given in (q.options or []) else q.default
+        mine = [p for p in cleaned.proposals if q.id in (p.get("family"), p.get("group"))
+                and (p["proposed"] is not None or p["kind"] == "impossible")]          # impossible: emptied
         asked.append({"id": q.id, "question": q.text, "why": q.why, "options": q.options, "answer": answer,
-                      "default": q.default, "confirmed": given in (q.options or []), "column": q.column})
+                      "default": q.default, "confirmed": given in (q.options or []), "column": q.column,
+                      "count": len(mine),
+                      "examples": [{"row": p["row"] + 1, "before": _str(p["value"]), "after": _str(p["proposed"])}
+                                   for p in mine[:5]]})
     apply_proposals(cleaned, {a["id"]: a["answer"] for a in asked})
     cleaned.asked = asked
     frame = cleaned.frame
@@ -222,7 +227,8 @@ def analyze(path: str, sheet: str | None, answers: dict, save: bool = False) -> 
         brief = {k: v for k, v in s.items() if k != "removed_rows"}
         if "removed_rows" in s:
             brief["removed"] = len(s["removed_rows"])
-            brief["examples"] = [[_str(v) for v in r["values"] if _str(v)][:4] for r in s["removed_rows"][:4]]
+            brief["examples"] = [{"row": r["row"] + 1, "values": [_str(v) for v in r["values"] if _str(v)][:6]}
+                                 for r in s["removed_rows"][:5]]
         steps.append(brief)
 
     ds, f, rd = record["dataset"], record["file"], record["reading"]

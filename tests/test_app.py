@@ -140,6 +140,18 @@ def test_where_the_changes_are_adds_up():
     assert money["changed"]["0"]["discount"][:2] == ["0%", "0.0"]                # a mapped column shows per cell too
 
 
+def test_before_and_after_for_decisions_and_removed_rows():
+    d = server.analyze(str(FILES / "c06_impossible_values.csv"), None, {})
+    age = next(x for x in d["decisions"] if x["column"] == "age")
+    assert age["count"] == 2 and age["examples"] == [{"row": 10, "before": "-4", "after": ""},
+                                                     {"row": 31, "before": "207", "after": ""}]
+    typo = server.analyze(str(FILES / "c04_categories.csv"), None, {})["decisions"][0]
+    assert (typo["examples"][0]["before"], typo["examples"][0]["after"]) == ("Bangaluru", "Bengaluru")
+    dup = next(s for s in server.analyze(str(FILES / "c08_duplicates_whitespace.csv"), None, {})["steps"]
+               if s["step"] == "duplicates")
+    assert dup["removed"] == 4 and len(dup["examples"]) == 4 and all(e["row"] > 1 and e["values"] for e in dup["examples"])
+
+
 def test_file_list_shows_what_test_files_hide():
     groups = {g["title"]: g["files"] for g in server.list_files()}
     item = next(f for f in groups["Practice: messy data to clean"] if f["name"] == "c04_categories.csv")

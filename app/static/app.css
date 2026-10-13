@@ -416,3 +416,34 @@ td.changed.k-emptied { background: var(--k-emptied-soft); }
 .strip span.k-emptied { background: var(--k-emptied); }
 .strip span.flagged { box-shadow: inset 0 -4px 0 var(--bad); }
 .axisrow .axis { margin-top: -4px; }
+
+/* ---------- before -> after ---------- */
+.seg.tight { margin: 0; }
+.seg.tight button { padding: 5px 12px; font-size: 13px; }
+table.difftable td { vertical-align: top; }
+td.diffcell { padding-top: 6px; padding-bottom: 6px; }
+td.diffcell .old, .diffkey .old { color: var(--bad); text-decoration: line-through; text-decoration-color: rgba(185, 28, 28, .5); font-size: 12px; }
+td.diffcell .new, .diffkey .new { font-weight: 650; color: var(--ink); }
+td.diffcell.k-read { background: var(--k-read-soft); } td.diffcell.k-tidy { background: var(--k-tidy-soft); }
+td.diffcell.k-missing { background: var(--k-missing-soft); } td.diffcell.k-corrected { background: var(--k-corrected-soft); }
+td.diffcell.k-emptied { background: var(--k-emptied-soft); }
+td.diffcell.num .old, td.diffcell.num .new { text-align: right; }
+td.flagcell { box-shadow: inset 0 0 0 2px var(--bad); }
+.sw.flagsw { background: transparent; box-shadow: inset 0 0 0 2px var(--bad); }
+.diffkey { font-size: 12.5px; color: var(--muted); }
+.gone { padding: 0 22px 18px; }
+.gone-row { display: flex; justify-content: space-between; gap: 16px; padding: 7px 12px; border-radius: 8px; background: var(--bad-soft);
+  font-size: 13px; margin-top: 6px; flex-wrap: wrap; }
+.gone-vals { color: var(--bad); text-decoration: line-through; text-decoration-color: rgba(185, 28, 28, .45); overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; max-width: 70%; }
+.gone-why { color: var(--muted); font-size: 12.5px; }
+.proposal { border: 1px solid var(--line); border-radius: 10px; margin: 0 0 12px; overflow: hidden; max-width: 560px; }
+.proposal .ph { display: flex; justify-content: space-between; gap: 10px; padding: 6px 12px; background: var(--surface-2);
+  color: var(--muted); font-size: 12px; font-weight: 600; }
+.prow { display: grid; grid-template-columns: 64px minmax(0, 1fr) 20px minmax(0, 1fr); gap: 8px; align-items: center; padding: 7px 12px;
+  border-top: 1px solid var(--line-2); font-size: 13px; }
+.prow .r { color: var(--muted); font-size: 12px; }
+.prow .arrow { color: var(--muted); text-align: center; }
+.chip { padding: 2px 8px; border-radius: 6px; width: max-content; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip.old { background: var(--bad-soft); color: var(--bad); text-decoration: line-through; text-decoration-color: rgba(185, 28, 28, .45); }
+.chip.new { background: var(--good-soft); color: var(--good); font-weight: 600; }

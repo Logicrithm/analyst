@@ -130,6 +130,9 @@ const n = (v) => Number(v).toLocaleString("en-IN");
 const pct = (x) => `${Math.round(x * 1000) / 10}%`;
 const plural = (k, one, many) => `${n(k)} ${k === 1 ? one : many}`;
 const cap = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+// A value shown in a before -> after pair: empty said in words, spaces at the ends made visible.
+const shown = (v) => v === "" || v === null || v === undefined ? "(empty)"
+  : String(v).replace(/^ +| +$/g, (m) => "␣".repeat(m.length)).replace(/  +/g, (m) => "␣".repeat(m.length));
 
 function icon(name, size = 16) {
   const paths = {
@@ -769,8 +772,15 @@ function rowJourney(d) {
   stages.push(arrow(), el("div", { class: "stage end" }, el("div", { class: "num", text: n(t.rows) }),
     el("div", { class: "lbl", text: "rows in the cleaned table" }),
     el("div", { class: "sub", text: d.reading.columns_read !== t.columns ? `${n(d.reading.columns_read)} → ${n(t.columns)} columns` : `${n(t.columns)} columns` })));
+  const gone = [["sections", "a group heading — its name is now in the “section” column"], ["duplicates", "an exact copy of an earlier row"]]
+    .filter(([k]) => by[k] && by[k].done && (by[k].examples || []).length)
+    .flatMap(([k, why]) => by[k].examples.map((r) => ({ ...r, why })));
   return el("div", { class: "card" }, el("div", { class: "card-head" }, el("h3", { text: "What happened to the rows" })),
-    el("div", { class: "flow" }, stages));
+    el("div", { class: "flow" }, stages),
+    gone.length ? el("div", { class: "gone" }, el("div", { class: "ideas-head", text: "Rows taken out (examples)" }),
+      gone.map((r) => el("div", { class: "gone-row" },
+        el("span", { class: "gone-vals", text: r.values.join("  ·  ") }),
+        el("span", { class: "gone-why", text: `line ${n(r.row)} of the file · ${r.why}` })))) : null);
 }
 
 // One strip per column, first row on the left, last row on the right: a mark wherever values were changed,
@@ -838,9 +848,19 @@ function cleaning() {
       yes.onclick = () => { setAnswer(x.id, "yes"); yes.classList.add("on"); no.classList.remove("on"); };
       no.onclick = () => { setAnswer(x.id, "no"); no.classList.add("on"); yes.classList.remove("on"); };
       return el("div", { class: "decision" },
-        el("div", { class: "dt", style: "display:flex;gap:8px;justify-content:space-between" }, el("span", { text: x.question }),
+        el("div", { class: "dt", style: "display:flex;gap:8px;justify-content:space-between" },
+          el("span", { text: (x.examples || []).length ? x.question.replace(/\s*\((data row|e\.g\.)[^()]*\)/, "") : x.question }),
           flagBtn({ kind: "decision", id: x.id, label: `the proposed fix “${x.question}”` }, { question: x.question, why: x.why, answer: S.answers[x.id] ?? null })),
-        el("div", { class: "dw", text: "Why: " + x.why }), el("div", { class: "yesno" }, yes, no));
+        el("div", { class: "dw", text: "Why: " + x.why }),
+        (x.examples || []).length ? el("div", { class: "proposal" },
+          el("div", { class: "ph" }, el("span", { text: `If you say yes${x.count > x.examples.length ? ` (showing ${x.examples.length} of ${n(x.count)})` : ""}` }),
+            el("span", { text: `in “${x.column}”` })),
+          x.examples.map((e) => el("div", { class: "prow" },
+            el("span", { class: "r", text: `row ${n(e.row)}` }),
+            el("span", { class: "chip old", text: shown(e.before) }),
+            el("span", { class: "arrow", text: "→" }),
+            el("span", { class: "chip new", text: shown(e.after) })))) : null,
+        el("div", { class: "yesno" }, yes, no));
     }),
     el("div", { style: "padding:14px 22px;border-top:1px solid var(--line-2);display:flex;justify-content:flex-end;gap:12px;align-items:center" },
       pending.length ? el("span", { class: "muted small", text: `${pending.length} not answered yet — left unchanged` }) : null,
@@ -854,16 +874,16 @@ function cleaning() {
       return el("details", { class: "fix" },
         el("summary", {}, el("span", { class: `ic k-${k}`, title: FIX_KIND[k][0] }, icon("check", 14)),
           el("span", { class: "what" }, el("b", { text: g.column }), " — ", fixSentence(g),
-            e0 ? el("span", { class: "inline-ex" }, el("span", { class: "b", text: e0.before === "" ? "(empty)" : e0.before }),
-              el("span", { class: "arrow", text: " → " }), el("span", { class: "a", text: e0.after === "" ? "(empty)" : e0.after })) : null),
+            e0 ? el("span", { class: "inline-ex" }, el("span", { class: "b", text: shown(e0.before) }),
+              el("span", { class: "arrow", text: " → " }), el("span", { class: "a", text: shown(e0.after) })) : null),
           el("span", { style: "display:flex;gap:6px;align-items:center" }, el("span", { class: "badge", text: n(g.count) }),
             flagBtn({ kind: "fix", id: `${g.column}|${g.rule}`, label: `the fix on “${g.column}”: ${fixSentence(g)}` }, { group: g })),
           el("span", { class: "chev" }, icon("chevron", 16))),
         el("div", { class: "examples" },
           g.mapping ? el("div", { class: "muted small", style: "padding:6px 0", text: "Each spelling always becomes the same value:" }) : null,
           g.examples.map((e) => el("div", { class: "ex" },
-            el("span", { class: "b", text: e.before === "" ? "(empty)" : e.before }), el("span", { class: "arrow", text: "→" }),
-            el("span", { class: "a", text: e.after === "" ? "(empty)" : e.after }),
+            el("span", { class: "b", text: shown(e.before) }), el("span", { class: "arrow", text: "→" }),
+            el("span", { class: "a", text: shown(e.after) }),
             el("span", { class: "r", text: e.row ? `row ${n(e.row)}` : "" })))));
     }) : el("div", { class: "empty-note", text: "Nothing needed fixing." }));
 
@@ -886,28 +906,58 @@ function cleaning() {
   return el("div", { class: "stack" },
     pageHead("Cleaning", "Your original file is never changed. Every fix is listed, and anything that needs judgement waits for your OK."),
     S.lastChange && S.lastChange.view === "cleaning" ? changeCard(S.lastChange) : null,
-    banner, decisions, unclear, rowJourney(d), whereChanges(d), fixes, shape, flags, tablePreview());
+    banner, decisions, unclear, tablePreview(), rowJourney(d), whereChanges(d), fixes, shape, flags);
 }
 
+// The table three ways: before -> after in each changed cell (the default), the cleaned table alone, or the
+// file as it was read.
+const TABLE_MODES = [["diff", "Before → after"], ["clean", "Cleaned table"], ["orig", "Your file as it was"]];
+
 function tablePreview() {
-  const d = S.data, prev = d.preview;
-  const changedRows = new Set(Object.keys(d.changed).map(Number));
-  const rows = prev.rows.map((r, i) => [i, r]).filter(([i]) => !S.onlyChanged || changedRows.has(i));
+  const d = S.data, prev = d.preview, mode = S.tableMode || "diff";
+  const flagged = {};
+  for (const f of d.flags) if (f.row < prev.rows.length) (flagged[f.row] ||= {})[f.column] = f.evidence;
+  const marked = new Set([...Object.keys(d.changed).map(Number), ...Object.keys(flagged).map(Number)]);
   const used = new Set(Object.values(d.changed).flatMap((r) => Object.values(r).map((c) => kindOf(c[2]))));
-  const toggle = el("label", { class: "toggle" }, el("input", { type: "checkbox", checked: S.onlyChanged,
-    onchange: (e) => { S.onlyChanged = e.target.checked; render(); } }), "Only rows that changed");
-  return el("div", { class: "card" },
-    el("div", { class: "card-head" }, el("h3", { text: "The cleaned table" }),
-      el("div", { style: "display:flex;gap:16px;align-items:center;flex-wrap:wrap" },
-        el("span", { class: "muted small", text: `First ${n(prev.rows.length)} of ${n(prev.total)} rows · coloured = changed (point at it for the old value)` }), toggle)),
-    used.size ? el("div", { class: "legend-row" }, legend(Object.keys(FIX_KIND).filter((k) => used.has(k)))) : null,
-    rows.length ? el("div", { class: "tablewrap" }, el("table", {},
+  const onlyMarked = mode === "diff" ? !S.showAllRows : false;
+  const seg = el("div", { class: "seg tight" }, TABLE_MODES.map(([k, label]) => el("button", { class: k === mode ? "on" : "", text: label,
+    onclick: () => { S.tableMode = k; render(); } })));
+  const toggle = mode === "diff" ? el("label", { class: "toggle" }, el("input", { type: "checkbox", checked: !!S.showAllRows,
+    onchange: (e) => { S.showAllRows = e.target.checked; render(); } }), "Show unchanged rows too") : null;
+
+  let body, note;
+  if (mode === "orig") {
+    const o = d.original;
+    note = `First ${n(o.rows.length)} rows exactly as read from the file, before any cleaning`;
+    body = el("table", {}, el("thead", {}, el("tr", {}, el("th", { text: "#" }), o.columns.map((h) => el("th", { text: h })))),
+      el("tbody", {}, o.rows.map((r, i) => el("tr", {}, el("td", { class: "rownum", text: i + 1 }), r.map((v) => el("td", { text: v, title: v }))))));
+  } else {
+    const rows = prev.rows.map((r, i) => [i, r]).filter(([i]) => !onlyMarked || marked.has(i));
+    note = mode === "diff" ? (onlyMarked ? `${n(rows.length)} of the first ${n(prev.rows.length)} rows had something changed or flagged` : `First ${n(prev.rows.length)} of ${n(prev.total)} rows`)
+      : `First ${n(prev.rows.length)} of ${n(prev.total)} rows · coloured = changed (point at it for the old value)`;
+    body = rows.length ? el("table", { class: mode === "diff" ? "difftable" : "" },
       el("thead", {}, el("tr", {}, el("th", { text: "#" }), prev.columns.map((h) => el("th", { text: h })))),
       el("tbody", {}, rows.map(([i, r]) => el("tr", {}, el("td", { class: "rownum", text: i + 1 }), r.map((v, j) => {
-        const ch = (d.changed[String(i)] || {})[prev.columns[j]];
-        return el("td", { class: (ch ? `changed k-${kindOf(ch[2])} ` : "") + (/^-?[\d.,]+$/.test(v) ? "num" : ""),
-          title: ch ? `Was “${ch[0] || "(empty)"}” — ${FIX_KIND[kindOf(ch[2])][0].toLowerCase()}` : v, text: v });
-      })))))) : el("div", { class: "empty-note", text: "No changed rows among the rows shown." }));
+        const col = prev.columns[j], ch = (d.changed[String(i)] || {})[col], fl = (flagged[i] || {})[col];
+        const num = /^-?[\d.,]+$/.test(v) ? "num" : "";
+        const flagTitle = fl ? `Flagged, not changed: ${fl}` : null;
+        if (!ch) return el("td", { class: `${num}${fl ? " flagcell" : ""}`, title: flagTitle || v, text: v });
+        const k = kindOf(ch[2]);
+        if (mode === "clean") return el("td", { class: `changed k-${k} ${num}`, title: `Was “${ch[0] || "(empty)"}” — ${FIX_KIND[k][0].toLowerCase()}`, text: v });
+        return el("td", { class: `diffcell k-${k} ${num}${fl ? " flagcell" : ""}`, title: `${FIX_KIND[k][0]}${fl ? ". " + flagTitle : ""}` },
+          el("div", { class: "old", text: shown(ch[0]) }),
+          el("div", { class: "new", text: shown(v) }));
+      }))))) : null;
+  }
+  return el("div", { class: "card" },
+    el("div", { class: "card-head" }, el("h3", { text: "The table, before and after" }), seg),
+    el("div", { class: "legend-row" }, el("div", { style: "display:flex;gap:18px;flex-wrap:wrap;align-items:center;justify-content:space-between" },
+      el("div", { style: "display:flex;gap:18px;flex-wrap:wrap;align-items:center" },
+        mode === "diff" ? el("span", { class: "diffkey" }, el("span", { class: "old", text: "old" }), " → ", el("span", { class: "new", text: "new" })) : null,
+        mode !== "orig" && used.size ? legend(Object.keys(FIX_KIND).filter((k) => used.has(k))) : null,
+        mode !== "orig" && Object.keys(flagged).length ? el("span", { class: "lg" }, el("span", { class: "sw flagsw" }), "Flagged, not changed") : null),
+      el("span", { class: "muted small" }, note, toggle ? " · " : "", toggle))),
+    body ? el("div", { class: "tablewrap" }, body) : el("div", { class: "empty-note", text: "Nothing was changed or flagged in the first rows. Tick “Show unchanged rows too” to see them." }));
 }
 
 // ================================================================ 5. download
