@@ -19,7 +19,8 @@ def summary(featured) -> dict:
     made = {}
     for c in featured.table.columns:
         made.setdefault(_source(c, featured.recipe), []).append(c)
-    plan = [{**{k: v for k, v in p.items() if k != "spec"}, "features": made.get(p["column"], [])} for p in featured.plan]
+    plan = [{**{k: v for k, v in p.items() if k != "spec"}, "features": made.get(p["column"], []),
+             **({"split_kind": p["spec"]["kind"]} if p.get("spec") else {})} for p in featured.plan]
     out = {"schema_version": SCHEMA_VERSION, "created": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
            "file": {k: featured.cleaned.intake["file"][k] for k in ("name", "path", "sha256")},
            "target": featured.target_name, "rows": int(len(featured.table)), "features": int(featured.table.shape[1]),

@@ -123,7 +123,9 @@ def _typos(out, record):
             candidates = set().union(*(index.get(d, ()) for d in _deletions(low, limit)))
             near = [f for f in candidates if counts[f] >= 5 * n
                     and _distance(low, f.casefold(), limit) <= limit
-                    and re.sub(r"\d", "", low) != re.sub(r"\d", "", f.casefold())]   # codes differ in digits
+                    and re.findall(r"\d+", low) == re.findall(r"\d+", f.casefold())]
+            # A different number is a different fact, never a misspelling: '66 Covered' is not '6 Covered,',
+            # and codes one digit apart ('A12', 'A13') are different codes.
             if len(near) != 1:
                 continue                                   # none, or ambiguous between two
             places = places if places is not None else place_names()
@@ -141,6 +143,11 @@ def _typos(out, record):
                          f"almost the same", f"typo:{col}:{rare}")
 
 
+SKIP_PROSE = True
+PROSE_LENGTH = 50              # average characters (listing titles 60, descriptions 398; names and codes far less)
+PROSE_DISTINCT = 0.1           # and this share of rows different (a repeated label like measure_name: 6%)
+
+
 def _entity_conflicts(out, record=None):
     frame = out.frame
     n = len(frame)
@@ -151,9 +158,14 @@ def _entity_conflicts(out, record=None):
     # Free text and columns that hardly repeat can't decide anything; skipping them before any grouping
     # keeps big tables fast (a 500-character description, unique per row, was most of the time).
     distinct = {c: frame[c].nunique() for c in frame.columns}
-    prose = {c for c in frame.columns if record and _meaning(out, record, c)[0] == "text"}
+    # Free text only: long AND mostly different per row (a listing's description). A long label repeated
+    # across rows ('Heart Attack Patients Given Aspirin at Arrival') is a category, and it decides things.
+    prose = {c for c in frame.columns if SKIP_PROSE and frame[c].dtype == object
+             and frame[c].dropna().astype(str).head(2000).str.len().mean() >= PROSE_LENGTH
+             and distinct[c] >= PROSE_DISTINCT * max(1, frame[c].notna().sum())}
     usable = {c for c in frame.columns if c not in personal and c not in prose and 2 <= distinct[c] <= 0.5 * n}
-    keyish = [c for c in keyish if c in usable]
+    measures = {c for c in frame.columns if record and _meaning(out, record, c)[0] in ("measure", "currency", "count", "percentage")}
+    keyish = [c for c in keyish if c in usable and c not in measures]   # a measurement (price per sqft) decides nothing
     cats = [c for c in frame.columns if frame[c].dtype == object and c in usable]   # never propose names
     seen = {(p["row"], p["column"]) for p in out.proposals}
     memo = {}

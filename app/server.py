@@ -302,6 +302,16 @@ def features_page(f) -> dict:
     stats = {c: {"min": float(t[c].min()), "max": float(t[c].max()), "mean": float(t[c].mean()),
                  "yesno": bool(set(t[c].dropna().unique()) <= {0.0, 1.0})} for c in t.columns}
     head = t.head(40)
+    # One real example per column: a row where the column has a value, and what its features became there.
+    src = f.cleaned.frame.reset_index(drop=True)
+    for item in s["plan"]:
+        col, feats = item["column"], item["features"]
+        filled = src[col].notna() & src[col].astype(str).str.strip().ne("")
+        if not filled.any():
+            continue
+        good = filled & (t[feats].sum(axis=1) > 0) if feats else filled     # one that shows something
+        i = int((good if good.any() else filled).idxmax())
+        item["example"] = {"value": _str(src[col].iloc[i]), "features": {c: float(t[c].iloc[i]) for c in feats}}
     return {"target": f.target_name, "rows": int(len(t)), "features": int(t.shape[1]), "train": int(len(f.train)),
             "test": int(len(f.test)), "split": f.split, "notes": f.notes, "plan": s["plan"], "stats": stats,
             "preview": {"columns": list(head.columns), "rows": [[None if pd.isna(v) else float(v) for v in r] for r in head.itertuples(index=False)]}}

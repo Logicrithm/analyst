@@ -57,7 +57,8 @@ def test_page_data_is_grouped_and_uses_page_names():
 def test_saving_writes_the_files_and_links_to_them():
     d = server.analyze(str(FILES / "c04_categories.csv"), None, {}, save=True)
     names = [f["name"] for f in d["saved"]["files"]]
-    assert names == ["table.csv", "table.parquet", "changes.csv", "cleaning.json", "intake.json", "exploration.json"]
+    assert names == ["table.csv", "table.parquet", "changes.csv", "cleaning.json", "intake.json", "exploration.json",
+                     "features.parquet", "recipe.json", "features.json"]
     assert all((Path(d["saved"]["folder"]) / n).exists() for n in names)
 
 

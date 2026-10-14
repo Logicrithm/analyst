@@ -161,9 +161,12 @@ def convert_types(out, record: dict) -> None:
         present = {t for t, m in zip(text, missing) if not m}
         # A few words with no digits among numbers ('Call for Price' among '85 Lac') are placeholders:
         # judged without them, and if the column is numbers they mean "no value".
-        words = set() if said.get(f"missing:{name}") == "no" else {
+        # Only in a column Part 1 judged to hold amounts: elsewhere a word can be a real value.
+        words = set() if said.get(f"missing:{name}") == "no" or info["meaning"] not in NUMERIC_MEANINGS else {
             v for v in present if _placeholder(v) and parse_number(v) is None and parse_open(v) is None
-            and parse_bool(v) is None}                    # 'Yes'/'No' among 1/0 are answers, not placeholders
+            and parse_bool(v) is None                    # 'Yes'/'No' among 1/0 are answers, not placeholders
+            and set(re.findall(r"[a-z]+", v.lower())) & NO_VALUE_WORDS}   # 'Call for Price', 'Price on request'
+
         in_rows = sum(1 for t, m in zip(text, missing) if not m and t in words)
         kept = sum(1 for m in missing if not m) or 1
         # Only a few, and a small minority of rows: two thirds 'abc' is a text column, not numbers.
@@ -272,6 +275,9 @@ def convert_types(out, record: dict) -> None:
 
 MAX_MAPPING = 20
 MAX_PLACEHOLDERS = 3
+# Words of a phrase that stands in for a missing amount ('Call for Price', 'On request', 'Not disclosed').
+NO_VALUE_WORDS = {"call", "contact", "request", "price", "negotiable", "disclosed", "available", "applicable",
+                  "unknown", "pending", "tbd", "tba", "confirm", "enquire", "ask"}
 MAX_PLACEHOLDER_SHARE = 0.2
 
 
