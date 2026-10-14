@@ -178,8 +178,11 @@ function typeBadge(c) {
 }
 function fmtNum(v, unit) {
   if (v === null || v === undefined) return "–";
-  const s = Math.abs(v) >= 1e7 ? (v / 1e7).toLocaleString("en-IN", { maximumFractionDigits: 2 }) + " Cr"
-    : Number(v).toLocaleString("en-IN", { maximumFractionDigits: Math.abs(v) < 10 ? 2 : 1 });
+  const a = Math.abs(v);
+  // Rupees read in lakh and crore (₹78 L, ₹4.2 Cr); other big numbers keep the crore shorthand only.
+  const s = a >= 1e7 ? (v / 1e7).toLocaleString("en-IN", { maximumFractionDigits: 2 }) + " Cr"
+    : unit === "INR" && a >= 1e5 ? (v / 1e5).toLocaleString("en-IN", { maximumFractionDigits: 2 }) + " L"
+    : Number(v).toLocaleString("en-IN", { maximumFractionDigits: a < 10 ? 2 : 1 });
   if (unit && CURRENCY[unit]) return CURRENCY[unit] + s;
   if (unit === "%") return s + "%";
   return unit ? `${s} ${unit}` : s;
@@ -682,7 +685,7 @@ function keyCard(c) {
   }
   const card = el("div", { class: "keycard", tabindex: 0, role: "button", title: "Open the column",
     onclick: () => openColumn(c), onkeydown: (e) => { if (e.key === "Enter") openColumn(c); } },
-    el("div", { class: "kc-top" }, el("span", { class: "kc-name", text: c.name }), typeBadge(c)),
+    el("div", { class: "kc-top" }, el("span", { class: "kc-name", text: titleOf(c), title: c.name }), typeBadge(c)),
     el("div", { class: "kc-big", text: big }), sub ? el("div", { class: "kc-sub", text: sub }) : null,
     body ? el("div", { class: "kc-body", onclick: (e) => e.stopPropagation() }, body) : null);
   return card;
@@ -736,6 +739,8 @@ function overview() {
     keys.length ? el("div", {},
       el("div", { class: "section-head" }, el("h3", { text: "Key columns at a glance" }), el("span", { class: "muted small", text: "Point at a chart for numbers · click a card for everything" })),
       el("div", { class: "keygrid" }, keys.map(keyCard))) : null,
+
+    columnList(cols),
 
     asks.length ? el("div", { class: "card" },
       el("div", { class: "card-head" }, el("h3", { text: "Questions this data could answer" }), el("span", { class: "muted small", text: "Pick one to make it your goal" })),
@@ -1068,6 +1073,113 @@ function legend(kinds) {
     el("span", { class: "sw", style: `background:${kindColor(k)}` }), FIX_KIND[k][0])));
 }
 
+// ---------------------------------------------------------------- each column in one plain sentence
+
+// The title a person knows: the header as written in their file ('Amount(in rupees)'), not our code name.
+const titleOf = (c) => typeof c.source === "string" && c.source.trim() ? c.source.trim()
+  : Array.isArray(c.source) ? `${c.name} (from ${c.source.length} columns)` : c.name;
+
+function columnSentence(c) {
+  const p = c.profile, t = typeOf(c), u = c.unit;
+  if (!p.n) return "Empty in every row.";
+  const empty = p.missing_share >= 0.05 ? ` ${pct(p.missing_share)} of rows are empty.` : "";
+  const top = (k) => (p.most_common || []).slice(0, k).map((x) => q(String(x.value))).join(", ");
+  if (t.family === "personal") return `Personal information (${t.label.toLowerCase()})${c.masked ? ", hidden as codes in the cleaned file" : ""}.${empty}`;
+  if (t.family === "id") return `An identifier: it names each row, so it holds no amounts to add up.${empty}`;
+  if (p.type === "date") return `Dates from ${niceDate(p.first)} to ${niceDate(p.last)} (${spanText(p.span_days)}).${empty}`;
+  if (p.type === "yes/no" || t.meaning === "boolean") return `Yes or no: yes for ${pct(p.true_share ?? p.mean ?? 0)} of rows.${empty}`;
+  if (p.type === "number" && !p.note) {
+    const what = { currency: "Money", percentage: "A percentage", count: "A count" }[t.meaning] || (u ? `A measurement in ${u}` : "A number");
+    return `${what}: usually ${fmtNum(p.median, u)}, from ${fmtNum(p.min, u)} to ${fmtNum(p.max, u)}.${empty}`;
+  }
+  if (t.meaning === "ordinal" && c.levels) return `Ranked: ${c.levels.join(" < ")}.${empty}`;
+  if (t.family === "text") {
+    const ex = String(((p.most_common || [])[0] || {}).value || "");
+    return `Free text, such as ${q(ex.length > 60 ? ex.slice(0, 57).trimEnd() + "…" : ex)}.${empty}`;
+  }
+  if (p.distinct === 1) return `The same value in every row: ${top(1)}.${empty}`;
+  return `One of ${n(p.distinct)} kinds${p.most_common && p.most_common.length ? `, most often ${top(3)}` : ""}.${empty}`;
+}
+
+function columnList(cols) {
+  return el("div", { class: "card" },
+    el("div", { class: "card-head" }, el("h3", { text: "What each column holds" }), el("span", { class: "muted small", text: "Click one for its chart and details" })),
+    el("div", { class: "clist" }, cols.map((c) => el("button", { class: "citem", onclick: () => openColumn(c) },
+      el("span", { class: "dot", style: `background:var(--fam-${typeOf(c).family})` }),
+      el("span", { class: "ci-title" }, el("b", { text: titleOf(c) }), titleOf(c) !== c.name ? el("span", { class: "ci-code", text: c.name }) : null),
+      el("span", { class: "ci-what", text: columnSentence(c) })))));
+}
+
+// ---------------------------------------------------------------- decisions: what would change, highlighted
+
+// Split two spellings into [same start, the part that differs, same end], to highlight just the difference.
+function diffParts(a, b) {
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  let j = 0;
+  while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+  return [[a.slice(0, i), a.slice(i, a.length - j), a.slice(a.length - j)], [b.slice(0, i), b.slice(i, b.length - j), b.slice(b.length - j)]];
+}
+function marked(parts, cls) {
+  return el("span", { class: `dv ${cls}` }, parts[0], parts[1] ? el("mark", { text: parts[1] }) : null, parts[2]);
+}
+
+function decisionTitle(x) {
+  const k = x.count || (x.examples || []).length || 1, col = q(x.column || "");
+  if (x.id.startsWith("typo:")) {
+    const e = (x.examples || [])[0];
+    return ["Fix a likely misspelling", e ? `Change ${q(e.before)} to ${q(e.after)} in ${col}` : `In ${col}`];
+  }
+  if (x.id.startsWith("typos:")) return [`Fix ${plural(k, "likely misspelling", "likely misspellings")}`, `Rare spellings in ${col} that look like slips of common ones`];
+  if (x.id.startsWith("impossible")) return [`Empty ${plural(k, "value that can't be right", "values that can't be right")}`, `In ${col}: if you say yes, these are left empty in the cleaned file`];
+  if (x.id.startsWith("entity")) {
+    const [a] = (x.id.split(":")[1] || "").split("->");
+    return [`Correct ${plural(k, "value that disagrees", "values that disagree")} with the rest`, `Every other row with the same ${q(a)} has a different ${col}`];
+  }
+  return [x.question, ""];
+}
+
+function decisionCard(x) {
+  const cur = S.answers[x.id];
+  const [title, sub] = decisionTitle(x);
+  const yes = el("button", { class: "yes" + (cur === "yes" ? " on" : "") }, icon("check", 14), "Yes, fix it");
+  const no = el("button", { class: "no" + (cur === "no" ? " on" : "") }, icon("x", 14), "No, leave it");
+  const card = el("div", { class: "dcard" + (cur ? ` decided ${cur}` : "") });
+  yes.onclick = () => { setAnswer(x.id, "yes"); yes.classList.add("on"); no.classList.remove("on"); card.className = "dcard decided yes"; };
+  no.onclick = () => { setAnswer(x.id, "no"); no.classList.add("on"); yes.classList.remove("on"); card.className = "dcard decided no"; };
+  const ex = x.examples || [];
+  fill(card,
+    el("div", { class: "dc-head" },
+      el("span", { class: "dc-icon" }, icon(x.id.startsWith("impossible") ? "alert" : "check", 16)),
+      el("div", { class: "dc-titles" }, el("div", { class: "dc-title", text: title }), sub ? el("div", { class: "dc-sub", text: sub }) : null),
+      el("span", { class: "badge", text: plural(x.count || ex.length || 1, "row", "rows") }),
+      flagBtn({ kind: "decision", id: x.id, label: `the proposed fix “${title}”` }, { question: x.question, why: x.why, answer: S.answers[x.id] ?? null })),
+    ex.length ? el("div", { class: "dc-ba" },
+      el("div", { class: "dc-ba-head" }, el("span", { text: "Row" }), el("span", { text: "Now" }), el("span"), el("span", { text: "After the fix" })),
+      ex.map((e) => {
+        const [b, a] = e.after === "" ? [[e.before, "", ""], ["", "", ""]] : diffParts(String(e.before), String(e.after));
+        return el("div", { class: "dc-ba-row" }, el("span", { class: "muted small", text: n(e.row) }), marked(b, "before"),
+          el("span", { class: "dc-arrow", text: "→" }), e.after === "" ? el("span", { class: "dv after empty", text: "(left empty)" }) : marked(a, "after"));
+      }),
+      x.count > ex.length ? el("div", { class: "muted small dc-more", text: `…and ${n(x.count - ex.length)} more like these` }) : null) : null,
+    el("details", { class: "dc-why" }, el("summary", { text: "Why I think so" }), el("p", { text: cap(x.why) }),
+      el("p", { class: "muted small", text: x.question })),
+    el("div", { class: "yesno" }, yes, no));
+  return card;
+}
+
+function decisionsCard(d) {
+  if (!d.decisions.length) return null;
+  const pending = d.decisions.filter((x) => !(x.id in S.answers));
+  return el("div", { class: "card" },
+    el("div", { class: "card-head" }, el("h3", { text: "Needs your decision" }),
+      el("span", { class: "muted small", text: "Nothing here changes unless you say yes" })),
+    el("div", { class: "dlist" }, d.decisions.map(decisionCard)),
+    el("div", { class: "card-foot" },
+      pending.length ? el("span", { class: "muted small", text: `${pending.length} not decided yet — left as they are` }) : null,
+      el("button", { class: "btn", text: "Apply my decisions", onclick: () => applyAnswers([...S.pending]) })));
+}
+
 const CLEAN_TABS = [["table", "Before → after"], ["where", "Where in the file"], ["rows", "Rows"], ["fixes", "Every fix"], ["flags", "Flagged"]];
 
 function cleaning() {
@@ -1104,35 +1216,6 @@ function cleaning() {
     d.unclear.length ? el("div", { class: "alert warn" }, el("b", { text: "Couldn't tell which value is wrong: " }),
       d.unclear.map((u) => `row ${u.row}, ${u.column}`).join("; "), ". These are left as they are.") : null,
     el("div", { class: "card" }, tabs, body));
-}
-
-function decisionsCard(d) {
-  if (!d.decisions.length) return null;
-  const pending = d.decisions.filter((x) => !(x.id in S.answers));
-  return el("div", { class: "card" },
-    el("div", { class: "card-head" }, el("h3", { text: "Needs your decision" }),
-      el("span", { class: "muted small", text: "Nothing here changes unless you say yes" })),
-    d.decisions.map((x) => {
-      const cur = S.answers[x.id];
-      const yes = el("button", { class: "yes" + (cur === "yes" ? " on" : ""), text: "Yes, fix it" });
-      const no = el("button", { class: "no" + (cur === "no" ? " on" : ""), text: "No, leave it" });
-      yes.onclick = () => { setAnswer(x.id, "yes"); yes.classList.add("on"); no.classList.remove("on"); };
-      no.onclick = () => { setAnswer(x.id, "no"); no.classList.add("on"); yes.classList.remove("on"); };
-      return el("div", { class: "decision" },
-        el("div", { class: "dt" }, el("span", { text: (x.examples || []).length ? x.question.replace(/\s*\((data row|e\.g\.)[^()]*\)/, "") : x.question }),
-          flagBtn({ kind: "decision", id: x.id, label: `the proposed fix “${x.question}”` }, { question: x.question, why: x.why, answer: S.answers[x.id] ?? null })),
-        el("div", { class: "dw", text: cap(x.why) }),
-        (x.examples || []).length ? el("div", { class: "proposal" },
-          el("div", { class: "ph" }, el("span", { text: `If you say yes${x.count > x.examples.length ? ` (showing ${x.examples.length} of ${n(x.count)})` : ""}` }),
-            el("span", { text: `in “${x.column}”` })),
-          x.examples.map((e) => el("div", { class: "prow" }, el("span", { class: "r", text: `row ${n(e.row)}` }),
-            el("span", { class: "chip old", text: shown(e.before) }), el("span", { class: "arrow", text: "→" }),
-            el("span", { class: "chip new", text: shown(e.after) })))) : null,
-        el("div", { class: "yesno" }, yes, no));
-    }),
-    el("div", { class: "card-foot" },
-      pending.length ? el("span", { class: "muted small", text: `${pending.length} not decided yet — left unchanged` }) : null,
-      el("button", { class: "btn", text: "Apply my decisions", onclick: () => applyAnswers([...S.pending]) })));
 }
 
 // Rows in, what took rows away, rows out; the rows taken out shown crossed out.
@@ -1448,8 +1531,8 @@ function findings() {
 
 // ================================================================ 6. features (Part 4)
 
-const HOW_WORDS = { number: "Number, as it is", yesno: "Yes / no → 1 / 0", date: "Date → year, month, weekday, age",
-  onehot: "One yes/no column per kind", frequency: "How common each kind is", split: "Split into its parts" };
+const HOW_WORDS = { number: "A number: used as it is", yesno: "Yes / no: becomes 1 / 0", date: "A date: year, month, weekday, age",
+  onehot: "A few kinds: one yes/no column each", frequency: "Many kinds: how common each is", split: "Several facts in one cell: split apart" };
 
 const slugOf = (t) => String(t).toLowerCase().replace(/[^0-9a-z]+/g, "_").replace(/^_+|_+$/g, "") || "x";
 function featureChip(name, st, base) {
@@ -1471,15 +1554,37 @@ function features() {
   const used = x.plan.filter((p) => p.use === "feature"), out = x.plan.filter((p) => p.use === "left out");
   const target = x.plan.find((p) => p.use === "target");
   const leakNotes = x.notes.filter((n) => n.startsWith("Held out"));
+  // A real example: the cell as written, and the numbers it became. One-hot: only the kind that is 1.
+  const asText = (v) => /^-?\d+(\.\d+)?$/.test(String(v)) ? fmt(Number(v)) : shown(v);
+  const exampleOf = (p, partsOnly) => {
+    const e = p.example;
+    if (!e || p.use !== "feature") return null;
+    const base = slugOf(p.column);
+    let parts = Object.entries(e.features);
+    if (p.how === "onehot") parts = parts.filter(([, v]) => v === 1);
+    if (p.how === "frequency") parts = parts.filter(([k]) => k.endsWith("__freq"));
+    parts = parts.filter(([k, v]) => !k.endsWith("__missing") || v === 1).slice(0, 5);
+    const label = (k) => k.endsWith("__freq") ? "how common:" : k.endsWith("__missing") ? "was it empty?"
+      : (k !== base && k.startsWith(base) ? k.slice(base.length) : k).replace(/^_+/, "").replace(/__/g, " · ").replace(/_/g, " ") || "value";
+    const yesno = (k) => p.how === "onehot" || /__missing$/.test(k) || (x.stats[k] && x.stats[k].yesno && p.how === "split");
+    const val = (k, v) => k.endsWith("__freq") ? `${pct(v)} of rows` : yesno(k) ? (v === 1 ? "yes" : "no") : fmt(v);
+    const head = partsOnly ? [] : [el("span", { class: "chip old nostrike", text: asText(e.value).slice(0, 60) }), el("span", { class: "dc-arrow", text: "→" })];
+    return el("div", { class: "fm-ex" }, ...head,
+      parts.length ? parts.map(([k, v]) => el("span", { class: "fm-exv" }, el("span", { class: "muted", text: label(k) + " " }), el("b", { text: val(k, v) })))
+        : el("span", { class: "muted small", text: "all zero (a rare kind, counted as other)" }));
+  };
   const row = (p) => {
     const base = slugOf(p.column);
     return el("div", { class: "fmap-row" + (p.use === "left out" ? " out" : p.use === "target" ? " target" : "") },
-      el("div", { class: "fm-col" }, el("b", { text: p.column }), el("span", { class: "muted small", text: p.use === "feature" ? HOW_WORDS[p.how] || p.how : p.use === "target" ? "the outcome" : "left out" })),
+      el("div", { class: "fm-col" }, el("b", { text: p.column }), el("span", { class: "muted small", text: p.use === "feature" ? HOW_WORDS[p.how] || p.how : p.use === "target" ? "what to predict" : "left out" })),
       el("span", { class: "fm-arrow", "aria-hidden": "true" }, p.use === "feature" ? "→" : p.use === "target" ? "◎" : "✕"),
       el("div", { class: "fm-out" }, p.use === "feature"
-        ? el("div", { class: "fchips" }, p.features.map((f) => featureChip(f, x.stats[f], base)))
+        ? el("div", {}, exampleOf(p), el("div", { class: "fchips" }, p.features.map((f) => featureChip(f, x.stats[f], base))))
         : el("span", { class: "fm-why", text: cap(p.why) })));
   };
+  // The clearest example first: a cell holding two facts ('3 out of 4'), then counts, options, a few kinds.
+  const demo = ["position_of", "counts_by", "options"].map((k) => used.find((p) => p.how === "split" && p.split_kind === k && p.example)).find(Boolean)
+    || used.find((p) => p.how === "onehot" && p.example) || used.find((p) => p.example);
   return el("div", { class: "stack" },
     pageHead("Features", "Your columns turned into numbers a model can learn from. Every step is learned from the training rows only, and saved so it can be repeated on new data."),
     el("div", { class: "card fhero" },
@@ -1493,8 +1598,20 @@ function features() {
       el("div", { class: "fhero-nums" },
         el("div", {}, el("div", { class: "fhero-num", text: n(x.features) }), el("div", { class: "fhero-cap", text: "features" })),
         el("div", {}, el("div", { class: "fhero-num second", text: n(out.length) }), el("div", { class: "fhero-cap", text: "left out" })))),
-    leakNotes.length ? el("div", { class: "alert warn" }, el("b", { text: "Likely leak held out. " }),
-      leakNotes.map((t) => el("div", { text: t.replace(/^Held out /, "") }))) : null,
+    el("div", { class: "card explain" },
+      el("div", { class: "card-head" }, el("h3", { text: "What is a feature?" })),
+      el("div", { class: "pad" },
+        el("p", { class: "prose", text: "A model can only learn from numbers. So each column of your file is turned into one or more columns of numbers: those are the features. A rule decides how, from what the column holds:" }),
+        demo ? el("div", { class: "explain-flow" },
+          el("div", { class: "ef-box" }, el("div", { class: "ef-k", text: `Your file · ${demo.column}` }), el("div", { class: "ef-v", text: asText(demo.example.value).slice(0, 40) })),
+          el("span", { class: "ef-arrow", text: "→" }),
+          el("div", { class: "ef-box rule" }, el("div", { class: "ef-k", text: "The rule" }), el("div", { class: "ef-v small", text: HOW_WORDS[demo.how] || demo.how })),
+          el("span", { class: "ef-arrow", text: "→" }),
+          el("div", { class: "ef-box out" }, el("div", { class: "ef-k", text: "Numbers for the model" }), exampleOf(demo, true))) : null,
+        el("p", { class: "muted small", style: "margin-top:12px", text: "Below, every column with a real example from your data. Columns that would mislead a model (IDs, free text, personal details, or anything that gives the answer away) are left out, with the reason." }))),
+    leakNotes.length ? el("div", { class: "alert warn" }, el("b", { text: "Left out because it gives the answer away" }),
+      out.filter((p) => p.why.startsWith("likely leak")).map((p) => el("div", { style: "margin-top:4px" },
+        el("b", { text: `${p.column}: ` }), p.why.replace(/^likely leak: /, "").replace(/\.$/, "") + "."))) : null,
     x.notes.filter((t) => !t.startsWith("Held out")).map((t) => el("div", { class: "alert warn", text: t })),
     el("div", { class: "card" },
       el("div", { class: "card-head" }, el("h3", { text: "From your columns to features" }), el("span", { class: "muted small", text: "Point at a feature for its numbers" })),

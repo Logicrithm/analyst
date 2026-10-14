@@ -557,6 +557,19 @@ The exam result above stands as it was. These came from a real 187,531-row prope
       40+ characters), free text and never-repeating columns skip the value-disagreement check, a phone number
       is never longer than 24 characters
 - [x] Checked after: 631 tests pass; the clean suite has no line worse than its baseline
+- [x] From the owner's feedback (2026-10-14): '66 Covered' was proposed as a typo of '6 Covered,'. Now a value
+      whose numbers differ is never a misspelling. 'Values that disagree' on his file: 112 proposals, nearly all
+      noise ('price per sqft decides ownership', 'title decides furnishing'). Now a measurement never decides a
+      category, and free text (50+ characters and at least 10% of rows different) is skipped
+- [x] Caught by the Raha check half, which I had not run after the first fixes: the placeholder rule emptied 167
+      real hospital values, and a 'twentyfold' strength rule and a rare-value rule dropped real fixes (hospital
+      has rules like city -> state where one state dominates, the same shape as Freehold in the property file).
+      Placeholders now need a 'no value' word (call, request, price, not available, ...) in an amount column;
+      the strength and rare-value rules were removed. Every suite back at or above baseline: 639 tests; clean,
+      raha, raha-check (disagreements 297/324, emptied 1307/1307, hospital kept 19491/19491), openml, sotab,
+      explore, features. Left as it is: 42 proposals on the property sample (society -> transaction), questions
+      only, never applied without a yes
+- [x] Lesson: run the check halves after every cleaning change, not just the build halves
 
 ---
 
@@ -746,3 +759,17 @@ recipe that rebuilds the same features on new rows, for Part 5.
 - The property file: floor, building height, covered and open parking, BHK and the overlooking options
   extracted for at least 99% of the cells that hold them
 - Final exam: held-out generated cases, run once, rules written first
+
+---
+
+# Toolbox — what we may add, and when (decided 2026-10-14)
+Rule: a tool is installed into the project's .venv only when a part needs it, after measuring that it helps,
+and with the owner's OK. Nothing is installed ahead of need. Status today: none approved yet.
+
+| Tool | For | Decide at | Notes |
+|---|---|---|---|
+| scikit-learn | Part 5: training and fairly testing models | start of Part 5 | required for Part 5; ~10 MB; local |
+| Kaggle CLI | public datasets into external/ for testing and benchmarks | when wanted | the owner creates his own API token; data only comes in |
+| LightGBM | faster boosted trees on CPU | Part 5 | only if scikit-learn's own is measurably too slow |
+| DuckDB / Polars | faster loading and grouping of huge files | if measured | today's slow parts were our own Python logic, not loading |
+| Ollama (local AI) | nicer wording in the final report | Part 7 | stays on this computer |
