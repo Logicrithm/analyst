@@ -201,8 +201,10 @@ def _shape(out: Cleaned, record: dict, res) -> None:
     dup = out.frame.duplicated(subset=[c for c in out.frame.columns if c not in index] or None, keep="first")
     if dup.any():
         if said.get("duplicates", "yes") == "yes":
-            gone = [i for i, d in enumerate(dup) if d]
-            removed = [{"row": out.origin[i], "values": list(out.frame.iloc[i])} for i in gone]
+            gone = [i for i, d in enumerate(dup.tolist()) if d]
+            # One table operation, not one row lookup per copy: 119,339 copies took 169 s row by row.
+            rows = out.frame.iloc[gone].to_numpy(dtype=object).tolist()
+            removed = [{"row": out.origin[i], "values": v} for i, v in zip(gone, rows)]
             _keep_rows(out, [i for i, d in enumerate(dup) if not d])
             out.steps.append({"step": "duplicates", "done": True, "removed_rows": removed,
                               "why": f"{len(gone)} rows are exact copies of an earlier row"})

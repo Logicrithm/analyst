@@ -690,3 +690,5 @@ table.heat td.hot { box-shadow: inset 0 0 0 2px var(--ink); }
 .chip.nostrike { text-decoration: none; color: var(--ink); background: var(--surface-2); border: 1px solid var(--line-2); }
 .dcard .yesno { align-self: flex-start; }
 .tiles3 { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.busy-clock { font-variant-numeric: tabular-nums; color: var(--accent); font-weight: 650; min-height: 1.2em; }
+.busy-card .muted.small { max-width: 340px; }

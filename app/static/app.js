@@ -160,7 +160,18 @@ async function api(path, body) {
   return data;
 }
 
-function busy(on, text) { $("busy").hidden = !on; if (text) $("busyText").textContent = text; }
+// A clock in the busy box, so a long wait (a big file's model) visibly keeps going.
+function busy(on, text) {
+  $("busy").hidden = !on;
+  if (text) $("busyText").textContent = text;
+  clearInterval(busy.timer);
+  const clock = $("busyClock");
+  if (!on) { clock.textContent = ""; return; }
+  const start = Date.now();
+  const tick = () => { const s = Math.round((Date.now() - start) / 1000);
+    clock.textContent = s < 5 ? "" : `${s >= 60 ? `${Math.floor(s / 60)} min ` : ""}${s % 60} s so far`; };
+  tick(); busy.timer = setInterval(tick, 1000);
+}
 function showError(err) {
   fill($("error"), el("b", { text: "Something went wrong. " }), err.error || String(err),
     err.trace ? el("details", { style: "margin-top:8px" }, el("summary", { text: "Technical details" }), el("pre", { text: err.trace })) : null);

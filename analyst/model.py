@@ -81,11 +81,14 @@ def task_of(y: pd.Series) -> str:
     return "classification"
 
 
+# Random forests: 200 trees, half the features per split, leaves of 3. On the property file this was 2.9x faster
+# than 300 trees with every feature for a 1.5-3% higher error, and the forest was not the winner there anyway.
 def candidates(task: str, skewed: bool) -> list[tuple[str, object]]:
     if task == "regression":
         out = [("baseline (the average)", DummyRegressor(strategy="mean")),
                ("straight-line model (ridge)", make_pipeline(StandardScaler(), Ridge(alpha=1.0))),
-               ("random forest", RandomForestRegressor(n_estimators=300, min_samples_leaf=2, n_jobs=-1, random_state=SEED)),
+               ("random forest", RandomForestRegressor(n_estimators=200, max_features=0.5, min_samples_leaf=3, n_jobs=-1,
+                                                       random_state=SEED)),
                ("gradient boosting", HistGradientBoostingRegressor(random_state=SEED)),
                ("gradient boosting, slower and steadier", HistGradientBoostingRegressor(
                    learning_rate=0.05, max_iter=600, max_leaf_nodes=15, l2_regularization=1.0, random_state=SEED))]
@@ -96,8 +99,8 @@ def candidates(task: str, skewed: bool) -> list[tuple[str, object]]:
     return [("baseline (the most common answer)", DummyClassifier(strategy="prior")),
             ("straight-line model (logistic)", make_pipeline(StandardScaler(), LogisticRegression(
                 C=1.0, max_iter=2000, class_weight="balanced"))),
-            ("random forest", RandomForestClassifier(n_estimators=300, min_samples_leaf=2, class_weight="balanced_subsample",
-                                                     n_jobs=-1, random_state=SEED)),
+            ("random forest", RandomForestClassifier(n_estimators=200, max_features=0.5, min_samples_leaf=3,
+                                                     class_weight="balanced_subsample", n_jobs=-1, random_state=SEED)),
             ("gradient boosting", HistGradientBoostingClassifier(class_weight="balanced", random_state=SEED)),
             ("gradient boosting, slower and steadier", HistGradientBoostingClassifier(
                 learning_rate=0.05, max_iter=600, max_leaf_nodes=15, l2_regularization=1.0, class_weight="balanced",

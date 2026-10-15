@@ -179,8 +179,8 @@ def _change_groups(cleaned, types: dict) -> list[dict]:
     return sorted(out, key=lambda g: -g["count"])
 
 
-def analyze(path: str, sheet: str | None, answers: dict, save: bool = False, explore: bool = False,
-            features: bool = False, modelling: bool = False) -> dict:
+def _base(path: str, sheet: str | None, answers: dict) -> dict:
+    """Parts 1 and 2 and everything the page shows about them. Slow on a big file, so cached by analyze()."""
     record, res = build_record_and_table(path, sheet=sheet or None, ask=from_answers(answers))
     cleaned = clean_record(record, res=res)              # nothing judged is applied yet
     questions, unclear = cleaning_questions(cleaned)
@@ -274,19 +274,49 @@ def analyze(path: str, sheet: str | None, answers: dict, save: bool = False, exp
         "original": _preview(res.frame, 50),
     }
     out["checked"] = log_checked(record, len(frame), len(frame.columns))
-    explored = explore_cleaned(cleaned) if explore or save else None
+    return {"record": record, "cleaned": cleaned, "out": out}
+
+
+# The same file (unchanged on disk), sheet and answers give the same result: keep the last few, so moving
+# between steps (Findings, Features, Model) never reads and cleans the file again.
+CACHE: dict = {}
+CACHE_SIZE = 3
+
+
+def _key(path, sheet, answers):
+    st = Path(path).stat()
+    return (str(Path(path).resolve()), st.st_mtime_ns, st.st_size, sheet or "", json.dumps(answers, sort_keys=True))
+
+
+def analyze(path: str, sheet: str | None, answers: dict, save: bool = False, explore: bool = False,
+            features: bool = False, modelling: bool = False) -> dict:
+    key = _key(path, sheet, answers)
+    state = CACHE.pop(key, None) or _base(path, sheet, answers)
+    CACHE[key] = state                                     # most recent last
+    while len(CACHE) > CACHE_SIZE:
+        CACHE.pop(next(iter(CACHE)))
+    record, cleaned = state["record"], state["cleaned"]
+    out = dict(state["out"])
+    if (explore or save) and "explored" not in state:
+        state["explored"] = explore_cleaned(cleaned)
+    explored = state.get("explored") if explore or save else None
     if explored is not None:
-        out["explore"] = explore_page(explored)
-    featured = features_cleaned(cleaned) if features or modelling or save else None
+        out["explore"] = state.setdefault("explore_page", explore_page(explored))
+    if (features or modelling or save) and "featured" not in state:
+        state["featured"] = features_cleaned(cleaned)
+    featured = state.get("featured") if features or modelling or save else None
     if featured is not None:
-        out["features"] = features_page(featured)
+        out["features"] = state.setdefault("features_page", features_page(featured))
     modelled = None
     if featured is not None and (modelling or save) and featured.target is not None:
-        try:
-            modelled = model_featured(featured)
-            out["model"] = model_page(modelled)
-        except ValueError as exc:                          # too few rows, no outcome: said on the page
-            out["model"] = {"error": str(exc)}
+        if "model_page" not in state:
+            try:
+                state["modelled"] = model_featured(featured)
+                state["model_page"] = model_page(state["modelled"])
+            except ValueError as exc:                      # too few rows, no outcome: said on the page
+                state["model_page"] = {"error": str(exc)}
+        modelled = state.get("modelled")
+        out["model"] = state["model_page"]
     if save:
         intake_path = save_record(record)
         folder = save_cleaning(cleaned)
