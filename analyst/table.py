@@ -82,6 +82,10 @@ class TableInfo:
         return d
 
 
+ROW_NUMBER_HEADERS = {"index", "idx", "row", "rownum", "row_no", "row_number", "sl_no", "s_no", "sno", "sr_no", "srno",
+                      "serial_no", "serial_number", "unnamed_0", "level_0"}
+
+
 def describe_table(res, cols) -> TableInfo:
     frame = res.frame
     info = TableInfo(n_rows=0 if frame is None else len(frame))
@@ -92,13 +96,22 @@ def describe_table(res, cols) -> TableInfo:
     # it sits in the first column and is never a key or a target.
     if "leftover_index" in res.flags and len(frame.columns) and frame.columns[0] in by_name:
         by_name[frame.columns[0]].flags.add("leftover_index")
+    # A row number under a named header ('Index', 'Sr No', 'S.No'): every value a different whole number.
+    for c in frame.columns:
+        slug = re.sub(r"[^0-9a-z]+", "_", str(c).lower()).strip("_")
+        if c in by_name and slug in ROW_NUMBER_HEADERS:
+            v = frame[c].astype("string").str.strip()
+            if v.notna().all() and v.str.fullmatch(r"\d+").all() and v.nunique() == len(v):
+                by_name[c].flags.add("leftover_index")
     data = _with_missing(frame, cols)
 
-    dup = int(data.duplicated().sum())
+    # A leftover row number (0, 1, 2, ...) makes every row unique; copies are looked for without it.
+    real = [c for c in data.columns if "leftover_index" not in getattr(by_name.get(c), "flags", set())]
+    dup = int(data.duplicated(subset=real or None).sum())
     if dup:
         info.duplicate_rows = dup
         info.flags.add("duplicate_rows")
-    rows = data.drop_duplicates()
+    rows = data.drop_duplicates(subset=real or None)
 
     _layout(info, frame, by_name)
     _key(info, rows, by_name)

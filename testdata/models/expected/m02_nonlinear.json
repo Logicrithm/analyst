@@ -1,0 +1,16 @@
+{
+  "name": "m02_nonlinear",
+  "file": "m02_nonlinear.csv",
+  "split": "dev",
+  "task": "regression",
+  "target": "y",
+  "answers": {
+    "goal": "Predict y",
+    "target": "y",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  },
+  "best": 0.9685,
+  "beats_baseline": true,
+  "note": "a wave and an interaction: a straight line misses it, trees find it"
+}

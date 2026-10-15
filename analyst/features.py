@@ -85,7 +85,7 @@ def plan_columns(frame, means, profile, target, leakage, keep_personal) -> list[
                 plan.append({**entry, "use": "left out", "why": "free text: it doesn't become numbers by a rule"})
             continue
         if p["type"] == "date":
-            plan.append({**entry, "use": "feature", "how": "date", "why": "a date: year, month, day of the week, and how long before the latest date"}); continue
+            plan.append({**entry, "use": "feature", "how": "date", "why": "a date: year, month, day of the week, the season, and how long before the latest date"}); continue
         if p["type"] == "yes/no" or m == "boolean":
             plan.append({**entry, "use": "feature", "how": "yesno", "why": "yes/no: 1 or 0"}); continue
         if p["type"] == "number" and not p.get("note"):
@@ -203,6 +203,9 @@ def apply_column(s: pd.Series, step: dict, name: str) -> dict:
                f"{name}__weekday": t.dt.dayofweek.fillna(-1).to_numpy(dtype=float)}
         if ref is not None:
             out[f"{name}__days_before_latest"] = (ref - t).dt.days.fillna(-1).to_numpy(dtype=float)
+        # The season as a point on a circle: 31 December sits next to 1 January (month 12 vs 1 does not).
+        angle = 2 * np.pi * (t.dt.dayofyear.fillna(1).to_numpy(dtype=float) - 1) / 365.25
+        out[f"{name}__season_sin"], out[f"{name}__season_cos"] = np.sin(angle), np.cos(angle)
         if step.get("missing_flag"):
             out[f"{name}__missing"] = miss.astype(float)
         return out
@@ -283,7 +286,8 @@ def derived_leaks(table: pd.DataFrame, y: pd.Series, units: dict, target: str, c
                 ok = np.isfinite(combo) & np.isfinite(ly)
                 if ok.sum() < 30:
                     continue
-                r = float(np.corrcoef(combo[ok], ly[ok])[0, 1])
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    r = float(np.corrcoef(combo[ok], ly[ok])[0, 1])
                 if r >= LEAK_R:
                     ua, ub, ut = units.get(base[a]), units.get(base[b]), units.get(target)
                     out = a if (ua == ut and ub != ut) else b if (ub == ut and ua != ut) else a

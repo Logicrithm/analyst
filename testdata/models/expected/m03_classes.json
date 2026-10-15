@@ -1,0 +1,16 @@
+{
+  "name": "m03_classes",
+  "file": "m03_classes.csv",
+  "split": "dev",
+  "task": "classification",
+  "target": "left",
+  "answers": {
+    "goal": "Predict left",
+    "target": "left",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  },
+  "best": 0.7475,
+  "beats_baseline": true,
+  "note": "about 25% leave: unequal classes"
+}

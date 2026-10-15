@@ -1,0 +1,16 @@
+{
+  "name": "m05_time",
+  "file": "m05_time.csv",
+  "split": "dev",
+  "task": "regression",
+  "target": "sales",
+  "answers": {
+    "goal": "Predict sales",
+    "target": "sales",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  },
+  "best": 0.8323,
+  "beats_baseline": true,
+  "note": "trend, season and promotions; split by time"
+}

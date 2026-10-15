@@ -1,0 +1,16 @@
+{
+  "name": "m01_linear",
+  "file": "m01_linear.csv",
+  "split": "dev",
+  "task": "regression",
+  "target": "y",
+  "answers": {
+    "goal": "Predict y",
+    "target": "y",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  },
+  "best": 0.9312,
+  "beats_baseline": true,
+  "note": "y = 3 x1 - 2 x2 + noise; a straight line is enough"
+}

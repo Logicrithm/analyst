@@ -43,6 +43,7 @@ from analyst.explore import explore_cleaned, meanings, strength  # noqa: E402
 from analyst.explore_output import chart, finding_record, save_exploration  # noqa: E402
 from analyst.features import features_cleaned  # noqa: E402
 from analyst.features_output import save_features  # noqa: E402
+from analyst.model import model_featured, save_model  # noqa: E402
 from analyst.features_output import summary as feature_summary  # noqa: E402
 from analyst.explore_profile import profile_table  # noqa: E402
 from analyst.intake import _plain, build_record_and_table, save_record  # noqa: E402
@@ -179,7 +180,7 @@ def _change_groups(cleaned, types: dict) -> list[dict]:
 
 
 def analyze(path: str, sheet: str | None, answers: dict, save: bool = False, explore: bool = False,
-            features: bool = False) -> dict:
+            features: bool = False, modelling: bool = False) -> dict:
     record, res = build_record_and_table(path, sheet=sheet or None, ask=from_answers(answers))
     cleaned = clean_record(record, res=res)              # nothing judged is applied yet
     questions, unclear = cleaning_questions(cleaned)
@@ -276,9 +277,16 @@ def analyze(path: str, sheet: str | None, answers: dict, save: bool = False, exp
     explored = explore_cleaned(cleaned) if explore or save else None
     if explored is not None:
         out["explore"] = explore_page(explored)
-    featured = features_cleaned(cleaned) if features or save else None
+    featured = features_cleaned(cleaned) if features or modelling or save else None
     if featured is not None:
         out["features"] = features_page(featured)
+    modelled = None
+    if featured is not None and (modelling or save) and featured.target is not None:
+        try:
+            modelled = model_featured(featured)
+            out["model"] = model_page(modelled)
+        except ValueError as exc:                          # too few rows, no outcome: said on the page
+            out["model"] = {"error": str(exc)}
     if save:
         intake_path = save_record(record)
         folder = save_cleaning(cleaned)
@@ -289,10 +297,28 @@ def analyze(path: str, sheet: str | None, answers: dict, save: bool = False, exp
         if featured is not None:
             save_features(featured, folder)
             names += ["features.parquet", "recipe.json", "features.json"]
+        if modelled is not None:
+            save_model(modelled, folder)
+            names += ["model.joblib", "model.json", "predictions.csv"]
         out["saved"] = {"folder": str(folder), "intake": str(intake_path),
                         "files": [{"name": n, "url": f"/api/download?file={quote(str((folder / n).relative_to(OUTPUT)))}"}
                                   for n in names]}
     return _plain(out)
+
+
+def model_page(m) -> dict:
+    """Part 5 for the page: the headline, every candidate's cross-validated score, the held-out scores,
+    what drives it, and a sample of predictions against the truth."""
+    preds = m.predictions
+    sample = preds.sample(min(400, len(preds)), random_state=1) if len(preds) else preds
+    unit = m.featured.cleaned.units.get(m.target)
+    return {"task": m.task, "target": m.target, "unit": unit, "chosen": m.chosen, "headline": m.headline,
+            "beats": m.beats_baseline, "leak": m.leak, "notes": m.notes, "test": m.test, "baseline": m.baseline_test,
+            "candidates": [{k: c[k] for k in ("name", "score", "ci", "metrics", "seconds")} for c in m.candidates],
+            "importance": m.importance, "twins": m.twins, "classes": m.classes, "trained_on": int(len(m.featured.train)),
+            "held_out": int(len(preds)),
+            "sample": {"actual": [None if pd.isna(v) else (float(v) if m.task == "regression" else str(v)) for v in sample["actual"]],
+                       "predicted": [float(v) if m.task == "regression" else str(v) for v in sample["predicted"]]}}
 
 
 def features_page(f) -> dict:
@@ -489,7 +515,7 @@ class Handler(BaseHTTPRequestHandler):
                 with WORK:
                     return self._json(200, analyze(path, data.get("sheet"), data.get("answers") or {},
                                                    bool(data.get("save")), bool(data.get("explore")),
-                                                   bool(data.get("features"))))
+                                                   bool(data.get("features")), bool(data.get("model"))))
             return self._json(404, {"error": "unknown request"})
         except Exception as exc:                          # show the problem on the page, keep running
             return self._json(500, {"error": f"{type(exc).__name__}: {exc}", "trace": traceback.format_exc()[-2500:]})

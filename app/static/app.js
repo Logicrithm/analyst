@@ -489,14 +489,15 @@ function openFile(f) {
   analyze(false);
 }
 
-async function analyze(save, explore, feats) {
+async function analyze(save, explore, feats, modelling) {
   $("error").hidden = true;
   explore = !!(explore || save || S.view === "findings");
-  feats = !!(feats || save || S.view === "features");
-  busy(true, save ? "Writing the files…" : feats ? "Turning the columns into features…" : explore ? "Looking for what goes with what…"
+  modelling = !!(modelling || S.view === "model");
+  feats = !!(feats || save || modelling || S.view === "features");
+  busy(true, save ? "Writing the files…" : modelling ? "Training and testing models…" : feats ? "Turning the columns into features…" : explore ? "Looking for what goes with what…"
     : S.data ? "Updating with your answers…" : `Reading ${S.file.name}…`);
   try {
-    S.data = await api("/api/analyze", { path: S.file.path, sheet: S.sheet, answers: S.answers, save, explore, features: feats });
+    S.data = await api("/api/analyze", { path: S.file.path, sheet: S.sheet, answers: S.answers, save, explore, features: feats, model: modelling });
     if (!S.sheet && S.data.file.sheet) S.sheet = S.data.file.sheet;
     await loadFeedback();
     render();
@@ -524,7 +525,8 @@ function render() {
     : d.fixes.total ? `${n(d.fixes.total)} values fixed` : tidied ? "Table tidied" : "Nothing to fix";
   $("stepFindings").textContent = d.explore ? `${plural(d.explore.reported, "clear finding", "clear findings")}` : "What goes with what";
   $("stepFeatures").textContent = d.features ? `${n(d.features.features)} features` : "Ready for a model";
-  const views = { overview, columns, questions, cleaning, findings, features, download, feedback };
+  $("stepModel").textContent = d.model && !d.model.error ? (d.model.task === "regression" ? `miss ${fmtNum(d.model.test.mae.value, d.model.unit)}` : `${pct(d.model.test.balanced_accuracy.value)} right`) : "Learn to predict";
+  const views = { overview, columns, questions, cleaning, findings, features, model: modelPage, download, feedback };
   ANIMATE.on = ANIMATE.view !== S.view;
   ANIMATE.view = S.view;
   fill($("view"), views[S.view]());
@@ -1628,7 +1630,89 @@ function features() {
         el("li", { text: "Kinds rarer than 1% fold into “other”. A column that is often empty also gets a “was it empty?” feature, because missing can itself mean something." }))));
 }
 
-// ================================================================ 7. download
+// ================================================================ 7. model (Part 5)
+
+function modelPage() {
+  const d = S.data, m = d.model;
+  if (d.features && !d.features.target) {
+    return el("div", { class: "stack" }, pageHead("Model", "A model learns to predict your outcome from the features."),
+      el("div", { class: "card empty-note" }, "Choose what to predict first, in ",
+        el("button", { class: "link", text: "Your answers", onclick: () => go("questions") }), "."));
+  }
+  if (!m) {
+    ANIMATE.view = null;
+    if (!S.modelling) { S.modelling = true; analyze(false, false, true, true).finally(() => { S.modelling = false; }); }
+    return el("div", { class: "card empty-note", text: "Training and testing models… this can take a few minutes on a big file." });
+  }
+  if (m.error) return el("div", { class: "stack" }, pageHead("Model", ""), el("div", { class: "alert warn", text: m.error }));
+  const reg = m.task === "regression", u = m.unit;
+  const ci = (x, f) => x && x.ci && x.ci[0] !== null ? `95% interval ${f(x.ci[0])} – ${f(x.ci[1])}` : "";
+  const money = (v) => fmtNum(v, u);
+  const tiles = reg ? [
+    ["Typical miss", money(m.test.mae.value), ci(m.test.mae, money), `guessing the average: ${money(m.baseline.mae)}`],
+    m.test.pct ? ["Typical miss, in percent", pct(m.test.pct.value), ci(m.test.pct, pct), "half the predictions are closer than this"] : null,
+    ["Differences it explains", pct(Math.max(0, m.test.r2.value)), ci(m.test.r2, (v) => pct(Math.max(0, v))), "R squared: 100% would be perfect"],
+  ] : [
+    ["Right, balanced across answers", pct(m.test.balanced_accuracy.value), ci(m.test.balanced_accuracy, pct), `guessing: ${pct(m.baseline.balanced_accuracy)}`],
+    m.test.auc ? ["Ranking skill (AUC)", fmt(m.test.auc.value), ci(m.test.auc, fmt), "0.5 is a coin toss, 1 is perfect"] : null,
+  ];
+  // Regression: predicted against actual, on held-out rows. Classes: how many of each answer it got right.
+  let quality;
+  if (reg) {
+    quality = scatter({ x: m.sample.actual, y: m.sample.predicted, labels: [`actual ${m.target}`, `predicted ${m.target}`] });
+  } else {
+    const per = {};
+    m.sample.actual.forEach((a, i) => { const p = (per[a] ||= { n: 0, ok: 0 }); p.n++; p.ok += a === m.sample.predicted[i]; });
+    quality = hbars(Object.entries(per).map(([k, v]) => ({ label: `actual “${yesNo(k)}”`, value: 100 * v.ok / v.n, n: v.n })),
+      { unit: "%", max: 100, sort: false });
+  }
+  const best = m.candidates.filter((c) => !c.name.startsWith("baseline"));
+  const cvItems = m.candidates.map((c) => ({ label: c.name, value: Math.abs(c.score), raw: c.name,
+    extra: [[`${c.seconds}s`, "to test"]] }));
+  return el("div", { class: "stack" },
+    pageHead("Model", "A model learns your outcome from the features. It was chosen using the training rows only, then tested once on rows it had never seen."),
+    el("div", { class: "card fhero" },
+      el("div", { class: "fhero-main" },
+        el("div", { class: "eyebrow", text: `Predicting ${m.target}` }),
+        el("h2", { class: "fhero-line", text: m.headline }),
+        el("div", { class: "facts" }, el("span", { class: "fact", text: `Chosen: ${m.chosen}` }),
+          el("span", { class: "fact", text: `Trained on ${n(m.trained_on)} rows · tested on ${n(m.held_out)} unseen rows` }))),
+      el("div", { class: "fhero-nums" },
+        el("div", {}, el("div", { class: "fhero-num", text: reg ? money(m.test.mae.value) : pct(m.test.balanced_accuracy.value) }),
+          el("div", { class: "fhero-cap", text: reg ? "typical miss" : "right" })))),
+    m.leak ? el("div", { class: "alert bad" }, el("b", { text: "Too good to be true. " }), cap(m.leak) + ". Check the Features step for a column that gives the answer away.") : null,
+    !m.beats ? el("div", { class: "alert warn" }, el("b", { text: "Not clearly better than guessing. " }),
+      "No model beat the simple guess in every test. The columns may not hold what drives this outcome — that is a finding too.") : null,
+    el("div", { class: "grid-4 tiles3" }, tiles.filter(Boolean).map(([k, v, c, sub]) => el("div", { class: "card tile" },
+      el("div", { class: "t-label", text: k }), el("div", { class: "t-value", text: v }), c ? el("div", { class: "t-sub", text: c }) : null,
+      el("div", { class: "t-sub", text: sub })))),
+    el("div", { class: "card" },
+      el("div", { class: "card-head" }, el("h3", { text: reg ? "Predicted against actual, on unseen rows" : "How often it is right, by answer" }),
+        el("span", { class: "muted small", text: reg ? "Each dot is a row it never saw: on the diagonal is a perfect guess" : "On rows it never saw" })),
+      el("div", { class: "pad" }, quality)),
+    m.importance.length ? el("div", { class: "card" },
+      el("div", { class: "card-head" }, el("h3", { text: "What drives the predictions" }),
+        el("span", { class: "muted small", text: "How much worse it gets when a column is scrambled" })),
+      el("div", { class: "pad" }, hbars(m.importance.filter((i) => i.clear).map((i) => ({ label: i.column, value: 100 * i.share })), { unit: "%", max: 100 }),
+        el("p", { class: "muted small", style: "margin-top:10px", text: "This says what the model relies on — not that changing it would change the outcome." }))) : null,
+    el("div", { class: "card" },
+      el("div", { class: "card-head" }, el("h3", { text: "The models compared" }),
+        el("span", { class: "muted small", text: reg ? "Typical miss in testing on training rows — lower is better" : "Score in testing on training rows — higher is better" })),
+      el("div", { class: "pad" }, hbars(cvItems, { unit: reg ? "" : "", sort: false, highlight: (x) => x.raw === m.chosen }),
+        el("p", { class: "muted small", style: "margin-top:10px", text: `Each was tested 5 times on the training rows only (${best.length} models and the simple guess). The best, highlighted, was then trained on all training rows and tested once on the unseen rows.` }))),
+    m.twins && m.twins.without ? el("div", { class: "alert warn" }, el("b", { text: "Some unseen rows were not really unseen. " }),
+      m.notes.find((t) => t.includes("identical twin"))) : null,
+    m.notes.filter((t) => !t.startsWith("Likely leak") && !t.startsWith("The best model was not") && !t.includes("identical twin"))
+      .map((t) => el("div", { class: "alert", style: "background:var(--surface-2)", text: t })),
+    el("details", { class: "card prose-card" }, el("summary", { text: "How this was tested" }),
+      el("ul", { class: "howto pad" },
+        el("li", { text: "The rows were split before anything was learned: most for training, a part kept unseen. The unseen rows were used exactly once, at the very end." }),
+        el("li", { text: "Several kinds of model were each tested 5 times on the training rows (each time learning on most and checking on the rest). The one with the best average was chosen." }),
+        el("li", { text: "Every number on this page comes from rows the model never saw, with a 95% interval: the range the true value most likely falls in." }),
+        el("li", { text: "If no model beats the simple guess clearly, that is said plainly. If a score looks too good, it is flagged as a likely leak." }))));
+}
+
+// ================================================================ 8. download
 
 function download() {
   const d = S.data, saved = d.saved;
@@ -1642,6 +1726,9 @@ function download() {
     ["features.parquet", "Feature table", "The numbers a model learns from, with the outcome and which rows are for training or testing.", "table"],
     ["recipe.json", "Feature recipe", "Everything learned from the training rows — repeats the same features on new data.", "file"],
     ["features.json", "Feature plan", "Each column: what it became, or why it was left out.", "file"],
+    ["model.joblib", "The trained model", "Predicts new rows (with recipe.json), on this computer.", "file"],
+    ["model.json", "Model report", "Every model compared, the scores on unseen rows, and what drives it.", "file"],
+    ["predictions.csv", "Predictions on unseen rows", "Each held-out row: what happened and what the model said.", "table"],
   ];
   return el("div", { class: "stack" },
     pageHead("Download", "The cleaned files are written into the project's output folder on this computer. Your original file is not touched."),
