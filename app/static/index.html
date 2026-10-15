@@ -104,7 +104,9 @@
 <div id="toast" class="toast" hidden></div>
 
 <div id="busy" class="busy" hidden><div class="busy-card"><div class="spinner"></div><div id="busyText">Working…</div>
-  <div class="muted small">Large files can take a minute.</div></div></div>
+  <div class="busy-clock" id="busyClock"></div>
+  <div class="muted small">Large files take longer: a 190,000-row file needs about 5 minutes to read and clean,
+    and about 10 more for the model. Each step is remembered, so going back is instant.</div></div></div>
 
 <script>window.TOKEN = "{{TOKEN}}";</script>
 <script src="/static/app.js"></script>

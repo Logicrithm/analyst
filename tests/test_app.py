@@ -24,9 +24,20 @@ FILES = ROOT / "testdata" / "clean" / "files"
 
 @pytest.fixture(autouse=True)
 def private_logs(tmp_path, monkeypatch):
-    """Tests never write into the owner's real checked-files log or feedback."""
+    """Tests never write into the owner's real checked-files log or feedback, and start with no cached results."""
     monkeypatch.setattr(server, "CHECKED", tmp_path / "checked")
     monkeypatch.setattr(server, "FEEDBACK", tmp_path / "feedback" / "feedback.jsonl")
+    server.CACHE.clear()
+
+
+def test_switching_steps_does_not_redo_the_work():
+    path = str(ROOT / "testdata" / "explore" / "files" / "d11_confounded.csv")
+    answers = {"goal": "Do ice cream sales go with drownings?", "pii": "keep"}
+    import time
+    t = time.time(); server.analyze(path, None, answers); first = time.time() - t
+    t = time.time(); d = server.analyze(path, None, answers, explore=True); explore = time.time() - t
+    t = time.time(); again = server.analyze(path, None, answers, explore=True); cached = time.time() - t
+    assert again["explore"] == d["explore"] and explore < 0.5 * first and cached < 0.2 * first   # Parts 1-2 not redone
 
 
 def test_analyze_gives_plain_json_and_obeys_answers():
@@ -66,12 +77,13 @@ def test_files_checked_are_logged_and_outside_files_copied_once(tmp_path):
     outside = tmp_path / "mine.csv"
     outside.write_bytes((FILES / "c04_categories.csv").read_bytes())
     d1 = server.analyze(str(outside), None, {})
-    d2 = server.analyze(str(outside), None, {})
+    d2 = server.analyze(str(outside), None, {})                     # the same again: served from the cache
+    d3 = server.analyze(str(outside), None, {"goal": "Why?"})       # a new answer: analysed again
     copies = list((tmp_path / "checked" / "files").iterdir())
     assert len(copies) == 1 and copies[0].read_bytes() == outside.read_bytes()
-    assert d1["checked"]["copy"] == d2["checked"]["copy"] == str(copies[0])
+    assert d1["checked"]["copy"] == d2["checked"]["copy"] == d3["checked"]["copy"] == str(copies[0])
     log = (tmp_path / "checked" / "log.jsonl").read_text(encoding="utf-8").splitlines()
-    assert len(log) == 2 and json.loads(log[0])["sha256"] == d1["file"]["sha256"]
+    assert len(log) == 2 and json.loads(log[0])["sha256"] == d1["file"]["sha256"]   # one line per real analysis
     inside = server.analyze(str(FILES / "c01_money_formats.csv"), None, {})       # inside the project: no copy
     assert inside["checked"] == {"copy": None, "kept_in_project": True}
 

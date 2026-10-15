@@ -75,3 +75,20 @@ def test_an_unclear_conflict_is_listed_but_never_applied(tmp_path):
     p = [p for p in c.proposals if p["kind"] == "entity_conflict"]
     assert p and all(x["proposed"] is None and not x["applied"] for x in p)
     assert c.frame.at[24, "city"] == "Mumbai" and c.frame.at[24, "zip"] == 110001
+
+
+def test_the_banded_edit_distance_matches_the_full_one():
+    import random
+    from analyst.clean_suspicious import _distance, _distance_full
+    random.seed(7)
+    for _ in range(3000):
+        a = "".join(random.choice("abc ") for _ in range(random.randint(0, 25)))
+        b = list(a)
+        for _ in range(random.randint(0, 3)):
+            if b and random.random() < 0.5:
+                b.pop(random.randrange(len(b)))
+            else:
+                b.insert(random.randrange(len(b) + 1), random.choice("abc "))
+        b = "".join(b)
+        for limit in (1, 2):
+            assert min(_distance(a, b, limit), limit + 1) == min(_distance_full(a, b, limit), limit + 1), (a, b, limit)

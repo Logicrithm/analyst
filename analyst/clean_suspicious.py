@@ -37,7 +37,31 @@ def _words(name) -> set[str]:
 
 
 def _distance(a: str, b: str, limit: int) -> int:
-    """Damerau-Levenshtein distance (adjacent swaps count once), stopping early past limit."""
+    """Damerau-Levenshtein distance (adjacent swaps count once), stopping early past limit. Only the band of
+    cells within `limit` of the diagonal can stay under the limit, so only those are computed."""
+    if abs(len(a) - len(b)) > limit:
+        return limit + 1
+    big = limit + 1
+    n = len(b)
+    prev2, prev = None, [j if j <= limit else big for j in range(n + 1)]
+    for i, ca in enumerate(a, 1):
+        lo, hi = max(1, i - limit), min(n, i + limit)
+        cur = [big] * (n + 1)
+        cur[0] = i if i <= limit else big
+        for j in range(lo, hi + 1):
+            cb = b[j - 1]
+            v = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb))
+            if prev2 is not None and i > 1 and j > 1 and ca == b[j - 2] and a[i - 2] == cb:
+                v = min(v, prev2[j - 2] + 1)
+            cur[j] = min(v, big)
+        if min(cur[lo - 1:hi + 1]) > limit:
+            return big
+        prev2, prev = prev, cur
+    return min(prev[-1], big)
+
+
+def _distance_full(a: str, b: str, limit: int) -> int:
+    """The previous, unbanded version: kept for the equivalence test."""
     if abs(len(a) - len(b)) > limit:
         return limit + 1
     prev2, prev = None, list(range(len(b) + 1))

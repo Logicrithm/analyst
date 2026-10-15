@@ -850,3 +850,21 @@ score against a baseline, what drives it, and a function that predicts new rows 
 - Titanic: held-out balanced accuracy in the published range for this dataset (about 0.75-0.85)
 - The property file: the error on held-out rows, in rupees and percent, reported with its interval
 - Final exam: held-out generated cases, run once, rules written first
+
+---
+
+# Speed on big files (2026-10-15, the owner's request)
+Measured on the property file (187,531 rows; Parts 1, 2, 4 and 5) before changing anything:
+read+understand 124 s, clean 174 s, features 83 s, model 1,298 s (random forests 753 s of it): ~28 min.
+- [x] Recording 119,339 removed duplicate rows one row lookup at a time took 169 s; one table operation now
+- [x] Edit distance for typos computed only in the band that can stay under the limit: 7.5x faster on 60-character
+      text, identical to the full version on 40,000 random pairs (kept as a test)
+- [x] Random forests: 200 trees, half the features per split, leaves of 3: 2.9x faster for a 1.5-3% higher error
+      on the property file, where the forest was not the winner anyway; models suite still 100%
+- [x] Analyst Studio keeps the last 3 results (same file unchanged on disk, same sheet, same answers): moving
+      between Findings, Features and Model no longer reads and cleans the file again; a clock in the busy box
+- [x] After: read+understand 113 s, clean 96 s, features 68 s, model 676 s: ~16 min end to end, and each step
+      once per set of answers in the Studio. 648 tests; dev, table, goals, clean, raha, raha-check, features,
+      explore, models all at or above baseline
+- [ ] Still slow: the model step (~11 min) on 68,000 rows on this CPU. Next candidates, to be measured first: skip the
+      random forest above some size (it never won on big data here), or LightGBM (the toolbox rule: only if measured)
