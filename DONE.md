@@ -834,6 +834,8 @@ score against a baseline, what drives it, and a function that predicts new rows 
 - Pass: held-out R squared / AUC at least 90% of the best possible on both; both called better than the
   baseline; held-out rows untouched; no false leak. Written here as it comes out; a miss is fixed afterwards and
   checked on new cases, not by re-running the exam
+- [x] Result, run once on 2026-10-15: near best 2/2, baseline call 2/2, held-out rows untouched 2/2, no false
+      leak 2/2. **Passed.** Honestly: 2 tables is a small exam; Titanic and the property file are the broader evidence
 
 ## Measured, with targets set now
 - Signal cases: the chosen model reaches at least 90% of the best possible score (R squared or AUC)
