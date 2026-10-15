@@ -337,8 +337,29 @@ def _followups(res, cols, info, flags):
                            f"row per {', '.join(info.reshape['id_columns'])} per {info.reshape['variable_name']}?",
                            info.reshape["why"], ["yes", "no"], "yes", "follow-up"))
     if info.duplicate_rows:
-        qs.append(Question("duplicates", f"{info.duplicate_rows} rows are exact copies of other rows. Remove "
-                           "the copies?", "identical in every column", ["yes", "no"], "yes", "follow-up"))
+        # With an ID, a repeated row (ID and all) is a copy. Without one, identical rows are usually different
+        # records that happen to match (two customers of the same age and plan): removing them deletes data.
+        index = next((c.name for c in cols if "leftover_index" in c.flags), None)
+        texty = [c.name for c in cols if c.semantic == "text" and "leftover_index" not in c.flags]
+        if index and (info.key or texty):
+            qs.append(Question("duplicates", f"{info.duplicate_rows} rows are the same as another row in every column "
+                               f"except the row number {index!r}{', including the text in ' + repr(texty[0]) if texty else ''}: "
+                               "most likely the same record listed again. Remove the repeats?",
+                               "identical apart from the row number", ["yes", "no"], "yes", "follow-up"))
+        elif info.key:
+            qs.append(Question("duplicates", f"{info.duplicate_rows} rows are exact copies of other rows, ID and all. "
+                               "Remove the copies?", f"identical in every column, including the ID {info.key}",
+                               ["yes", "no"], "yes", "follow-up"))
+        elif texty:
+            qs.append(Question("duplicates", f"{info.duplicate_rows} rows are identical to another row, text in "
+                               f"{texty[0]!r} and all: most likely the same record listed again. Remove the repeats?",
+                               "identical even in free text, which two different records rarely share", ["yes", "no"],
+                               "yes", "follow-up"))
+        else:
+            qs.append(Question("duplicates", f"{info.duplicate_rows} rows are identical to another row. There is no ID "
+                               "column, so they may be different records that happen to match. Remove them?",
+                               "no column tells the rows apart, so identical rows are expected", ["yes", "no"], "no",
+                               "follow-up"))
     if info.missing_periods:
         qs.append(Question("gaps", f"{len(info.missing_periods)} periods are missing (e.g. "
                            f"{info.missing_periods[:3]}). Was there nothing to record then, or was data lost?",

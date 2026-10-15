@@ -6,6 +6,8 @@
     python -m analyst ask <file> [--answers a.json] [--save out.json]   Step 5 alone
     python -m analyst clean <file>                     Parts 1 and 2: asks, cleans, writes output/clean/<file>/
     python -m analyst clean <file> --defaults          ask nothing: Part 1's suggestions, no judgement fixes
+    python -m analyst model <file>                     Parts 1, 2, 4 and 5: asks, cleans, makes features, picks and
+                                                       tests a model; writes model.joblib, model.json, predictions.csv
     python -m analyst features <file>                  Parts 1, 2 and 4: asks, cleans, makes features; writes
                                                        features.parquet, recipe.json and features.json
     python -m analyst explore <file>                   Parts 1-3: asks, cleans, explores; prints the findings and
@@ -159,6 +161,36 @@ def _features(args) -> int:
     return 0
 
 
+def _model(args) -> int:
+    from .clean_ask import clean_with_person
+    from .clean_output import save_cleaning
+    from .features import features_cleaned
+    from .features_output import save_features
+    from .model import model_featured, save_model
+    try:
+        cleaned = clean_with_person(args.file, _asker(args), sheet=args.sheet)
+        f = features_cleaned(cleaned)
+        m = model_featured(f)
+    except (IntakeError, ValueError) as exc:
+        print(f"Stopped: {exc}", file=sys.stderr)
+        return 1
+    folder = save_cleaning(cleaned, args.out)
+    save_features(f, folder)
+    save_model(m, folder)
+    print()
+    print(m.headline)
+    print("Compared on training rows only (cross-validation); the held-out rows were scored once, at the end:")
+    for c in m.candidates:
+        mark = "*" if c["name"] == m.chosen else " "
+        print(f" {mark} {c['name']}: {c['score']:.4g}")
+    if m.importance:
+        print("What drives it: " + ", ".join(f"{i['column']} {i['share']:.0%}" for i in m.importance if i["clear"]))
+    for n in m.notes:
+        print("Note: " + n)
+    print(f"Saved in {folder}")
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="python -m analyst")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -195,8 +227,16 @@ def main(argv=None) -> int:
     how.add_argument("--answers", help="JSON file of {question id: answer}")
     how.add_argument("--defaults", action="store_true", help="ask nothing; no judgement fix is applied")
     p_ft.add_argument("--out", help="folder to write into (default: output/clean/)")
+    p_md = sub.add_parser("model", help="Parts 1, 2, 4 and 5: intake, cleaning, features and a tested model")
+    p_md.add_argument("file")
+    p_md.add_argument("--sheet")
+    how = p_md.add_mutually_exclusive_group()
+    how.add_argument("--answers", help="JSON file of {question id: answer}")
+    how.add_argument("--defaults", action="store_true", help="ask nothing; no judgement fix is applied")
+    p_md.add_argument("--out", help="folder to write into (default: output/clean/)")
     args = parser.parse_args(argv)
-    return {"intake": _intake, "ask": _ask, "clean": _clean, "explore": _explore, "features": _features}[args.command](args)
+    return {"intake": _intake, "ask": _ask, "clean": _clean, "explore": _explore, "features": _features,
+            "model": _model}[args.command](args)
 
 
 if __name__ == "__main__":

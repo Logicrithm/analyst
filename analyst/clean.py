@@ -196,7 +196,9 @@ def _shape(out: Cleaned, record: dict, res) -> None:
                           "why": "lowercase snake_case, unique"})
 
     # 4. Exact duplicate rows go, if the person agreed (the intake's suggestion is "yes").
-    dup = out.frame.duplicated(keep="first")
+    index = {c for c, src in out.names.items() if isinstance(src, str)
+             and "leftover_index" in next((x["flags"] for x in record["columns"] if x["name"] == src), [])}
+    dup = out.frame.duplicated(subset=[c for c in out.frame.columns if c not in index] or None, keep="first")
     if dup.any():
         if said.get("duplicates", "yes") == "yes":
             gone = [i for i, d in enumerate(dup) if d]

@@ -764,12 +764,81 @@ recipe that rebuilds the same features on new rows, for Part 5.
 
 # Toolbox — what we may add, and when (decided 2026-10-14)
 Rule: a tool is installed into the project's .venv only when a part needs it, after measuring that it helps,
-and with the owner's OK. Nothing is installed ahead of need. Status today: none approved yet.
+and with the owner's OK. Nothing is installed ahead of need.
 
 | Tool | For | Decide at | Notes |
 |---|---|---|---|
-| scikit-learn | Part 5: training and fairly testing models | start of Part 5 | required for Part 5; ~10 MB; local |
+| scikit-learn | Part 5: training and fairly testing models | **installed 2026-10-15** (1.5.2, owner's OK) | in requirements.txt; local |
 | Kaggle CLI | public datasets into external/ for testing and benchmarks | when wanted | the owner creates his own API token; data only comes in |
 | LightGBM | faster boosted trees on CPU | Part 5 | only if scikit-learn's own is measurably too slow |
 | DuckDB / Polars | faster loading and grouping of huge files | if measured | today's slow parts were our own Python logic, not loading |
 | Ollama (local AI) | nicer wording in the final report | Part 7 | stays on this computer |
+
+---
+
+# Part 5 (modelling) — definition of done
+Written 2026-10-15, before building. Research: docs/research/notes/modelling.md. Input: Part 4's feature
+table, recipe and split (training / held-out rows), and the target. Output: the chosen model, its honest
+score against a baseline, what drives it, and a function that predicts new rows (recipe + model).
+
+## Rules (decided now; the owner can overrule any of them)
+1. The held-out rows are scored once, for the chosen model only; choosing uses 5-fold cross-validation on
+   training rows (forward-chaining folds when the split was by time)
+2. Candidates fixed now: baseline (mean / most common class), regularised linear (ridge / logistic),
+   random forest (300 trees), histogram gradient boosting (2 fixed settings). Seed fixed. No wide search.
+   For a heavily skewed positive amount (99th percentile at least 10 times the median) the tree models are
+   also tried on the log of the target. Choosing: regression by MAE, two classes by ROC AUC, more classes by
+   balanced accuracy. Cross-validation uses at most 20,000 training rows (a fixed random sample) so a big
+   file stays practical on this CPU; the chosen model is then trained on all training rows
+3. The chosen model is the best by cross-validation; 'clearly better than the baseline' means better in all
+   5 folds (1 chance in 32 by luck) or a paired 95% interval above zero; if not, the report says so plainly
+4. Regression: MAE in the target's units (the headline), RMSE, R squared, and percentage error for amounts;
+   classification: balanced accuracy (headline), ROC AUC, log loss. Every test number with a bootstrap 95%
+   interval
+5. R squared above 0.99 or AUC above 0.999 on held-out rows is flagged as a likely leak
+6. What drives it: permutation importance on held-out rows, grouped back to the owner's columns
+7. Saved: model.joblib, model.json (choice, scores, settings, why), predictions on held-out rows; a
+   predict(new rows) that replays the Part 4 recipe then the model. Everything on this computer
+
+## Steps
+- [x] Step 1: `testdata/build_model_cases.py` -> `testdata/models/`: 5 dev and 2 holdout tables (a straight line, a
+      wave with an interaction, unequal classes, pure noise, trend + season over time); the best possible score
+      of each computed from how it was made. Grader `tools/model_grading.py`, `grade.py --suite models`
+- [x] Step 2: `analyst/model.py`: 5-fold cross-validation on training rows only (forward-chaining for time), the
+      fixed candidates, 'clearly better' = better in all 5 folds or a paired interval above zero
+- [x] Step 3: the chosen model trained on all training rows, scored once on the held-out rows with bootstrap
+      intervals; R squared above 0.99 or AUC above 0.999 flagged as a leak. Twins: held-out rows whose features
+      equal a training row's are counted; if over 5% and the model is far better on them (half the error, or 10
+      points), the headline uses the twin-free rows and says why
+- [x] Step 4: importance by the owner's columns (all of a column's features shuffled together), shown only when
+      the model beats the baseline, and only drops above twice their own wobble; model.joblib, model.json,
+      predictions.csv; predict() replays recipe + model on new rows
+- [x] Step 5: Analyst Studio step 7 'Model'; `python -m analyst model <file>`
+- [x] Found while building, and fixed at the source:
+      - Part 1 suggested removing 'exact duplicates' even without an ID: on the classes case that deleted 814 of
+        2,000 rows (41%) of real, different people. Now: with an ID, or rows that match even in free text, repeats
+        are copies (suggest remove); otherwise they are probably different records that happen to match (suggest keep)
+      - a named row number ('Index', 'Sr No') hid repeats: the owner's property file has 119,339 rows (64%) that
+        repeat another apart from 'Index'; the model's 'typical miss of 0.01%' came from those twins. Part 1 now
+        recognises a named row number and looks for repeats without it
+      - Part 4 dates also give the season as a point on a circle (sine/cosine of the day of the year), so a
+        straight-line model can follow a yearly cycle; trees can't carry a trend forward, a line can
+- [x] Dev results (`grade.py --suite models`): near best 4/4 (straight line 0.924 of 0.931, wave 0.949 of 0.969,
+      classes 0.735 of 0.748, over time 0.840 of 0.832), baseline call 5/5 (noise called noise), held-out rows
+      untouched 5/5, no false leak 5/5; 8 tests. Titanic: balanced accuracy 0.805 (0.743-0.864), AUC 0.87;
+      drivers sex, class, fare, age
+- [x] Checked after: 646 tests; dev, table, goals, clean, raha, raha-check, features, explore at or above baseline
+
+## Final exam (rules written 2026-10-15, before the run; run once)
+- `grade.py --suite models-holdout` once on the 2 holdout tables, never looked at while building
+- Pass: held-out R squared / AUC at least 90% of the best possible on both; both called better than the
+  baseline; held-out rows untouched; no false leak. Written here as it comes out; a miss is fixed afterwards and
+  checked on new cases, not by re-running the exam
+
+## Measured, with targets set now
+- Signal cases: the chosen model reaches at least 90% of the best possible score (R squared or AUC)
+- Noise case: reported as no better than the baseline (100%)
+- Held-out rows never touched before the final score (a test that changes them and checks the choice)
+- Titanic: held-out balanced accuracy in the published range for this dataset (about 0.75-0.85)
+- The property file: the error on held-out rows, in rupees and percent, reported with its interval
+- Final exam: held-out generated cases, run once, rules written first

@@ -1,0 +1,16 @@
+{
+  "name": "h2_classes",
+  "file": "h2_classes.csv",
+  "split": "holdout",
+  "task": "classification",
+  "target": "default",
+  "answers": {
+    "goal": "Predict default",
+    "target": "default",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  },
+  "best": 0.6918,
+  "beats_baseline": true,
+  "note": "exam: income and late payments"
+}

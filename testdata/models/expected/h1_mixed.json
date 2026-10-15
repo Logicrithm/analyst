@@ -1,0 +1,16 @@
+{
+  "name": "h1_mixed",
+  "file": "h1_mixed.csv",
+  "split": "holdout",
+  "task": "regression",
+  "target": "price",
+  "answers": {
+    "goal": "Predict price",
+    "target": "price",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  },
+  "best": 0.9766,
+  "beats_baseline": true,
+  "note": "exam: area times a city factor, plus floor"
+}

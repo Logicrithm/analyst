@@ -40,6 +40,7 @@ from clean_grading import grade_case, grade_raha, load_keys, raha_jobs  # noqa: 
 from clean_grading import CLEAN as CLEAN_CASES  # noqa: E402
 import explore_grading  # noqa: E402
 import feature_grading  # noqa: E402
+import model_grading  # noqa: E402
 from truth import STEP2_FLAGS, STEP3A_FLAGS, STEP3B_FLAGS, STEP4_FLAGS, load_expected, path_of  # noqa: E402
 
 BASELINE = ROOT / "results" / "baseline.json"
@@ -417,6 +418,20 @@ def grade_features(split: str) -> Card:
     return card
 
 
+def grade_models(split: str) -> Card:
+    from analyst.model import model
+    card = Card()
+    for key in model_grading.load_keys(split):
+        try:
+            out = model(model_grading.CASES / "files" / key["file"], answers=key["answers"])
+        except Exception as exc:  # a crash fails the case
+            print(f"  {key['name']}: {type(exc).__name__}: {exc}")
+            card.check("near_best", f"{key['name']} :: (crashed)", True, False)
+            continue
+        model_grading.grade_case(card, key, out)
+    return card
+
+
 def grade_raha_suite(half: str) -> Card:
     from analyst.clean import clean, clean_name
     card = Card()
@@ -602,7 +617,7 @@ def main():
                              "sotab", "sotab-check", "table", "table-holdout", "table-real",
                              "target-openml", "target-openml-check", "goals", "goals-check",
                              "clean", "clean-holdout", "raha", "raha-check", "explore", "explore-holdout",
-                             "features", "features-holdout"])
+                             "features", "features-holdout", "models", "models-holdout"])
     ap.add_argument("--save", action="store_true", help="store these scores as the new baseline")
     ap.add_argument("--show", type=int, default=8, help="how many misses to list per field")
     args = ap.parse_args()
@@ -639,10 +654,13 @@ def main():
         "explore-holdout": lambda: grade_explore("holdout"),
         "features": lambda: grade_features("dev"),
         "features-holdout": lambda: grade_features("holdout"),
+        "models": lambda: grade_models("dev"),
+        "models-holdout": lambda: grade_models("holdout"),
     }
     card = suites.get(args.suite, lambda: grade_cases(args.suite))()
     hide = args.suite.endswith(("-check", "-holdout", "-real")) or args.suite in ("holdout", "real")
-    step = ("Part 4" if args.suite.startswith("features") else
+    step = ("Part 5" if args.suite.startswith("models") else
+            "Part 4" if args.suite.startswith("features") else
             "Part 3" if args.suite.startswith("explore") else
             "Part 2" if args.suite.startswith(("clean", "raha")) else
             "Step 5" if args.suite.startswith("goals") else

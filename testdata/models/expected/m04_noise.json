@@ -1,0 +1,16 @@
+{
+  "name": "m04_noise",
+  "file": "m04_noise.csv",
+  "split": "dev",
+  "task": "regression",
+  "target": "y",
+  "answers": {
+    "goal": "Predict y",
+    "target": "y",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  },
+  "best": 0.0,
+  "beats_baseline": false,
+  "note": "y has nothing to do with the rest"
+}
