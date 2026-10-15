@@ -828,6 +828,12 @@ score against a baseline, what drives it, and a function that predicts new rows 
       untouched 5/5, no false leak 5/5; 8 tests. Titanic: balanced accuracy 0.805 (0.743-0.864), AUC 0.87;
       drivers sex, class, fare, age
 - [x] Checked after: 646 tests; dev, table, goals, clean, raha, raha-check, features, explore at or above baseline
+- [x] The property file (owner's, 187,531 rows): before removing repeats the score was flattered by twins
+      ('typical miss 0.01%'). With the 119,339 repeats removed (68,192 distinct listings; 54,554 train, 13,638
+      unseen): gradient boosting on the log of the price, typical miss 19% (18.6-19.4%), average miss Rs 30.6 L
+      against Rs 78.1 L for guessing the average; R squared 0.07 (0.02-0.79), dragged by a few Rs 10-40 Cr
+      flats. Drivers: location 31%, super area 19%, carpet area 19%, BHK from the title 13%, floor 6%.
+      It took 1,772 s end to end on this CPU: too slow; the next thing worth fixing
 
 ## Final exam (rules written 2026-10-15, before the run; run once)
 - `grade.py --suite models-holdout` once on the 2 holdout tables, never looked at while building
