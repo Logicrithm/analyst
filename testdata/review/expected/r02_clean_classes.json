@@ -1,0 +1,14 @@
+{
+  "name": "r02_clean_classes",
+  "file": "r02_clean_classes.csv",
+  "split": "dev",
+  "target": "renewed",
+  "planted": [],
+  "note": "about 44% yes; nothing wrong",
+  "answers": {
+    "goal": "Predict renewed",
+    "target": "renewed",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "r07_negative",
+  "file": "r07_negative.csv",
+  "split": "dev",
+  "target": "orders",
+  "planted": [
+    "impossible"
+  ],
+  "note": "a straight line predicts below zero where orders are 0",
+  "answers": {
+    "goal": "Predict orders",
+    "target": "orders",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  }
+}

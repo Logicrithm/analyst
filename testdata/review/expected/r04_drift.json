@@ -1,0 +1,16 @@
+{
+  "name": "r04_drift",
+  "file": "r04_drift.csv",
+  "split": "dev",
+  "target": "spend",
+  "planted": [
+    "drift"
+  ],
+  "note": "later rows have higher incomes than any training row",
+  "answers": {
+    "goal": "Predict spend",
+    "target": "spend",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  }
+}

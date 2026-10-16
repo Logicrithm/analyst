@@ -1,0 +1,16 @@
+{
+  "name": "r06_grows",
+  "file": "r06_grows.csv",
+  "split": "dev",
+  "target": "value",
+  "planted": [
+    "grows"
+  ],
+  "note": "the bigger the value, the bigger the miss",
+  "answers": {
+    "goal": "Predict value",
+    "target": "value",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  }
+}

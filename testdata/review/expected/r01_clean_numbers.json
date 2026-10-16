@@ -1,0 +1,14 @@
+{
+  "name": "r01_clean_numbers",
+  "file": "r01_clean_numbers.csv",
+  "split": "dev",
+  "target": "y",
+  "planted": [],
+  "note": "a straight line plus a city effect, even noise: nothing wrong",
+  "answers": {
+    "goal": "Predict y",
+    "target": "y",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  }
+}

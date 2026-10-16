@@ -915,12 +915,26 @@ No new tools: scikit-learn and scipy are enough.
 - Cleaning left a lot unsure: proposals left unanswered or flags on the target column -> note with the count
 
 ## Steps
-- [ ] Step 1: `testdata/build_review_cases.py` -> `testdata/review/`: dev and holdout tables, each with one
+- [x] Step 1: `testdata/build_review_cases.py` -> `testdata/review/`: 10 dev and 6 holdout tables, each with one
       planted problem (drift between training and unseen rows, a group where the model fails, errors growing with
       value, negative predictions, wrong chances, noise, too few rows) and clean tables with none; the expected
-      checks written with each. Grader `tools/review_grading.py`, `grade.py --suite review`
-- [ ] Step 2: `analyst/review.py` review_modelled(m) -> Reviewed(checks, verdict); each check a small function
-- [ ] Step 3: review.json saved with the rest; `python -m analyst review <file>`
+      checks written with each. Grader `tools/review_grading.py`, `grade.py --suite review`; false alarms on many
+      clean tables: `tools/review_noise.py`
+- [x] Step 2: `analyst/review.py` review_modelled(m, explored) -> Reviewed(checks, verdict); each check a small
+      function. Decided while building, before the exam:
+      - weak groups, for classes: a group whose answers sit nearer 50/50 always has more wrong picks, so a raw
+        error comparison called a fine group weak (m03: plan = basic, 1.7x). Classes are judged by ranking skill
+        (AUC) inside the group against the rest, bootstrap, gap at least 0.10; numbers by the miss (rank test,
+        ratio of medians at least 1.5). Both under the 5% false discovery rate across all groups
+      - misses growing with the value are compared by the predicted value, not the actual one (choosing rows by
+        their actual value picks rows with big misses by construction)
+      - drift on a time split leaves out the date column's own features (they always tell later from earlier)
+- [x] Found by the review in Part 5, fixed there (after Part 5's exam, so marked): the classifiers weighted the
+      rarer answer more ('balanced'), which made their chances wrong: on the 20%-leave case, chances were 20
+      points too high. Now no weights; the answer is picked by its chance relative to how common it is in
+      training, so rare answers are still found and the chances are real. Chances off by 3 points (was 20).
+      Titanic: balanced accuracy 0.810 (was 0.805), AUC 0.878 (was 0.87). models suite: see below
+- [x] Step 3: review.json saved with the rest; `python -m analyst review <file>`
 - [ ] Step 4: Analyst Studio step 'Review': the verdict on top, checks as cards (problem first), each with a
       small chart where it helps (group errors, chance vs reality)
 - [ ] Step 5: run on Titanic and the property file; read the output as the owner would and write it down here
