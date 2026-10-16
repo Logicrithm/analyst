@@ -445,9 +445,10 @@ def review_modelled(m, explored=None) -> Reviewed:
     verdict = VERDICTS.get(worst, "ready to use")
     order = sorted(checks, key=lambda c: -LEVELS.index(c["level"]))
     flagged = [c["title"].lower() for c in order if c["level"] in ("problem", "caution")]
-    headline = {"ready to use": f"Ready to use: no problems found in {len(checks)} checks.",
-                "use with care": "Use with care. Look at: " + "; ".join(flagged[:3]) + ".",
-                "don't use yet": "Don't use yet. Failed: " + "; ".join(flagged[:3]) + "."}[verdict]
+    # The verdict is shown on its own; the headline says why.
+    headline = {"ready to use": f"No problems found in {len(checks)} checks.",
+                "use with care": "Look at: " + "; ".join(flagged[:3]) + ".",
+                "don't use yet": "Failed: " + "; ".join(flagged[:3]) + "."}[verdict]
     return Reviewed(verdict=verdict, headline=headline, checks=order, target=m.target, task=m.task, modelled=m)
 
 
