@@ -22,16 +22,17 @@ def _cleaned(frame, target, meaning="measure"):
               intake={"columns": [{"name": c, "meaning": meaning if c == target else "nominal"} for c in frame.columns]})
 
 
-def _regression(actual, predicted, groups=None, meaning="measure", train_y=None):
+def _regression(actual, predicted, groups=None, meaning="measure", train_y=None, train_groups=None):
+    """A stand-in for Part 5's result: training rows first, then the scored unseen rows."""
     n = len(actual)
-    frame = pd.DataFrame({"city": groups if groups is not None else ["a"] * n, "y": actual})
-    train_y = np.asarray(train_y if train_y is not None else actual)
-    target = pd.Series(np.concatenate([train_y, actual]))
-    # The predictions' 'row' points into the cleaned frame, which here holds just the scored rows.
-    f = NS(train=np.arange(len(train_y)), test=np.arange(len(train_y), len(train_y) + n), target=target,
-           cleaned=_cleaned(frame, "y", meaning),
+    groups = np.asarray(groups if groups is not None else ["a"] * n, dtype=object)
+    train_y = np.asarray(train_y if train_y is not None else actual, dtype=float)
+    train_groups = np.asarray(train_groups if train_groups is not None else groups[: len(train_y)], dtype=object)
+    k = len(train_y)
+    frame = pd.DataFrame({"city": np.concatenate([train_groups, groups]), "y": np.concatenate([train_y, actual])})
+    f = NS(train=np.arange(k), test=np.arange(k, k + n), target=frame["y"], cleaned=_cleaned(frame, "y", meaning),
            recipe={"columns": [{"column": "city", "name": "city", "step": {"kind": "onehot"}}]}, split=None, plan=[])
-    preds = pd.DataFrame({"row": np.arange(n), "actual": actual, "predicted": predicted})
+    preds = pd.DataFrame({"row": np.arange(k, k + n), "actual": actual, "predicted": predicted})
     return NS(task="regression", target="y", predictions=preds, featured=f, classes=None)
 
 
@@ -44,6 +45,19 @@ def test_a_group_where_the_model_fails_is_named_and_others_are_not():
     assert c["level"] == "caution" and [w["group"] for w in c["numbers"]["weak"]] == ["Kochi"]
     even = rv.weak_spots(_regression(y, y + rng.normal(0, 1, 3000), city), None)
     assert even["level"] == "pass" and even["numbers"]["tested"] == 3
+
+
+def test_a_cheaper_group_is_not_called_weak_for_its_scale():
+    """UPI payments are smaller, so the same miss is a bigger share of them: that is scale, not a weak spot.
+    Each group's miss is judged against how much its own values vary."""
+    rng = np.random.default_rng(7)
+    mode = rng.choice(["UPI", "card", "cash"], 3000)
+    level = np.select([mode == "UPI", mode == "card"], [650.0, 1000.0], 800.0)
+    y = level + rng.normal(0, 60, 3000)                       # the same Rs 60 spread in every group
+    c = rv.weak_spots(_regression(y, level + rng.normal(0, 5, 3000), mode), None)
+    assert c["level"] == "pass"
+    share = np.abs(level - y) / y                             # the old rule: as a share, UPI looked 1.5x worse than card
+    assert np.median(share[mode == "UPI"]) / np.median(share[mode == "card"]) >= 1.4
 
 
 def test_misses_that_grow_with_the_value_are_caught_and_even_misses_are_not():
@@ -134,3 +148,44 @@ def test_classes_judge_a_group_by_skill_not_by_how_50_50_its_answers_are():
     coin[branch == "D"] = rng.random((branch == "D").sum()) < 0.5        # D: outcomes unrelated to the chances
     weak = rv.weak_spots(_classified(chance, coin, branch), None)
     assert weak["level"] == "caution" and [w["group"] for w in weak["numbers"]["weak"]] == ["D"]
+
+
+def test_one_column_that_moves_a_lot_is_named_and_a_steady_one_is_not():
+    rng = np.random.default_rng(6)
+    n = 2000
+    train, test = np.arange(1600), np.arange(1600, n)
+    online = np.concatenate([rng.random(1600) < 0.39, rng.random(400) < 0.75])     # the exam's miss, rebuilt
+    age = np.concatenate([rng.normal(35, 8, 1600), rng.normal(35, 8, 400)])         # steady
+    frame = pd.DataFrame({"channel": np.where(online, "online", "store"), "age": age})
+    f = NS(train=train, test=test, cleaned=NS(frame=frame),
+           recipe={"columns": [{"column": "channel", "step": {"kind": "yesno"}}, {"column": "age", "step": {"kind": "number"}}]})
+    moved = rv.column_shifts(f, ["channel", "age"])
+    assert [x["column"] for x in moved] == ["channel"]
+    assert " went from " in moved[0]["says"] and "% of the rows to " in moved[0]["says"]      # said in shares
+    older = frame.assign(age=np.concatenate([rng.normal(35, 8, 1600), rng.normal(45, 8, 400)]))
+    f.cleaned = NS(frame=older)
+    assert {x["column"] for x in rv.column_shifts(f, ["channel", "age"])} == {"channel", "age"}
+
+
+
+def test_a_dearer_group_with_the_same_share_of_miss_is_not_weak():
+    """Villas cost twice as much and are missed by the same share of their price: in rupees and against their own
+    spread they can look worse, as a share they are not, so they are not a weak spot."""
+    rng = np.random.default_rng(8)
+    kind = rng.choice(["flat", "villa"], 3000, p=[0.8, 0.2])
+    value = 50 * rng.uniform(1, 4, 3000) * np.where(kind == "villa", 2.0, 1.0)
+    y = value * np.exp(rng.normal(0, 0.25, 3000))
+    pred = value * np.where(kind == "villa", np.exp(rng.normal(0, 0.05, 3000)), 1.0)   # villas: a little noisier
+    c = rv.weak_spots(_regression(y, pred, kind), None)
+    assert c["level"] == "pass"
+
+
+def test_the_review_command_runs_and_writes_its_record(tmp_path, capsys):
+    from analyst.__main__ import main
+    answers = tmp_path / "answers.json"
+    answers.write_text(json.dumps({"goal": "Predict y", "target": "y", "analysis_type": "predictive", "pii": "keep"}))
+    code = main(["review", str(ROOT / "testdata" / "review" / "files" / "r09_few_rows.csv"), "--answers", str(answers),
+                 "--out", str(tmp_path / "out")])
+    said = capsys.readouterr().out
+    assert code == 0 and "Review: USE WITH CARE." in said and "Few rows" in said
+    assert len(list((tmp_path / "out").rglob("review.json"))) == 1

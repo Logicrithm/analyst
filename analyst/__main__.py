@@ -218,8 +218,8 @@ def _review(args) -> int:
     path = save_review(r, folder)
     print()
     print(m.headline)
-    print(f"
-Review: {r.verdict.upper()}. {r.headline}")
+    print()
+    print(f"Review: {r.verdict.upper()}. {r.headline}")
     mark = {"problem": "!!", "caution": " !", "note": " i", "pass": " +"}
     for c in r.checks:
         print(f" {mark[c['level']]} {c['title']}: {c['says']}")

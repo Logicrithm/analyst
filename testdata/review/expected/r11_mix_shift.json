@@ -1,0 +1,16 @@
+{
+  "name": "r11_mix_shift",
+  "file": "r11_mix_shift.csv",
+  "split": "dev",
+  "target": "amount",
+  "planted": [
+    "drift"
+  ],
+  "note": "after the exam: UPI payments grow from 15% to 75%",
+  "answers": {
+    "goal": "Predict amount",
+    "target": "amount",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  }
+}

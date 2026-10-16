@@ -1,0 +1,16 @@
+{
+  "name": "r12_number_shift",
+  "file": "r12_number_shift.csv",
+  "split": "dev",
+  "target": "spend",
+  "planted": [
+    "drift"
+  ],
+  "note": "after the exam: the typical age rises by 10 years",
+  "answers": {
+    "goal": "Predict spend",
+    "target": "spend",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  }
+}

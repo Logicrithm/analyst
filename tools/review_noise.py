@@ -1,6 +1,10 @@
 """False alarms of Part 6: the review on many clean tables with a real signal and nothing planted.
 
-    python tools/review_noise.py [N]      (default 200)
+    python tools/review_noise.py [N] [K/PARTS]      (default 200; e.g. 0/3 = the first of 3 workers)
+    python tools/review_noise.py --count FILES...   adds up the workers' lines
+
+The tables are always made in the same order from one seed; a worker reviews every PARTS-th of them, so
+splitting the run gives the same tables and the same results, just sooner.
 
 Each table: 400-1500 rows, 2-5 number columns and 0-2 category columns, a number or yes/no outcome driven
 by some of them with even noise, a random split. The bar (DONE.md): 'problem' on at most 5% of tables.
@@ -49,8 +53,22 @@ def table(rng):
     return out
 
 
+def count(files):
+    lines = [l for f in files for l in Path(f).read_text(encoding="utf-8").splitlines() if l.strip().startswith("t")]
+    tables = len(lines)
+    prob = sum("problem []" not in l for l in lines)
+    caut = sum("caution []" not in l for l in lines)
+    which = Counter(w for l in lines for w in l.split("caution ")[1].strip("[]").replace("'", "").split(", ") if w)
+    print(f"{tables} clean tables")
+    print(f"  a problem raised on {prob} ({prob / tables:.1%}); bar: at most 5%")
+    print(f"  a caution raised on {caut} ({caut / tables:.1%})  {dict(which)}")
+
+
 def main():
+    if sys.argv[1:2] == ["--count"]:
+        return count(sys.argv[2:])
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 200
+    k, parts = (int(x) for x in sys.argv[2].split("/")) if len(sys.argv) > 2 else (0, 1)
     rng = np.random.default_rng(20261016)
     problems, cautions, tables = Counter(), Counter(), 0
     any_problem = any_caution = 0
@@ -59,7 +77,10 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         for i in range(n):
             path = Path(tmp) / f"t{i:03d}.csv"
-            table(rng).to_csv(path, index=False)
+            t = table(rng)                               # every table is made, so each worker sees the same ones
+            if i % parts != k:
+                continue
+            t.to_csv(path, index=False)
             r = review_modelled(model_featured(features_cleaned(clean(path, answers=answers))))   # no findings: notes only
             tables += 1
             p = [c["id"] for c in r.checks if c["level"] == "problem"]

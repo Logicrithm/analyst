@@ -206,6 +206,43 @@ def holdout_negative(rng):
     finish("h6_negative", df, "holdout", "returns", ["impossible"], "exam: returns never go below zero")
 
 
+# ---------------------------------------------------------------- after the exam: new cases for the drift fix
+# The exam's h3 (one yes/no column whose share moved from 39% to 75%) was missed by the model-based check alone.
+# These were written after that miss, before the fix was run on them; the exam case is not used to tune.
+
+@case
+def mix_shift(rng):
+    n = 1200
+    t = np.arange(n)
+    upi = 0.15 + 0.6 * t / n
+    mode = np.array([rng.choice(["UPI", "card", "cash"], p=[u, (1 - u) * 0.6, (1 - u) * 0.4]) for u in upi])
+    amount = 800 + np.select([mode == "UPI", mode == "card"], [-150, 200], 0) + rng.normal(0, 60, n)
+    df = pd.DataFrame({"date": _days(n), "mode": mode, "items": rng.poisson(3, n), "amount": amount.round(1)})
+    finish("r11_mix_shift", df, "dev", "amount", ["drift"], "after the exam: UPI payments grow from 15% to 75%")
+
+
+@case
+def number_shift(rng):
+    n = 1200
+    t = np.arange(n)
+    age = rng.normal(30 + 10 * t / n, 6, n)                      # customers get older through the period
+    y = 2 * age + rng.normal(0, 8, n)
+    df = pd.DataFrame({"date": _days(n), "age": age.round(1), "region": rng.choice(["N", "S", "E"], n),
+                       "spend": y.round(1)})
+    finish("r12_number_shift", df, "dev", "spend", ["drift"], "after the exam: the typical age rises by 10 years")
+
+
+@case
+def stable_mix(rng):
+    n = 1100
+    day = pd.date_range("2022-01-01", periods=n, freq="D")
+    mode = rng.choice(["UPI", "card", "cash"], n, p=[0.5, 0.3, 0.2])
+    age = rng.normal(35, 8, n)
+    y = 500 + 3 * age + np.select([mode == "UPI", mode == "card"], [-40, 60], 0) + rng.normal(0, 30, n)
+    df = pd.DataFrame({"date": day.strftime("%Y-%m-%d"), "mode": mode, "age": age.round(1), "amount": y.round(1)})
+    finish("r13_stable_mix", df, "dev", "amount", [], "after the exam: split by time, nothing drifts")
+
+
 def main():
     for i, fn in enumerate(CASES):
         fn(np.random.default_rng(700 + i))

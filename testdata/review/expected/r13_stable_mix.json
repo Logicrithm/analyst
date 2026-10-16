@@ -1,0 +1,14 @@
+{
+  "name": "r13_stable_mix",
+  "file": "r13_stable_mix.csv",
+  "split": "dev",
+  "target": "amount",
+  "planted": [],
+  "note": "after the exam: split by time, nothing drifts",
+  "answers": {
+    "goal": "Predict amount",
+    "target": "amount",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  }
+}

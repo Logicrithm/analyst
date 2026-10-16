@@ -1752,12 +1752,13 @@ function chanceChart(c) {
 function checkChart(c) {
   const x = c.numbers || {};
   if (c.id === "groups" && c.chart) {
-    const share = c.chart.how === "share", skill = c.chart.how === "skill";
+    const skill = c.chart.how === "skill";
     const weak = new Set((x.weak || []).map((w) => w.group));
     return el("div", {}, el("div", { class: "muted small", style: "margin-bottom:8px",
-      text: skill ? `Ranking skill by ${c.chart.column}: 100% perfect, 50% a coin toss` : `Typical miss by ${c.chart.column}${share ? ", as a share of the value" : ""}` }),
-      hbars(c.chart.groups.map((g) => ({ label: g.group, value: share || skill ? 100 * g.error : g.error, n: g.rows })),
-        { unit: share || skill ? "%" : "", max: skill ? 100 : null, highlight: (g) => weak.has(g.label) }));
+      text: skill ? `Ranking skill by ${c.chart.column}: 100% perfect, 50% a coin toss`
+        : `Typical miss by ${c.chart.column}, against how much values vary within each group (lower is better)` }),
+      hbars(c.chart.groups.map((g) => ({ label: g.group, value: 100 * g.error, n: g.rows })),
+        { unit: "%", max: skill ? 100 : null, highlight: (g) => weak.has(g.label) }));
   }
   if (c.id === "chances" && c.chart) return chanceChart(c.chart);
   if (c.id === "drift" && x.columns && c.level !== "pass") {
