@@ -908,7 +908,7 @@ No new tools: scikit-learn and scipy are enough.
 - A simpler model is as good: the straight-line model's cross-validated score within the chosen one's interval
   -> note: prefer the simpler one (easier to explain, less to go wrong)
 - Unsteady: the chosen model's score varies a lot across the 5 folds (spread more than a quarter of its gain over
-  the baseline) -> caution
+  the baseline) -> caution. (After the exam: a note, see below)
 - Drivers agree with the findings: a column Part 3 found strongly related to the outcome but with no importance
   in the model, or the reverse -> note, both named (not a problem: other columns may carry the same information)
 - Few rows: under 200 training rows or under 50 held-out rows -> caution
@@ -964,7 +964,34 @@ No new tools: scikit-learn and scipy are enough.
       'ready to use': the drift check passed it. Caught: the weak branch (classes, by ranking skill), growing
       misses, noise ('don't use yet'), negative predictions; the clean table raised nothing
 
+## Part 6, after its exam (fixes marked as such; checked on new cases, never by re-running the exam)
+- [x] Why h3 was missed: online orders went from 39% of the training rows to 75% of the unseen rows, but one
+      yes/no column can only be told apart row by row about 66-68% of the time, under the model-based bar (0.70).
+      Added, per column in its own values: a category whose share moves by 20 points or more, or a number whose
+      median moves by half its training IQR or more, each clearly more than chance (5% false discovery rate
+      across columns). Said in words: 'mode = UPI went from 15% of the rows to 74%'
+- [x] Found while checking that fix on new cases: a group's miss was compared as a share of the value for
+      amounts, so a cheaper group (UPI payments) looked 1.5x worse for the same Rs 60 miss. Now each unseen row's
+      miss is divided by how much the outcome varies within its own group (training rows): is the model worse
+      at telling rows apart inside this group than inside the others? Scale no longer decides
+- [x] New dev cases, written after the miss and before running them: r11 (UPI grows from 15% to 75%), r12 (the
+      typical age rises by 10 years), r13 (split by time, nothing drifts)
+- [x] Found on r06 with the new group rule: villas (twice the price) are missed by the same share of their price
+      as flats, but against their own spread looked 1.5x worse. For amounts a group is now weak only if it is
+      weak both ways (against its own spread and as a share of the value); stricter, so it only removes flags
+- [x] Found by the false-alarm study: 'unsteady' was a caution on 6 of the first 30 clean tables (20%): on small
+      or noisy tables the score always moves between the 5 samples. Now a note; whether the gain is real is
+      already settled by 'better than guessing'
+
 ## Measured, with targets set now
 - Planted problems found: 100% on dev, all on holdout
 - False alarms: 'problem' on at most 5% of 200 clean tables with a real signal (as Part 3's noise test)
 - Time: the review adds under 10% to the model step on the property file
+- [x] False alarms (`tools/review_noise.py`, clean tables with a real signal, random split): **62 tables, not the
+      200 planned** — the machine was slow that day (one table 80-250 s even on 3 workers), so the run was stopped
+      after 4 hours; every table is an independent draw, so the 62 are a fair sample. 'Problem' on 0 (bar: at most
+      5%). Cautions under the final rules: 1 of 62 (1.6%): a random forest's chances, which really are pulled
+      towards 50/50. (Run before the last two group-rule changes, which only remove flags: no group caution came
+      up anyway; and before 'unsteady' became a note: it had 8 cautions)
+- [x] Time on the property file: the review took 121 s against 980 s for features and model (12%; the drift
+      model on 10,000 rows is most of it). Slightly over the 10% target, written down as it is

@@ -28,6 +28,8 @@ from .model import SEED, _bootstrap, _fmt, _proba
 SCHEMA_VERSION = 1
 DRIFT_AUC = 0.70            # telling training rows from unseen rows this well: they differ
 DRIFT_ROWS = 10_000
+SHIFT_SHARE = 0.20           # a category's share moving this much between training and unseen rows
+SHIFT_SPREAD = 0.5           # a number's median moving this share of its training IQR
 GROUP_ROWS = 30             # a group needs this many unseen rows to be judged
 GROUP_RATIO = 1.5
 SKILL_GAP = 0.10            # classes: ranking skill in a group this far below the rest's
@@ -132,8 +134,11 @@ def unsteady(m, _):
     spread = float(np.std(best["folds"]))
     if not m.beats_baseline or gain <= 0:
         return _check("steady", "Steady across samples", "pass", "Not judged: the model does not beat guessing.")
+    # A note, not a caution: on small or noisy tables the score always moves between samples (a caution on 20%
+    # of clean tables in the false-alarm study), and whether the gain is real is already settled by 'better
+    # than guessing' (better in all 5 samples, or a paired interval above zero).
     if spread > UNSTEADY * gain:
-        return _check("steady", "Steady across samples", "caution",
+        return _check("steady", "Steady across samples", "note",
                       f"Its score moved a lot between the 5 samples it was tested on (spread {spread / gain:.0%} of its "
                       "gain over guessing): expect a different score on new data.", spread=spread, gain=gain)
     return _check("steady", "Steady across samples", "pass",
@@ -194,26 +199,75 @@ def drift(m, _):
         apart.append({"column": col, "auc": round(float(best), 4)})
     apart = sorted(apart, key=lambda a: -a["auc"])
     named = [a["column"] for a in apart[:3] if a["auc"] >= 0.6]
-    nums = dict(auc=auc, ci=ci, columns=apart[:5], by_time=by_time)
-    if auc > DRIFT_AUC and ci[0] is not None and ci[0] > DRIFT_AUC:
+    shifts = column_shifts(f, list(groups))
+    nums = dict(auc=auc, ci=ci, columns=apart[:5], by_time=by_time, shifts=shifts)
+    together = auc > DRIFT_AUC and ci[0] is not None and ci[0] > DRIFT_AUC
+    if together or shifts:
         when = "Later rows differ from earlier ones" if by_time else "The unseen rows differ from the training rows"
-        return _check("drift", title, "caution",
-                      f"{when}: a model can tell them apart {auc:.0%} of the time (50% = no difference)"
-                      + (", mostly by " + ", ".join(named) if named else "") + ". The score may not hold on new data.",
-                      **nums)
+        said = "; ".join(x["says"] for x in shifts[:3])
+        if together:
+            says = (f"{when}: a model can tell them apart {auc:.0%} of the time (50% = no difference)"
+                    + (", mostly by " + ", ".join(named) if named else "") + "." + (f" {said}." if said else ""))
+        else:
+            says = f"{when}: {said}."
+        return _check("drift", title, "caution", says + " The score may not hold on new data.", **nums)
     return _check("drift", title, "pass",
                   f"The unseen rows look like the training rows (told apart {auc:.0%} of the time; 50% = no difference).",
                   **nums)
 
 
-def _row_errors(m):
-    """Regression: each unseen row's miss, in the target's units (or as a share of it for amounts)."""
-    f, p = m.featured, m.predictions
-    y, pred = p["actual"].to_numpy(dtype=float), p["predicted"].to_numpy(dtype=float)
-    train_y = rel.numbers(f.target.reset_index(drop=True))[f.train]
-    if np.nanmin(train_y) >= 0 and (y > 0).all():
-        return np.abs(pred - y) / y, "share"
-    return np.abs(pred - y), "units"
+def column_shifts(f, columns) -> list[dict]:
+    """One column at a time, in its own values: a category whose share moves by SHIFT_SHARE or more, or a number
+    whose median moves by SHIFT_SPREAD of its training IQR or more; each also clearly more than chance (5% false
+    discovery rate across the columns). A single yes/no column can move a lot and still be hard to tell apart
+    row by row, which is why the model-based check alone missed it."""
+    frame = f.cleaned.frame.reset_index(drop=True)
+    kinds = {c["column"]: c["step"]["kind"] for c in f.recipe["columns"]}
+    found = []
+    for col in columns:
+        if kinds.get(col) in ("onehot", "frequency", "yesno"):
+            lab = rel.labels(frame[col])
+            a, b = lab.iloc[f.train].dropna(), lab.iloc[f.test].dropna()
+            if len(a) < GROUP_ROWS or len(b) < GROUP_ROWS:
+                continue
+            pa, pb = a.value_counts(normalize=True), b.value_counts(normalize=True)
+            best = None
+            for level in set(pa.index) | set(pb.index):
+                x, y = float(pa.get(level, 0.0)), float(pb.get(level, 0.0))
+                if best is None or abs(y - x) > abs(best[2] - best[1]):
+                    best = (level, x, y)
+            level, x, y = best
+            pool = (x * len(a) + y * len(b)) / (len(a) + len(b))
+            se = np.sqrt(max(pool * (1 - pool), 1e-12) * (1 / len(a) + 1 / len(b)))
+            pval = float(2 * stats.norm.sf(abs(y - x) / se))
+            if abs(y - x) >= SHIFT_SHARE:
+                found.append({"column": col, "p": pval, "size": abs(y - x),
+                              "says": f"{col} = {level} went from {x:.0%} of the rows to {y:.0%}"})
+        elif kinds.get(col) == "number":
+            v = rel.numbers(frame[col])
+            a, b = v[f.train], v[f.test]
+            a, b = a[~np.isnan(a)], b[~np.isnan(b)]
+            if len(a) < GROUP_ROWS or len(b) < GROUP_ROWS:
+                continue
+            iqr = float(np.subtract(*np.percentile(a, [75, 25])))
+            if iqr <= 0:
+                continue
+            move = (float(np.median(b)) - float(np.median(a))) / iqr
+            pval = float(stats.mannwhitneyu(a, b, alternative="two-sided").pvalue)
+            if abs(move) >= SHIFT_SPREAD:
+                found.append({"column": col, "p": pval, "size": abs(move),
+                              "says": f"the typical {col} went from {_fmt(np.median(a))} to {_fmt(np.median(b))}"})
+    if not found:
+        return []
+    for x, q in zip(found, rel.benjamini_hochberg([x["p"] for x in found])):
+        x["q"] = q
+    return sorted([x for x in found if x["q"] <= rel.ALPHA], key=lambda x: -x["size"])
+
+
+def _spread(v):
+    """How much values vary: the median distance from the median, scaled to match a standard deviation."""
+    v = v[~np.isnan(v)]
+    return float(1.4826 * np.median(np.abs(v - np.median(v)))) if v.size >= 10 else 0.0
 
 
 def _skill(y, proba, classes):
@@ -231,53 +285,77 @@ def _skill(y, proba, classes):
         return None
 
 
-def _groups(m):
-    """Each category column's values on the unseen rows, for groups big enough to judge."""
-    f, rows = m.featured, m.predictions["row"].to_numpy()
-    frame = f.cleaned.frame.reset_index(drop=True)
-    for c in f.recipe["columns"]:
-        if c["step"]["kind"] not in ("onehot", "frequency", "yesno"):
-            continue
-        vals = rel.labels(frame[c["column"]]).to_numpy(dtype=object)[rows]
-        for g in pd.unique(vals[pd.notna(vals)]):
-            inside = vals == g
-            if inside.sum() >= GROUP_ROWS and (~inside).sum() >= GROUP_ROWS:
-                yield c["column"], str(g), inside
+def _category_columns(m):
+    """Each category column's labels on every row of the cleaned table."""
+    frame = m.featured.cleaned.frame.reset_index(drop=True)
+    for c in m.featured.recipe["columns"]:
+        if c["step"]["kind"] in ("onehot", "frequency", "yesno"):
+            yield c["column"], rel.labels(frame[c["column"]]).to_numpy(dtype=object)
+
+
+def _groups(vals, keep=None):
+    """Groups big enough to judge among these rows (keep: rows that may be compared at all)."""
+    keep = np.ones(len(vals), dtype=bool) if keep is None else keep
+    for g in pd.unique(vals[pd.notna(vals) & keep]):
+        inside = (vals == g) & keep
+        if inside.sum() >= GROUP_ROWS and (keep & ~inside).sum() >= GROUP_ROWS:
+            yield str(g), inside
 
 
 def _group_tests(m):
-    """Regression: is the miss in a group bigger than in the rest (rank test, ratio of medians)?
+    """Regression: each unseen row's miss divided by how much the outcome varies within its own group (from the
+    training rows): is the model worse at telling rows apart inside this group than inside the others? For
+    amounts, also the miss as a share of the value, and a group is weak only if it is weak both ways: a dearer
+    group has bigger rupee misses and a cheaper one bigger percentage misses, and neither is a weak spot.
+    Rank test, ratio of medians.
     Classes: a group whose answers sit nearer 50/50 always has more wrong picks, so that is not judged;
     instead, can the model still tell the answers apart within the group (ranking skill, bootstrap)?"""
     tests = []
+    p, f = m.predictions, m.featured
+    rows = p["row"].to_numpy()
     if m.task == "regression":
-        err, how = _row_errors(m)
-        for col, g, inside in _groups(m):
-            a, b = err[inside], err[~inside]
-            ratio = float(np.median(a) / max(np.median(b), 1e-12))
-            tests.append({"column": col, "group": g, "rows": int(inside.sum()), "value": float(np.median(a)),
-                          "rest": float(np.median(b)), "ratio": ratio,
-                          "p": float(stats.mannwhitneyu(a, b, alternative="greater").pvalue),
-                          "weak_enough": ratio >= GROUP_RATIO})
-        return tests, how
-    p = m.predictions
-    proba = _proba(m.estimator, _matrix(m)[p["row"].to_numpy()], m.classes)
+        miss = np.abs(p["predicted"].to_numpy(dtype=float) - p["actual"].to_numpy(dtype=float))
+        y_all = rel.numbers(f.target.reset_index(drop=True))
+        train = np.asarray(f.train)
+        actual = p["actual"].to_numpy(dtype=float)
+        # Amounts: a group can look worse in rupees because it is dearer, or as a share because it is cheaper.
+        amounts = bool(np.nanmin(y_all[train]) >= 0 and (actual > 0).all())
+        share = miss / np.where(actual > 0, actual, 1)
+        for col, labels in _category_columns(m):
+            spread = {g: _spread(y_all[train][labels[train] == g]) for g in pd.unique(labels[rows][pd.notna(labels[rows])])}
+            vals = labels[rows]
+            own = np.array([spread.get(v, 0.0) if pd.notna(v) else 0.0 for v in vals])
+            usable = own > 0
+            rel_miss = np.where(usable, miss / np.where(usable, own, 1), np.nan)
+            for g, inside in _groups(vals, usable):
+                a, b = rel_miss[inside], rel_miss[usable & ~inside]
+                ratio = float(np.median(a) / max(np.median(b), 1e-12))
+                pval = float(stats.mannwhitneyu(a, b, alternative="greater").pvalue)
+                if amounts:                           # also as a share of the value: weak only if weak both ways
+                    sa, sb = share[inside], share[usable & ~inside]
+                    ratio = min(ratio, float(np.median(sa) / max(np.median(sb), 1e-12)))
+                    pval = max(pval, float(stats.mannwhitneyu(sa, sb, alternative="greater").pvalue))
+                tests.append({"column": col, "group": g, "rows": int(inside.sum()), "value": float(np.median(a)),
+                              "rest": float(np.median(b)), "ratio": ratio, "p": pval, "weak_enough": ratio >= GROUP_RATIO})
+        return tests, "spread"
+    proba = _proba(m.estimator, _matrix(m)[rows], m.classes)
     y = p["actual"].to_numpy(dtype=object)
     rng = np.random.default_rng(SEED)
-    for col, g, inside in _groups(m):
-        if min(min((y[inside] == c).sum(), (y[~inside] == c).sum()) for c in m.classes) < 10:
-            continue                                      # too few of some answer to judge skill
-        gi, ri = np.flatnonzero(inside), np.flatnonzero(~inside)
-        a, b = _skill(y[gi], proba[gi], m.classes), _skill(y[ri], proba[ri], m.classes)
-        if a is None or b is None:
-            continue
-        worse = 0
-        for _ in range(BOOT_GROUP):
-            x1, x2 = rng.choice(gi, gi.size), rng.choice(ri, ri.size)
-            s1, s2 = _skill(y[x1], proba[x1], m.classes), _skill(y[x2], proba[x2], m.classes)
-            worse += s1 is None or s2 is None or s1 >= s2
-        tests.append({"column": col, "group": g, "rows": int(inside.sum()), "value": a, "rest": b, "ratio": None,
-                      "p": (worse + 1) / (BOOT_GROUP + 1), "weak_enough": b - a >= SKILL_GAP})
+    for col, labels in _category_columns(m):
+        for g, inside in _groups(labels[rows]):
+            if min(min((y[inside] == c).sum(), (y[~inside] == c).sum()) for c in m.classes) < 10:
+                continue                                      # too few of some answer to judge skill
+            gi, ri = np.flatnonzero(inside), np.flatnonzero(~inside)
+            a, b = _skill(y[gi], proba[gi], m.classes), _skill(y[ri], proba[ri], m.classes)
+            if a is None or b is None:
+                continue
+            worse = 0
+            for _ in range(BOOT_GROUP):
+                x1, x2 = rng.choice(gi, gi.size), rng.choice(ri, ri.size)
+                s1, s2 = _skill(y[x1], proba[x1], m.classes), _skill(y[x2], proba[x2], m.classes)
+                worse += s1 is None or s2 is None or s1 >= s2
+            tests.append({"column": col, "group": g, "rows": int(inside.sum()), "value": a, "rest": b, "ratio": None,
+                          "p": (worse + 1) / (BOOT_GROUP + 1), "weak_enough": b - a >= SKILL_GAP})
     return tests, "skill"
 
 
@@ -300,8 +378,8 @@ def weak_spots(m, _):
         return _check("groups", title, "caution", f"The model can hardly tell the answers apart for: {named}. "
                       "Treat its predictions there with extra care.", tested=len(tests), weak=weak, chart=chart)
     if weak:
-        named = "; ".join(f"{t['column']} = {t['group']} ({t['ratio']:.1f}x the miss of the rest, {t['rows']} rows)"
-                          for t in weak[:3])
+        named = "; ".join(f"{t['column']} = {t['group']} ({t['ratio']:.1f}x the miss elsewhere, allowing for each "
+                          f"group's own scale; {t['rows']} rows)" for t in weak[:3])
         return _check("groups", title, "caution", f"The model is clearly worse for: {named}. Treat its predictions "
                       "there with extra care.", tested=len(tests), weak=weak, chart=chart)
     return _check("groups", title, "pass", f"No group is clearly worse than the rest ({len(tests)} groups compared).",
