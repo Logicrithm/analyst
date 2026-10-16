@@ -1,0 +1,16 @@
+{
+  "name": "r03_noise",
+  "file": "r03_noise.csv",
+  "split": "dev",
+  "target": "sales",
+  "planted": [
+    "guessing"
+  ],
+  "note": "sales has nothing to do with the rest",
+  "answers": {
+    "goal": "Predict sales",
+    "target": "sales",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  }
+}

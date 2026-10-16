@@ -500,15 +500,16 @@ function openFile(f) {
   analyze(false);
 }
 
-async function analyze(save, explore, feats, modelling) {
+async function analyze(save, explore, feats, modelling, reviewing) {
   $("error").hidden = true;
   explore = !!(explore || save || S.view === "findings");
-  modelling = !!(modelling || S.view === "model");
+  reviewing = !!(reviewing || S.view === "review");
+  modelling = !!(modelling || reviewing || S.view === "model");
   feats = !!(feats || save || modelling || S.view === "features");
-  busy(true, save ? "Writing the files…" : modelling ? "Training and testing models…" : feats ? "Turning the columns into features…" : explore ? "Looking for what goes with what…"
+  busy(true, save ? "Writing the files…" : reviewing ? "Checking the model…" : modelling ? "Training and testing models…" : feats ? "Turning the columns into features…" : explore ? "Looking for what goes with what…"
     : S.data ? "Updating with your answers…" : `Reading ${S.file.name}…`);
   try {
-    S.data = await api("/api/analyze", { path: S.file.path, sheet: S.sheet, answers: S.answers, save, explore, features: feats, model: modelling });
+    S.data = await api("/api/analyze", { path: S.file.path, sheet: S.sheet, answers: S.answers, save, explore, features: feats, model: modelling, review: reviewing });
     if (!S.sheet && S.data.file.sheet) S.sheet = S.data.file.sheet;
     await loadFeedback();
     render();
@@ -537,7 +538,8 @@ function render() {
   $("stepFindings").textContent = d.explore ? `${plural(d.explore.reported, "clear finding", "clear findings")}` : "What goes with what";
   $("stepFeatures").textContent = d.features ? `${n(d.features.features)} features` : "Ready for a model";
   $("stepModel").textContent = d.model && !d.model.error ? (d.model.task === "regression" ? `miss ${fmtNum(d.model.test.mae.value, d.model.unit)}` : `${pct(d.model.test.balanced_accuracy.value)} right`) : "Learn to predict";
-  const views = { overview, columns, questions, cleaning, findings, features, model: modelPage, download, feedback };
+  $("stepReview").textContent = d.review && !d.review.error ? cap(d.review.verdict) : "Can you trust it?";
+  const views = { overview, columns, questions, cleaning, findings, features, model: modelPage, review: reviewPage, download, feedback };
   ANIMATE.on = ANIMATE.view !== S.view;
   ANIMATE.view = S.view;
   fill($("view"), views[S.view]());
@@ -1723,7 +1725,101 @@ function modelPage() {
         el("li", { text: "If no model beats the simple guess clearly, that is said plainly. If a score looks too good, it is flagged as a likely leak." }))));
 }
 
-// ================================================================ 8. download
+// ================================================================ 8. review
+
+const LEVEL = { problem: ["bad", "Problem"], caution: ["warn", "Caution"], note: ["info", "Note"], pass: ["good", "Passed"] };
+const RV_VERDICT = { "ready to use": ["good", "check"], "use with care": ["warn", "alert"], "don't use yet": ["bad", "x"] };
+
+function chanceChart(c) {
+  // Each dot: one tenth of the unseen rows. Across: the chance the model gave; up: how often it happened.
+  const W = 300, H = 220, L = 38, B = 30, T = 8, R = 8;
+  const X = (v) => L + (W - L - R) * v, Y = (v) => T + (H - T - B) * (1 - v);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart chance" });
+  [0, 0.5, 1].forEach((t) => svg.append(
+    el("line", { _svg: true, x1: L, x2: W - R, y1: Y(t), y2: Y(t), class: "grid" }),
+    el("text", { _svg: true, x: L - 6, y: Y(t) + 4, class: "tick", "text-anchor": "end", text: pct(t) }),
+    el("text", { _svg: true, x: X(t), y: H - 14, class: "tick", "text-anchor": "middle", text: pct(t) })));
+  svg.append(el("line", { _svg: true, x1: X(0), y1: Y(0), x2: X(1), y2: Y(1), class: "line trend" }));
+  c.said.forEach((s, i) => {
+    const dot = el("circle", { _svg: true, cx: X(s).toFixed(1), cy: Y(c.seen[i]).toFixed(1), r: 5, class: "dot" });
+    svg.append(hover(dot, () => [`${n(c.rows[i])} rows`, [[pct(s), "chance it gave"], [pct(c.seen[i]), `really “${yesNo(c.label)}”`]]]));
+  });
+  svg.append(el("text", { _svg: true, x: (W + L) / 2, y: H - 1, class: "tick", "text-anchor": "middle", text: "chance it gave →" }));
+  return el("div", { class: "chance-wrap" }, svg,
+    el("p", { class: "muted small", text: "On the line: its chances are right. Above it: it happens more often than it says. Below: less often." }));
+}
+
+function checkChart(c) {
+  const x = c.numbers || {};
+  if (c.id === "groups" && c.chart) {
+    const share = c.chart.how === "share", skill = c.chart.how === "skill";
+    const weak = new Set((x.weak || []).map((w) => w.group));
+    return el("div", {}, el("div", { class: "muted small", style: "margin-bottom:8px",
+      text: skill ? `Ranking skill by ${c.chart.column}: 100% perfect, 50% a coin toss` : `Typical miss by ${c.chart.column}${share ? ", as a share of the value" : ""}` }),
+      hbars(c.chart.groups.map((g) => ({ label: g.group, value: share || skill ? 100 * g.error : g.error, n: g.rows })),
+        { unit: share || skill ? "%" : "", max: skill ? 100 : null, highlight: (g) => weak.has(g.label) }));
+  }
+  if (c.id === "chances" && c.chart) return chanceChart(c.chart);
+  if (c.id === "drift" && x.columns && c.level !== "pass") {
+    return el("div", {}, el("div", { class: "muted small", style: "margin-bottom:8px", text: "How well each column alone tells unseen rows from training rows (50% = no difference)" }),
+      hbars(x.columns.map((a) => ({ label: a.column, value: 100 * a.auc })), { unit: "%", max: 100, highlight: (a) => a.value >= 60 }));
+  }
+  if (c.id === "grows" && c.level !== "pass") {
+    return hbars([{ label: "highest 10% of predictions", value: x.top }, { label: "the other 90%", value: x.rest }],
+      { sort: false, highlight: (b) => b.label.startsWith("highest") });
+  }
+  return null;
+}
+
+function checkCard(c) {
+  const [tone, word] = LEVEL[c.level];
+  const chart = checkChart(c);
+  return el("div", { class: `card rv-card rv-${tone}` },
+    el("div", { class: "rv-head" }, el("span", { class: `rv-badge ${tone}`, text: word }), el("h3", { text: c.title })),
+    el("p", { class: "rv-says", text: c.says }),
+    chart ? el("div", { class: "rv-chart" }, chart) : null);
+}
+
+function reviewPage() {
+  const d = S.data, r = d.review;
+  const head = pageHead("Review", "A second pair of eyes on everything, before you trust the model.");
+  if (d.features && !d.features.target) {
+    return el("div", { class: "stack" }, head, el("div", { class: "card empty-note" }, "Choose what to predict first, in ",
+      el("button", { class: "link", text: "Your answers", onclick: () => go("questions") }), "."));
+  }
+  if (!r) {
+    ANIMATE.view = null;
+    if (!S.reviewing) { S.reviewing = true; analyze(false, false, true, true, true).finally(() => { S.reviewing = false; }); }
+    return el("div", { class: "card empty-note", text: "Checking the model… on a big file this includes training it first." });
+  }
+  if (r.error) return el("div", { class: "stack" }, head, el("div", { class: "alert warn", text: r.error }));
+  const [tone, ic] = RV_VERDICT[r.verdict];
+  const count = (lv) => r.checks.filter((c) => c.level === lv).length;
+  const flagged = r.checks.filter((c) => c.level === "problem" || c.level === "caution");
+  const notes = r.checks.filter((c) => c.level === "note");
+  const passed = r.checks.filter((c) => c.level === "pass");
+  return el("div", { class: "stack" }, head,
+    el("div", { class: `card rv-hero ${tone}` },
+      el("span", { class: `rv-icon ${tone}` }, icon(ic, 30)),
+      el("div", { class: "rv-main" }, el("div", { class: "eyebrow", text: `Predicting ${r.target}` }),
+        el("h2", { class: "rv-verdict", text: cap(r.verdict) }),
+        el("p", { class: "rv-line", text: r.headline })),
+      el("div", { class: "rv-counts" }, ["problem", "caution", "note", "pass"].map((lv) =>
+        el("div", { class: `rv-count ${LEVEL[lv][0]}` }, el("b", { text: String(count(lv)) }), el("span", { text: LEVEL[lv][1] }))))),
+    flagged.length ? el("div", { class: "rv-grid" }, flagged.map(checkCard)) : null,
+    notes.length ? el("div", { class: "rv-grid" }, notes.map(checkCard)) : null,
+    el("details", { class: "card prose-card", open: !flagged.length },
+      el("summary", { text: `Passed: ${passed.length} checks` }),
+      el("ul", { class: "rv-passed" }, passed.map((c) => el("li", {}, el("span", { class: "rv-tick" }, icon("check", 14)),
+        el("span", {}, el("b", { text: c.title + ". " }), c.says))))),
+    el("details", { class: "card prose-card" }, el("summary", { text: "How the review works" }),
+      el("ul", { class: "howto pad" },
+        el("li", { text: "It only reads what the model already did: the training rows, and its one score on unseen rows. Nothing is re-tuned." }),
+        el("li", { text: "Each check has a fixed bar, set before it was built. A problem needs clear evidence, not one unlucky number." }),
+        el("li", { text: "Any problem: don't use yet. Any caution: use with care, and look at what it names. Otherwise: ready to use." }))));
+}
+
+// ================================================================ 9. download
 
 function download() {
   const d = S.data, saved = d.saved;
@@ -1740,6 +1836,7 @@ function download() {
     ["model.joblib", "The trained model", "Predicts new rows (with recipe.json), on this computer.", "file"],
     ["model.json", "Model report", "Every model compared, the scores on unseen rows, and what drives it.", "file"],
     ["predictions.csv", "Predictions on unseen rows", "Each held-out row: what happened and what the model said.", "table"],
+    ["review.json", "Review", "Every check on the model, its verdict, and the numbers behind it.", "file"],
   ];
   return el("div", { class: "stack" },
     pageHead("Download", "The cleaned files are written into the project's output folder on this computer. Your original file is not touched."),

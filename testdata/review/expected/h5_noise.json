@@ -1,0 +1,16 @@
+{
+  "name": "h5_noise",
+  "file": "h5_noise.csv",
+  "split": "holdout",
+  "target": "clicked",
+  "planted": [
+    "guessing"
+  ],
+  "note": "exam: clicks are random",
+  "answers": {
+    "goal": "Predict clicked",
+    "target": "clicked",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  }
+}

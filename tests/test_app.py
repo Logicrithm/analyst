@@ -40,6 +40,19 @@ def test_switching_steps_does_not_redo_the_work():
     assert again["explore"] == d["explore"] and explore < 0.5 * first and cached < 0.2 * first   # Parts 1-2 not redone
 
 
+def test_the_review_step_and_its_saved_record():
+    path = str(ROOT / "testdata" / "review" / "files" / "r09_few_rows.csv")
+    answers = {"goal": "Predict y", "target": "y", "analysis_type": "predictive", "pii": "keep"}
+    d = server.analyze(path, None, answers, reviewing=True)
+    json.dumps(d, allow_nan=False)
+    assert d["review"]["verdict"] == "use with care" and d["review"]["checks"][0]["title"] == "Few rows"
+    assert "model" in d                                                 # the review needs the model: made too
+    saved = server.analyze(path, None, answers, save=True)
+    assert "review.json" in [f["name"] for f in saved["saved"]["files"]]
+    none = server.analyze(str(FILES / "c04_categories.csv"), None, {}, reviewing=True)
+    assert "error" in none["review"]                                    # no outcome chosen: said, not crashed
+
+
 def test_analyze_gives_plain_json_and_obeys_answers():
     u = server.analyze(str(ROOT / "testdata" / "files" / "12_ambiguous_dates.csv"), None,
                        {"date_order:txn_date": "month first"})

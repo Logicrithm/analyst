@@ -692,3 +692,43 @@ table.heat td.hot { box-shadow: inset 0 0 0 2px var(--ink); }
 .tiles3 { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
 .busy-clock { font-variant-numeric: tabular-nums; color: var(--accent); font-weight: 650; min-height: 1.2em; }
 .busy-card .muted.small { max-width: 340px; }
+
+/* ---------- review ---------- */
+.rv-hero { display: flex; gap: 20px; align-items: center; padding: 24px 26px; flex-wrap: wrap; border-left: 5px solid var(--line); }
+.rv-hero.good { border-left-color: var(--good); }
+.rv-hero.warn { border-left-color: var(--warn); }
+.rv-hero.bad { border-left-color: var(--bad); }
+.rv-icon { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%; flex: none; }
+.rv-icon.good { background: var(--good-soft); color: var(--good); }
+.rv-icon.warn { background: var(--warn-soft); color: var(--warn); }
+.rv-icon.bad { background: var(--bad-soft); color: var(--bad); }
+.rv-main { flex: 1 1 320px; min-width: 0; }
+.rv-verdict { font-size: 26px; font-weight: 750; letter-spacing: -.3px; margin-top: 4px; }
+.rv-line { color: var(--ink-2); margin-top: 4px; }
+.rv-counts { display: flex; gap: 8px; flex-wrap: wrap; }
+.rv-count { min-width: 74px; text-align: center; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); }
+.rv-count b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+.rv-count span { font-size: 12px; color: var(--muted); }
+.rv-count.bad b { color: var(--bad); }
+.rv-count.warn b { color: var(--warn); }
+.rv-count.info b { color: var(--accent); }
+.rv-count.good b { color: var(--good); }
+.rv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
+.rv-card { padding: 16px 18px; border-top: 3px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.rv-card.rv-bad { border-top-color: var(--bad); }
+.rv-card.rv-warn { border-top-color: var(--warn); }
+.rv-card.rv-info { border-top-color: var(--accent); }
+.rv-head { display: flex; align-items: center; gap: 10px; }
+.rv-head h3 { font-size: 16px; }
+.rv-badge { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; padding: 3px 9px; border-radius: 99px; }
+.rv-badge.bad { background: var(--bad-soft); color: var(--bad); }
+.rv-badge.warn { background: var(--warn-soft); color: var(--warn); }
+.rv-badge.info { background: var(--accent-soft); color: var(--accent); }
+.rv-badge.good { background: var(--good-soft); color: var(--good); }
+.rv-says { color: var(--ink-2); line-height: 1.5; }
+.rv-chart { margin-top: 4px; }
+.rv-passed { list-style: none; padding: 4px 18px 16px; display: grid; gap: 10px; }
+.rv-passed li { display: flex; gap: 10px; align-items: flex-start; color: var(--ink-2); font-size: 14px; }
+.rv-tick { color: var(--good); margin-top: 2px; flex: none; }
+.chance-wrap .chart.chance { max-width: 340px; }
+@media (max-width: 600px) { .rv-grid { grid-template-columns: 1fr; } .rv-verdict { font-size: 22px; } }

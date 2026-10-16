@@ -1,0 +1,16 @@
+{
+  "name": "r08_chances_shift",
+  "file": "r08_chances_shift.csv",
+  "split": "dev",
+  "target": "bought",
+  "planted": [
+    "chances"
+  ],
+  "note": "the rate of 'yes' jumps in the last period",
+  "answers": {
+    "goal": "Predict bought",
+    "target": "bought",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  }
+}

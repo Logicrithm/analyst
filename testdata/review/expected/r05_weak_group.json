@@ -1,0 +1,16 @@
+{
+  "name": "r05_weak_group",
+  "file": "r05_weak_group.csv",
+  "split": "dev",
+  "target": "y",
+  "planted": [
+    "groups"
+  ],
+  "note": "the model is 4x worse in Kochi",
+  "answers": {
+    "goal": "Predict y",
+    "target": "y",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  }
+}

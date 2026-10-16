@@ -1,0 +1,14 @@
+{
+  "name": "h4_clean",
+  "file": "h4_clean.csv",
+  "split": "holdout",
+  "target": "price",
+  "planted": [],
+  "note": "exam: nothing wrong",
+  "answers": {
+    "goal": "Predict price",
+    "target": "price",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  }
+}

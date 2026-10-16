@@ -1,0 +1,16 @@
+{
+  "name": "h2_grows",
+  "file": "h2_grows.csv",
+  "split": "holdout",
+  "target": "rent",
+  "planted": [
+    "grows"
+  ],
+  "note": "exam: rent misses grow with the rent",
+  "answers": {
+    "goal": "Predict rent",
+    "target": "rent",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  }
+}

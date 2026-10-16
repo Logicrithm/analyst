@@ -1,0 +1,16 @@
+{
+  "name": "r09_few_rows",
+  "file": "r09_few_rows.csv",
+  "split": "dev",
+  "target": "y",
+  "planted": [
+    "rows"
+  ],
+  "note": "only 150 rows",
+  "answers": {
+    "goal": "Predict y",
+    "target": "y",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "h1_weak_group",
+  "file": "h1_weak_group.csv",
+  "split": "holdout",
+  "target": "default",
+  "planted": [
+    "groups"
+  ],
+  "note": "exam: branch D can't be predicted",
+  "answers": {
+    "goal": "Predict default",
+    "target": "default",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  }
+}

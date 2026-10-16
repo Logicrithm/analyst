@@ -1,0 +1,14 @@
+{
+  "name": "r10_clean_time",
+  "file": "r10_clean_time.csv",
+  "split": "dev",
+  "target": "sales",
+  "planted": [],
+  "note": "season and promotions, split by time, nothing drifting",
+  "answers": {
+    "goal": "Predict sales",
+    "target": "sales",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  }
+}

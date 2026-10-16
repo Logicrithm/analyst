@@ -1,0 +1,16 @@
+{
+  "name": "h3_drift",
+  "file": "h3_drift.csv",
+  "split": "holdout",
+  "target": "basket",
+  "planted": [
+    "drift"
+  ],
+  "note": "exam: the channel mix changes over time",
+  "answers": {
+    "goal": "Predict basket",
+    "target": "basket",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  }
+}

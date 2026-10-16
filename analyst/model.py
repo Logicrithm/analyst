@@ -64,6 +64,7 @@ class Modelled:
     estimator: object = field(default=None, repr=False)
     classes: list | None = None
     featured: object = field(default=None, repr=False)
+    prior: list | None = None                   # each answer's share in training: picks are chance / share
 
 
 def model(path, answers: dict | None = None) -> Modelled:
@@ -108,12 +109,12 @@ def candidates(task: str, skewed: bool) -> list[tuple[str, object]]:
         return out
     return [("baseline (the most common answer)", DummyClassifier(strategy="prior")),
             ("straight-line model (logistic)", make_pipeline(StandardScaler(), LogisticRegression(
-                C=1.0, max_iter=2000, class_weight="balanced"))),
+                C=1.0, max_iter=2000))),
             ("random forest", RandomForestClassifier(n_estimators=200, max_features=0.5, min_samples_leaf=3,
-                                                     class_weight="balanced_subsample", n_jobs=-1, random_state=SEED)),
-            ("gradient boosting", HistGradientBoostingClassifier(class_weight="balanced", random_state=SEED)),
+                                                     n_jobs=-1, random_state=SEED)),
+            ("gradient boosting", HistGradientBoostingClassifier(random_state=SEED)),
             ("gradient boosting, slower and steadier", HistGradientBoostingClassifier(
-                learning_rate=0.05, max_iter=600, max_leaf_nodes=15, l2_regularization=1.0, class_weight="balanced",
+                learning_rate=0.05, max_iter=600, max_leaf_nodes=15, l2_regularization=1.0,
                 random_state=SEED))]
 
 
@@ -128,8 +129,20 @@ def reg_scores(y, p, amounts: bool) -> dict:
     return out
 
 
-def clf_scores(y, proba, classes) -> dict:
-    pred = np.asarray(classes)[np.argmax(proba, axis=1)]
+def shares(y, classes) -> np.ndarray:
+    """How common each answer is among these rows."""
+    y = np.asarray(y, dtype=object)
+    return np.array([max(float(np.mean(y == c)), 1e-9) for c in classes])
+
+
+def pick(proba, classes, prior) -> np.ndarray:
+    """The answer whose chance is highest relative to how common it is in training. The chances stay real
+    chances (no class weights), and a rare answer is still picked when the model sees it is likely."""
+    return np.asarray(classes)[np.argmax(proba / prior, axis=1)]
+
+
+def clf_scores(y, proba, classes, prior) -> dict:
+    pred = pick(proba, classes, prior)
     out = {"balanced_accuracy": float(balanced_accuracy_score(y, pred))}
     try:
         out["auc"] = float(roc_auc_score(y, proba[:, 1]) if len(classes) == 2 else
@@ -205,6 +218,7 @@ def model_featured(f) -> Modelled:
     if len(test) < 20:
         raise ValueError("Too few held-out rows with an outcome to score a model honestly.")
     classes = sorted(set(y_all[train])) if task == "classification" else None
+    prior = shares(y_all[train], classes) if classes else None             # how common each answer is in training
     amounts = task == "regression" and np.nanmin(y_all[train]) >= 0
     skewed = bool(amounts and np.quantile(y_all[train], 0.99) >= SKEW * max(np.median(y_all[train]), 1e-9))
 
@@ -232,7 +246,7 @@ def model_featured(f) -> Modelled:
             if task == "regression":
                 fold_scores.append(reg_scores(yc[va], m.predict(Xc[va]), amounts))
             else:
-                fold_scores.append(clf_scores(yc[va], _proba(m, Xc[va], classes), classes))
+                fold_scores.append(clf_scores(yc[va], _proba(m, Xc[va], classes), classes, shares(yc[tr], classes)))
         sel = [selection_score(task, s, len(classes or [])) for s in fold_scores]
         results.append({"name": name, "estimator": est, "folds": sel, "score": float(np.mean(sel)), "ci": _interval(sel),
                         "metrics": {k: float(np.mean([s[k] for s in fold_scores if s.get(k) is not None]))
@@ -262,8 +276,8 @@ def model_featured(f) -> Modelled:
         preds = pd.DataFrame({"row": test, "actual": yt, "predicted": pred})
     else:
         proba, bproba = _proba(est, X_all[test], classes), _proba(base_est, X_all[test], classes)
-        sc, bsc = clf_scores(yt, proba, classes), clf_scores(yt, bproba, classes)
-        pred = np.asarray(classes)[np.argmax(proba, axis=1)]
+        sc, bsc = clf_scores(yt, proba, classes, prior), clf_scores(yt, bproba, classes, prior)
+        pred = pick(proba, classes, prior)
         cis = {"balanced_accuracy": _bootstrap(yt, pred, lambda a, b: balanced_accuracy_score(a, b), brng)}
         if len(classes) == 2 and sc.get("auc") is not None:
             pos = proba[:, 1]
@@ -286,8 +300,8 @@ def model_featured(f) -> Modelled:
             ts = reg_scores(y_all[seen_rows], est.predict(X_all[seen_rows]), amounts)
             remembered = ts["mae"] <= 0.5 * fs["mae"]           # far better on rows it has in effect seen
         else:
-            fs = clf_scores(y_all[fresh], _proba(est, X_all[fresh], classes), classes)
-            ts = clf_scores(y_all[seen_rows], _proba(est, X_all[seen_rows], classes), classes)
+            fs = clf_scores(y_all[fresh], _proba(est, X_all[fresh], classes), classes, prior)
+            ts = clf_scores(y_all[seen_rows], _proba(est, X_all[seen_rows], classes), classes, prior)
             remembered = ts["balanced_accuracy"] - fs["balanced_accuracy"] >= 0.10
         twins["remembered"] = bool(remembered)
         if remembered:                                         # many people can share values; only a score gap shows memory
@@ -299,7 +313,7 @@ def model_featured(f) -> Modelled:
 
     # 3. what drives it: each owner column's features shuffled together, on held-out rows
     # Only a model that beats the baseline has drivers worth naming; on noise the drops are chance.
-    importance = column_importance(f, est, X_all, y_all, test, task, classes, amounts) if beats else []
+    importance = column_importance(f, est, X_all, y_all, test, task, classes, amounts, prior) if beats else []
     shown = {k: {"value": v} for k, v in twins.get("without", {}).items()} or test_scores
     headline = _headline(task, f.target_name, best["name"], shown, bsc, beats, amounts, f.cleaned.units.get(f.target_name))
     if not beats:
@@ -312,10 +326,11 @@ def model_featured(f) -> Modelled:
         r.pop("estimator")
     return Modelled(task=task, target=f.target_name, chosen=best["name"], candidates=results, test=test_scores,
                     baseline_test=bsc, beats_baseline=beats, leak=leak, importance=importance, twins=twins, predictions=preds,
-                    headline=headline, notes=notes, estimator=est, classes=classes, featured=f)
+                    headline=headline, notes=notes, estimator=est, classes=classes, featured=f,
+                    prior=None if prior is None else prior.tolist())
 
 
-def column_importance(f, est, X, y, rows, task, classes, amounts) -> list[dict]:
+def column_importance(f, est, X, y, rows, task, classes, amounts, prior=None) -> list[dict]:
     rng = np.random.default_rng(SEED)
     rows = rows if len(rows) <= IMPORTANCE_ROWS else np.sort(rng.choice(rows, IMPORTANCE_ROWS, replace=False))
     Xr, yr = X[rows], y[rows]
@@ -331,7 +346,7 @@ def column_importance(f, est, X, y, rows, task, classes, amounts) -> list[dict]:
             return -mean_absolute_error(yr, est.predict(Xs))
         p = _proba(est, Xs, classes)
         return roc_auc_score(yr, p[:, 1]) if len(classes) == 2 and len(set(yr)) == 2 else \
-            balanced_accuracy_score(yr, np.asarray(classes)[np.argmax(p, axis=1)])
+            balanced_accuracy_score(yr, pick(p, classes, prior))
 
     full = score(Xr)
     out = []
@@ -383,7 +398,7 @@ def save_model(m: Modelled, folder) -> list[Path]:
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     paths = [folder / "model.joblib", folder / "model.json", folder / "predictions.csv"]
-    joblib.dump({"estimator": m.estimator, "classes": m.classes, "task": m.task, "recipe": m.featured.recipe,
+    joblib.dump({"estimator": m.estimator, "classes": m.classes, "prior": m.prior, "task": m.task, "recipe": m.featured.recipe,
                  "target": m.target}, paths[0])
     record = {"task": m.task, "target": m.target, "chosen": m.chosen, "headline": m.headline, "beats_baseline": m.beats_baseline,
               "leak": m.leak, "test": m.test, "baseline_test": m.baseline_test, "candidates": m.candidates,
@@ -399,6 +414,9 @@ def predict(saved, frame: pd.DataFrame):
     import joblib
     from .features import apply_recipe
     bundle = joblib.load(Path(saved) / "model.joblib") if not isinstance(saved, Modelled) else \
-        {"estimator": saved.estimator, "classes": saved.classes, "task": saved.task, "recipe": saved.featured.recipe}
+        {"estimator": saved.estimator, "classes": saved.classes, "prior": saved.prior, "task": saved.task,
+         "recipe": saved.featured.recipe}
     X = apply_recipe(frame, bundle["recipe"]).to_numpy(dtype=float)
+    if bundle["task"] == "classification" and bundle.get("prior"):
+        return pick(_proba(bundle["estimator"], X, bundle["classes"]), bundle["classes"], np.asarray(bundle["prior"]))
     return bundle["estimator"].predict(X)

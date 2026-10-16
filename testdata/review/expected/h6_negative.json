@@ -1,0 +1,16 @@
+{
+  "name": "h6_negative",
+  "file": "h6_negative.csv",
+  "split": "holdout",
+  "target": "returns",
+  "planted": [
+    "impossible"
+  ],
+  "note": "exam: returns never go below zero",
+  "answers": {
+    "goal": "Predict returns",
+    "target": "returns",
+    "analysis_type": "predictive",
+    "pii": "keep"
+  }
+}

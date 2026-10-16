@@ -44,6 +44,7 @@ from analyst.explore_output import chart, finding_record, save_exploration  # no
 from analyst.features import features_cleaned  # noqa: E402
 from analyst.features_output import save_features  # noqa: E402
 from analyst.model import model_featured, save_model  # noqa: E402
+from analyst.review import review_modelled, save_review  # noqa: E402
 from analyst.features_output import summary as feature_summary  # noqa: E402
 from analyst.explore_profile import profile_table  # noqa: E402
 from analyst.intake import _plain, build_record_and_table, save_record  # noqa: E402
@@ -289,7 +290,8 @@ def _key(path, sheet, answers):
 
 
 def analyze(path: str, sheet: str | None, answers: dict, save: bool = False, explore: bool = False,
-            features: bool = False, modelling: bool = False) -> dict:
+            features: bool = False, modelling: bool = False, reviewing: bool = False) -> dict:
+    modelling = modelling or reviewing
     key = _key(path, sheet, answers)
     state = CACHE.pop(key, None) or _base(path, sheet, answers)
     CACHE[key] = state                                     # most recent last
@@ -297,7 +299,7 @@ def analyze(path: str, sheet: str | None, answers: dict, save: bool = False, exp
         CACHE.pop(next(iter(CACHE)))
     record, cleaned = state["record"], state["cleaned"]
     out = dict(state["out"])
-    if (explore or save) and "explored" not in state:
+    if (explore or reviewing or save) and "explored" not in state:     # the review compares drivers with findings
         state["explored"] = explore_cleaned(cleaned)
     explored = state.get("explored") if explore or save else None
     if explored is not None:
@@ -317,6 +319,15 @@ def analyze(path: str, sheet: str | None, answers: dict, save: bool = False, exp
                 state["model_page"] = {"error": str(exc)}
         modelled = state.get("modelled")
         out["model"] = state["model_page"]
+    reviewed = None
+    if (reviewing or save) and state.get("modelled") is not None:
+        if "reviewed" not in state:
+            state["reviewed"] = review_modelled(state["modelled"], state.get("explored"))
+            state["review_page"] = review_page(state["reviewed"])
+        reviewed = state["reviewed"]
+        out["review"] = state["review_page"]
+    elif reviewing:
+        out["review"] = {"error": (out.get("model") or {}).get("error") or "Choose what to predict first (the outcome, in 'Your answers')."}
     if save:
         intake_path = save_record(record)
         folder = save_cleaning(cleaned)
@@ -330,10 +341,19 @@ def analyze(path: str, sheet: str | None, answers: dict, save: bool = False, exp
         if modelled is not None:
             save_model(modelled, folder)
             names += ["model.joblib", "model.json", "predictions.csv"]
+        if reviewed is not None:
+            save_review(reviewed, folder)
+            names.append("review.json")
         out["saved"] = {"folder": str(folder), "intake": str(intake_path),
                         "files": [{"name": n, "url": f"/api/download?file={quote(str((folder / n).relative_to(OUTPUT)))}"}
                                   for n in names]}
     return _plain(out)
+
+
+def review_page(r) -> dict:
+    """Part 6 for the page: the verdict, then every check, problems first."""
+    from analyst.review import summary as review_summary
+    return review_summary(r)
 
 
 def model_page(m) -> dict:
@@ -545,7 +565,8 @@ class Handler(BaseHTTPRequestHandler):
                 with WORK:
                     return self._json(200, analyze(path, data.get("sheet"), data.get("answers") or {},
                                                    bool(data.get("save")), bool(data.get("explore")),
-                                                   bool(data.get("features")), bool(data.get("model"))))
+                                                   bool(data.get("features")), bool(data.get("model")),
+                                                   bool(data.get("review"))))
             return self._json(404, {"error": "unknown request"})
         except Exception as exc:                          # show the problem on the page, keep running
             return self._json(500, {"error": f"{type(exc).__name__}: {exc}", "trace": traceback.format_exc()[-2500:]})
