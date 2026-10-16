@@ -34,6 +34,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from . import explore_relations as rel
+from .explore import meanings
 
 SEED = 20261015
 FOLDS = 5
@@ -72,12 +73,21 @@ def model(path, answers: dict | None = None) -> Modelled:
 
 # ---------------------------------------------------------------- the task and the candidates
 
-def task_of(y: pd.Series) -> str:
+MAX_CODES = 20             # a code-like number target with at most this many repeated values is a set of groups
+
+
+def task_of(y: pd.Series, meaning: str | None = None) -> str:
+    """Numbers that stand for groups (Part 1 calls them categories or codes) are classes, not amounts.
+    Ordered levels (a 1-5 rating) stay numbers: being off by one level is smaller than being off by three."""
     if str(y.dtype) == "boolean" or pd.api.types.is_bool_dtype(y):
         return "classification"
     if pd.api.types.is_numeric_dtype(y):
         x = pd.to_numeric(y, errors="coerce").dropna()
-        return "classification" if x.nunique() <= 2 else "regression"
+        if x.nunique() <= 2 or meaning in ("nominal", "boolean"):
+            return "classification"
+        if meaning == "id" and x.nunique() <= MAX_CODES and x.nunique() < 0.5 * len(x):   # real ids don't repeat
+            return "classification"
+        return "regression"
     return "classification"
 
 
@@ -175,7 +185,7 @@ def model_featured(f) -> Modelled:
         raise ValueError("Choose what to predict first (the outcome, in 'Your answers').")
     if f.table.shape[1] == 0:
         raise ValueError("No columns are left to learn from: every one was left out (see the Features step).")
-    task = task_of(f.target)
+    task = task_of(f.target, meanings(f.cleaned).get(f.target_name) if f.cleaned is not None else None)
     X_all = f.table.to_numpy(dtype=float)
     y_raw = f.target.reset_index(drop=True)
     if task == "classification":

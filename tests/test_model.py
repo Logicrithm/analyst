@@ -98,3 +98,22 @@ def test_a_near_copy_that_slips_past_part_4_is_flagged_here(tmp_path):
     m = model_featured(f)
     assert m.test["r2"]["value"] > 0.99 and m.leak and any("leak" in n.lower() for n in m.notes)
 
+
+
+@pytest.mark.parametrize("name, task", [("plant_type", "classification"), ("species_code", "classification"),
+                                        ("rating", "regression"), ("children", "regression")])
+def test_numbers_that_stand_for_groups_are_predicted_as_groups(tmp_path, name, task):
+    """0/1/2 meaning three kinds of plant are classes; a 1-5 rating and a count stay numbers."""
+    rng = np.random.default_rng(1)
+    x1, x2 = rng.normal(size=600), rng.normal(size=600)
+    y = {"plant_type": np.where(x1 > 0.5, 2, np.where(x1 < -0.5, 0, 1)),
+         "species_code": np.where(x1 > 0.5, 2, np.where(x1 < -0.5, 0, 1)),
+         "rating": np.clip(np.round(3 + x2 + rng.normal(0, 0.5, 600)), 1, 5).astype(int),
+         "children": rng.poisson(1.2 + 0.5 * (x1 > 0), 600)}[name]
+    path = tmp_path / f"{name}.csv"
+    pd.DataFrame({"length_cm": x1.round(3), "width_cm": x2.round(3), name: y}).to_csv(path, index=False)
+    f = features(path, answers={"goal": f"Predict {name}", "target": name, "analysis_type": "predictive", "pii": "keep"})
+    m = model_featured(f)
+    assert m.task == task
+    if task == "classification":
+        assert m.classes == ["0", "1", "2"] and m.beats_baseline and m.test["balanced_accuracy"]["value"] > 0.8
