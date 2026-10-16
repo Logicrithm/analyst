@@ -993,5 +993,15 @@ No new tools: scikit-learn and scipy are enough.
       5%). Cautions under the final rules: 1 of 62 (1.6%): a random forest's chances, which really are pulled
       towards 50/50. (Run before the last two group-rule changes, which only remove flags: no group caution came
       up anyway; and before 'unsteady' became a note: it had 8 cautions)
-- [x] Time on the property file: the review took 121 s against 980 s for features and model (12%; the drift
-      model on 10,000 rows is most of it). Slightly over the 10% target, written down as it is
+- [ ] Time on the property file: the review took 121 s and 204 s on two runs, against 980 s and 794 s for
+      features and model (12% and 26%). **Over the 10% target**: the drift model on 10,000 rows and the group
+      comparisons over 85 locations are most of it. Written down as it is; to speed up later if it matters
+
+## Part 6 status
+- [x] **Part 6 built; exam failed on 1 of 5 planted problems, fixed after and checked on new cases.** Final dev
+      run (13 tables, after all fixes): found 9/9, no false problem 13/13, no false caution 13/13, verdict 13/13
+      (saved as the review baseline). False alarms: 'problem' on 0 of 62 clean tables. 664 tests pass
+- [x] The property file under the final rules: **use with care** — Nagpur (1.8x worse, both as a share of the
+      price and against Nagpur's own spread) and Navi Mumbai (1.5x); misses 4.9x bigger in rupees above Rs 1.89 Cr
+      predicted, the same as a share. Its notes found the Part 3 area/price flaw (next)
+- Holdout cases h1-h6 are now spent: they are no longer unseen

@@ -265,5 +265,11 @@
     "trap:simpson": 0.0,
     "trap:one_point": 0.0,
     "trap:confounded": 0.0
+  },
+  "review": {
+    "no_false_problem": 1.0,
+    "no_false_caution": 1.0,
+    "verdict": 1.0,
+    "found": 1.0
   }
 }
