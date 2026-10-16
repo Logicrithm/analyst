@@ -889,7 +889,8 @@ No new tools: scikit-learn and scipy are enough.
 2. Checks only look at training rows and the once-scored held-out predictions; nothing is re-tuned on held-out rows
 3. 'Problem' only when the evidence is clear (an interval, not one number); otherwise 'caution' or 'pass'
 4. Overall verdict: any problem -> don't use yet; any caution -> use with care; else ready to use
-5. On tables with nothing planted, the review raises a problem on at most 5% of them (false alarms)
+5. On tables with a real signal and nothing planted, the review raises a problem on at most 5% of them
+   (false alarms). Pure noise is a planted problem: 'not better than guessing' must be raised there
 
 ## The checks
 - Not better than guessing: the model was not clearly better than the baseline (Part 5's own rule) -> problem
@@ -931,5 +932,5 @@ No new tools: scikit-learn and scipy are enough.
 
 ## Measured, with targets set now
 - Planted problems found: 100% on dev, all on holdout
-- False alarms: 'problem' on at most 5% of 200 clean or noise tables (as Part 3's noise test)
+- False alarms: 'problem' on at most 5% of 200 clean tables with a real signal (as Part 3's noise test)
 - Time: the review adds under 10% to the model step on the property file
