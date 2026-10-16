@@ -773,6 +773,8 @@ and with the owner's OK. Nothing is installed ahead of need.
 | LightGBM | faster boosted trees on CPU | Part 5 | only if scikit-learn's own is measurably too slow |
 | DuckDB / Polars | faster loading and grouping of huge files | if measured | today's slow parts were our own Python logic, not loading |
 | Ollama (local AI) | nicer wording in the final report | Part 7 | stays on this computer |
+| Free GPU (Kaggle notebooks, Colab) | heavy training: text/image models, TabPFN on big files | only when a task needs it | owner's OK 2026-10-16 for public data; a copy of anything sent stays in this folder for future training. Today's models are CPU models: a GPU would not speed them up |
+| TabPFN (pre-trained model for tables) | small files (up to ~10k rows) | if measured | large download |
 
 ---
 
@@ -834,6 +836,10 @@ score against a baseline, what drives it, and a function that predicts new rows 
       against Rs 78.1 L for guessing the average; R squared 0.07 (0.02-0.79), dragged by a few Rs 10-40 Cr
       flats. Drivers: location 31%, super area 19%, carpet area 19%, BHK from the title 13%, floor 6%.
       It took 1,772 s end to end on this CPU: too slow; the next thing worth fixing
+- [x] After Part 5 (2026-10-16): a number target that stands for groups was treated as an amount (a 0/1/2 plant
+      type predicted as 1.4). Now Part 1's meaning decides: categories, and code-like numbers with at most 20
+      repeated values, are predicted as classes; ordered levels (a 1-5 rating) and counts stay numbers, since
+      being off by one level is smaller than being off by three. 4 tests
 
 ## Final exam (rules written 2026-10-15, before the run; run once)
 - `grade.py --suite models-holdout` once on the 2 holdout tables, never looked at while building
@@ -868,3 +874,62 @@ read+understand 124 s, clean 174 s, features 83 s, model 1,298 s (random forests
       explore, models all at or above baseline
 - [ ] Still slow: the model step (~11 min) on 68,000 rows on this CPU. Next candidates, to be measured first: skip the
       random forest above some size (it never won on big data here), or LightGBM (the toolbox rule: only if measured)
+
+---
+
+# Part 6 (review) — definition of done
+Written 2026-10-16, before building. A second pair of eyes, like a senior analyst checking a junior's work
+before anyone trusts it. Input: everything Parts 1-5 produced (intake, cleaning, findings, features, model).
+Output: a list of checks, each pass / caution / problem in plain words with its number, and one overall
+verdict: **ready to use**, **use with care**, or **don't use yet**. Review changes nothing; it only reports.
+No new tools: scikit-learn and scipy are enough.
+
+## Rules (decided now; the owner can overrule any of them)
+1. Every check has a fixed bar written here before building, and says what it measured and on how many rows
+2. Checks only look at training rows and the once-scored held-out predictions; nothing is re-tuned on held-out rows
+3. 'Problem' only when the evidence is clear (an interval, not one number); otherwise 'caution' or 'pass'
+4. Overall verdict: any problem -> don't use yet; any caution -> use with care; else ready to use
+5. On tables with nothing planted, the review raises a problem on at most 5% of them (false alarms)
+
+## The checks
+- Not better than guessing: the model was not clearly better than the baseline (Part 5's own rule) -> problem
+- Leak: Part 4 left out a leak, or Part 5 flagged a near-perfect score -> caution, with the column named
+- Unseen rows unlike training rows: a model trained to tell training rows from held-out rows (AUC over 0.70,
+  interval above it) -> caution; the score may not hold on new data. Expected when the split is by time; then
+  the columns that changed most are named
+- Weak spots: for each category column, the error in each group of 30+ held-out rows; a group whose error is
+  clearly worse (interval) than the rest, by at least 1.5 times -> caution, naming the group
+- Size of the miss grows with the value (regression): the error in the top 10% of actual values vs the rest ->
+  caution when 2 times or more, so the owner knows where it is weak (the expensive flats)
+- Impossible predictions: a count or amount predicted below zero, or a share outside 0-100% -> caution, how many
+- Chances that don't match reality (classification): predicted chance vs how often it happened, in 10 bins;
+  off by more than 10 points on average -> caution
+- A simpler model is as good: the straight-line model's cross-validated score within the chosen one's interval
+  -> note: prefer the simpler one (easier to explain, less to go wrong)
+- Unsteady: the chosen model's score varies a lot across the 5 folds (spread more than a quarter of its gain over
+  the baseline) -> caution
+- Drivers agree with the findings: a column Part 3 found strongly related to the outcome but with no importance
+  in the model, or the reverse -> note, both named (not a problem: other columns may carry the same information)
+- Few rows: under 200 training rows or under 50 held-out rows -> caution
+- Cleaning left a lot unsure: proposals left unanswered or flags on the target column -> note with the count
+
+## Steps
+- [ ] Step 1: `testdata/build_review_cases.py` -> `testdata/review/`: dev and holdout tables, each with one
+      planted problem (drift between training and unseen rows, a group where the model fails, errors growing with
+      value, negative predictions, wrong chances, noise, too few rows) and clean tables with none; the expected
+      checks written with each. Grader `tools/review_grading.py`, `grade.py --suite review`
+- [ ] Step 2: `analyst/review.py` review_modelled(m) -> Reviewed(checks, verdict); each check a small function
+- [ ] Step 3: review.json saved with the rest; `python -m analyst review <file>`
+- [ ] Step 4: Analyst Studio step 'Review': the verdict on top, checks as cards (problem first), each with a
+      small chart where it helps (group errors, chance vs reality)
+- [ ] Step 5: run on Titanic and the property file; read the output as the owner would and write it down here
+
+## Final exam (rules written now, before building; run once)
+- `grade.py --suite review-holdout` once on holdout tables never looked at while building
+- Pass: every planted problem found (as caution or problem) and no problem raised on the clean tables; written
+  here as it comes out; a miss is fixed afterwards and checked on new cases, not by re-running the exam
+
+## Measured, with targets set now
+- Planted problems found: 100% on dev, all on holdout
+- False alarms: 'problem' on at most 5% of 200 clean or noise tables (as Part 3's noise test)
+- Time: the review adds under 10% to the model step on the property file
