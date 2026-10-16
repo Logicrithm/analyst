@@ -935,14 +935,34 @@ No new tools: scikit-learn and scipy are enough.
       training, so rare answers are still found and the chances are real. Chances off by 3 points (was 20).
       Titanic: balanced accuracy 0.810 (was 0.805), AUC 0.878 (was 0.87). models suite: see below
 - [x] Step 3: review.json saved with the rest; `python -m analyst review <file>`
-- [ ] Step 4: Analyst Studio step 'Review': the verdict on top, checks as cards (problem first), each with a
-      small chart where it helps (group errors, chance vs reality)
-- [ ] Step 5: run on Titanic and the property file; read the output as the owner would and write it down here
+- [x] Step 4: Analyst Studio step 8 'Review': the verdict on top with counts, flagged checks as cards titled by
+      what is wrong (a bar chart of the miss by group, chances against what happened, columns that differ), the
+      passed checks folded away. Checked in the browser on r05 and r08: no console errors
+- [x] Step 5, Titanic: ready to use (10 checks); notes: a straight-line model does about as well as the forest;
+      the findings link parch and embarked to survival but the model barely uses them
+- [x] Step 5, the property file (owner's, 68,192 distinct listings; 1,527 s on a slow day, review itself 121 s):
+      **use with care**.
+      - a group where it does badly: Nagpur (miss 1.8x the rest's, as a share of the price, 59 rows) and Navi
+        Mumbai (1.5x, 65 rows), out of 85 location groups compared
+      - bigger misses for bigger values: above Rs 1.89 Cr predicted, the miss is Rs 1.08 Cr against Rs 22 L
+        (4.9x); as a share of the price 21% against 19%. The 'off by Rs 30.6 L on average' headline hides this
+      - passed: no drift (told apart 58%: unseen-only societies get frequency 0, a small effect of fitting the
+        encoding on training rows), no negative prices, steady, enough rows; price_in_rupees already left out
+      - note that found a **Part 3 flaw**: the model leans on super_area and carpet_area, but Part 3 reported no
+        link between area and price (Pearson r 0.0004 and -0.0002, then 'comes from a few extreme rows').
+        Pearson's r is swamped by a few huge areas (typos in the millions of sq ft); a rank measure (Spearman,
+        already computed but not used to decide) would see it. To fix in Part 3 next, with its own checks
+- [x] Found by running a study: one false-alarm run stalled for 45 minutes on its first table while the machine
+      was slow (gradient boosting 5-7 s on 1,190 rows); the study now prints one line per table
 
 ## Final exam (rules written now, before building; run once)
 - `grade.py --suite review-holdout` once on holdout tables never looked at while building
 - Pass: every planted problem found (as caution or problem) and no problem raised on the clean tables; written
   here as it comes out; a miss is fixed afterwards and checked on new cases, not by re-running the exam
+- [x] Result, run once on 2026-10-16: found 4/5, no false problem 6/6, no false caution 6/6, verdict 5/6.
+      **Failed** on one case: h3 (online orders grow from 10% to 80% of rows over time; split by time) came out
+      'ready to use': the drift check passed it. Caught: the weak branch (classes, by ranking skill), growing
+      misses, noise ('don't use yet'), negative predictions; the clean table raised nothing
 
 ## Measured, with targets set now
 - Planted problems found: 100% on dev, all on holdout

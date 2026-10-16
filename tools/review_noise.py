@@ -4,7 +4,8 @@
 
 Each table: 400-1500 rows, 2-5 number columns and 0-2 category columns, a number or yes/no outcome driven
 by some of them with even noise, a random split. The bar (DONE.md): 'problem' on at most 5% of tables.
-Cautions are counted too, by check, so a check that cries wolf shows up.
+Cautions are counted too, by check, so a check that cries wolf shows up. One line per table, so a stall shows.
+Findings (Part 3) are not run: they only feed a note, never a caution or a problem.
 """
 from __future__ import annotations
 
@@ -67,8 +68,7 @@ def main():
             cautions.update(c)
             any_problem += bool(p)
             any_caution += bool(c)
-            if p or c:
-                print(f"  t{i:03d}: problem {p} caution {c}", flush=True)
+            print(f"  t{i:03d} ({time.time() - start:.0f} s): problem {p} caution {c}", flush=True)
     print(f"\n{tables} clean tables in {time.time() - start:.0f} s")
     print(f"  a problem raised on {any_problem} ({any_problem / tables:.1%}); bar: at most 5%  {dict(problems)}")
     print(f"  a caution raised on {any_caution} ({any_caution / tables:.1%})  {dict(cautions)}")
