@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import itertools
 import math
+import re
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -238,6 +239,31 @@ def _checks(frame, f, roles):
     return [c for c in caveats if c]
 
 
+_KEPT_AS = re.compile(r"'\s*([<>]=?)\s*[\d.,]+\s*' has no exact value: kept as ([\d.]+)")
+
+
+def open_ended_groups(frame, flags, roles) -> pd.DataFrame:
+    """Part 2 keeps '> 10' as its bound, 10, and flags it. Compared as groups, that value is '10 or more' (or
+    'or less'): calling the group '10' would hide that most of it may be more. Only grouping columns change."""
+    bounds = {}
+    for f in flags:
+        m = _KEPT_AS.search(str(f.get("evidence", ""))) if f.get("flag") == "open_ended" else None
+        if m and roles.get(f["column"]) in ("cat", "bool"):
+            bounds.setdefault(f["column"], {})[float(m.group(2))] = "or more" if m.group(1).startswith(">") else "or less"
+    if not bounds:
+        return frame
+    frame = frame.copy()
+    for col, ends in bounds.items():
+        def label(v, ends=ends):
+            if pd.isna(v):
+                return None
+            x = float(v)
+            text = str(int(x)) if x.is_integer() else str(x)
+            return f"{text} {ends[x]}" if x in ends else text
+        frame[col] = pd.Series([label(v) for v in frame[col]], index=frame.index, dtype=object)
+    return frame
+
+
 def explore_cleaned(cleaned) -> Explored:
     record = cleaned.intake
     frame = cleaned.frame.reset_index(drop=True)
@@ -247,6 +273,7 @@ def explore_cleaned(cleaned) -> Explored:
     goal_type = person.get("analysis_type") or "descriptive"
     target = _clean_name(cleaned, person.get("target"))
     roles = rel.column_roles(frame, profile, means)
+    frame = open_ended_groups(frame, cleaned.flags, roles)
     time_col = _clean_name(cleaned, ds.get("time_column"))
     if roles.get(time_col) != "time":
         time_col = next((c for c, r in roles.items() if r == "time"), None)
