@@ -192,4 +192,4 @@ def test_an_open_ended_value_is_a_group_of_that_many_or_more(tmp_path):
     f = next(x for x in e.findings if x["kind"] == "group_difference" and x["columns"] == ["bathroom", "price_lakh"])
     names = {g["group"] for g in f["groups"]}
     assert "10 or more" in names and "10" not in names and "3" in names
-    assert "10 or more" in f["summary"]
+    assert "10 or more" in f["summary"] and "bathroom 10 or more" in f["headline"].lower()
