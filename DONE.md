@@ -1027,12 +1027,21 @@ Rs 40 Cr flats). The standard answer, in every statistics textbook: compare rank
 - Nothing changes for columns that are not heavy-tailed
 
 ## Checks before it counts as done
-- [ ] Tests: a planted link hidden by a few huge typos is found; a table with no link still reports nothing
+- [x] Tests: a planted link hidden by a few huge typos is found (rank 0.6+ where r < 0.1); a table with no link still
+      reports nothing; groups with 30 absurd prices in the cheaper group are still ordered right by median
 - [x] Explore suite (dev): 100% on every line, the traps included (the one-point trap is now held back as 'only a few
       extreme rows make it look linked: compared by rank, there is no clear link')
 - [ ] Noise test, seed 7 (the usual 200 tables): 11 reported something, **5.5%, over the 5% bar** (before this fix: 9,
       4.5%). The 2 extra are both rank findings on skewed columns that crossed the heavy-tail rule. The rank test is
       exact on noise; the old measure's extra checks used to block a few more. Decided before looking further: one
       fresh set of 200 tables (seed 8), run once; the combined 400-table rate is the evidence, whatever it is
-- [ ] Titanic's published figures still exact (fare may switch to ranks: written down if it does)
-- [ ] The property file: area and price linked; bathrooms against price reported or held back for a stated reason
+- [x] Seed 8: 9 of 200 (4.5%). **Combined: 20 of 400 = 5.0%, at the bar.** Honestly: right at the limit, where the
+      design puts it (a 5% false discovery rate per table); the old measure sat a little under it only because its
+      extra checks blocked some
+- [x] Titanic's published figures still exact: no Titanic column is heavy-tailed under the rule (fare is not)
+- [x] The property file: **super area and price, rank 0.78; carpet area, 0.70** (r was 0.00 for both), reported.
+      Balconies, view, new vs resale and furnishing against price reported by median. Bathrooms were first held back
+      as 'without the most extreme 522 rows it is not there', which was false: the link stays, only the top group
+      moved from 10 bathrooms to 6. With several groups on ranks, the check now asks whether the link survives
+      (still clear and big enough), not whether the same group stays on top. Bathrooms then reported; the explore
+      suite and both noise sets unchanged (11 and 9 tables)
