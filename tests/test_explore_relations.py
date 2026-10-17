@@ -176,3 +176,20 @@ def test_the_property_like_table_reports_area_and_price(tmp_path):
     e = explore(path, answers={"goal": "What goes with the price?", "target": "price", "pii": "keep"})
     f = next(x for x in e.findings if x["kind"] == "correlation" and set(x["columns"]) == {"super_area", "price"})
     assert f["reported"] and f["on_ranks"] and "Compared by rank" in f["summary"]
+
+
+def test_an_open_ended_value_is_a_group_of_that_many_or_more(tmp_path):
+    """The property file: '> 10' bathrooms were kept as 10 (a bound) and the group was called '10': most of it was
+    more. Compared as groups it reads '10 or more'."""
+    import pandas as pd
+    rng = np.random.default_rng(15)
+    kinds = [str(k) for k in range(1, 11)] + ["> 10"]                 # counted 1 to 10, as in the property file
+    baths = rng.choice(kinds, 3000, p=[0.3, 0.25, 0.15, 0.1, 0.06, 0.04, 0.03, 0.02, 0.01, 0.02, 0.02])
+    level = {**{str(k): 30 * k for k in range(1, 11)}, "> 10": 600}
+    price = np.array([level[b] for b in baths]) * np.exp(rng.normal(0, 0.3, 3000))
+    pd.DataFrame({"bathroom": baths, "price_lakh": price.round(1)}).to_csv(tmp_path / "baths.csv", index=False)
+    e = explore(tmp_path / "baths.csv", answers={"goal": "What goes with the price?", "target": "price_lakh", "pii": "keep"})
+    f = next(x for x in e.findings if x["kind"] == "group_difference" and x["columns"] == ["bathroom", "price_lakh"])
+    names = {g["group"] for g in f["groups"]}
+    assert "10 or more" in names and "10" not in names and "3" in names
+    assert "10 or more" in f["summary"]
