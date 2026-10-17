@@ -1167,3 +1167,21 @@ and in plain words, what the parts found. No AI writes it: every sentence is bui
       came from more than 'find the rounds': its LightGBM search also tunes leaf sizes, row limits and penalties
       together. Not worth chasing now: on the owner's real files ours already does as well or better.
       `tools/measure_boosting.py` kept for a later try
+
+## Independent check of the property report (2026-10-17, the owner asked "how do I know it's legit?")
+Recomputed with plain pandas from the original CSV and the saved outputs, **without the analyst's code** (own
+readers for '42 Lac' and '1300 sqft'):
+- [x] Rows 187,531; after removing exact repeats ignoring Index, 68,192 left and 119,339 removed: **exact**
+- [x] Area against price, rank correlation: super area 0.79 (report 0.78), carpet area 0.69 (0.70), on the sqft
+      rows only; ordinary r 0.01 for carpet area, where values like 709,222 sq ft swamp it: **matches**
+- [x] All 65,255 'Lac / Cr' amounts in changes.csv re-read with my own reader: **0 disagree**
+- [x] Model, from predictions.csv: average miss Rs 30.64 L, typical miss 19.0%, half the unseen flats within 19%;
+      Nagpur 1.77x and Navi Mumbai 1.50x the typical miss elsewhere; top 10% of predictions 4.9x (Rs 1.08 Cr against
+      Rs 22.04 L): **exact**
+- [x] Titanic, all rows: women 74.2%, men 18.9% survived (published about 74% / 19%; report on training rows 73% / 20%)
+- [x] **Found a real problem:** 'bathroom 10: Rs 5.15 Cr'. The file has 12 flats with exactly 10 bathrooms and 33
+      with '> 10'; cleaning keeps '> 10' as the bound 10 (flagged), so the group called '10' was mostly mansions with
+      more. Exactly 10: Rs 2.75 Cr; '> 10': Rs 6.5 Cr. The report's Rs 5.15 Cr is right arithmetic (median of 32 such
+      flats in the training rows, ranging Rs 0.1-80 Cr) but the label hid what the group was. Fixed in Part 3:
+      compared as groups, an open-ended value reads '10 or more' (test added; no test file has open-ended values,
+      so the 61 report checks and the explore suite are unaffected: explore still 100%)
