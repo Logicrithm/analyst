@@ -770,7 +770,8 @@ and with the owner's OK. Nothing is installed ahead of need.
 |---|---|---|---|
 | scikit-learn | Part 5: training and fairly testing models | **installed 2026-10-15** (1.5.2, owner's OK) | in requirements.txt; local |
 | Kaggle CLI | public datasets into external/ for testing and benchmarks | when wanted | the owner creates his own API token; data only comes in |
-| LightGBM | faster boosted trees on CPU | Part 5 | only if scikit-learn's own is measurably too slow |
+| LightGBM | faster boosted trees on CPU | Part 5 | installed 2026-10-17 as part of FLAML; not used by the analyst yet |
+| FLAML 2.7.0 (+ LightGBM 4.7.0, XGBoost 2.1.4) | comparing our Part 5 with a standard automatic model search | **installed 2026-10-17** (owner's OK) | used only by tools/compare_flaml.py; no existing package changed |
 | DuckDB / Polars | faster loading and grouping of huge files | if measured | today's slow parts were our own Python logic, not loading |
 | Ollama (local AI) | nicer wording in the final report | Part 7 | stays on this computer |
 | Free GPU (Kaggle notebooks, Colab) | heavy training: text/image models, TabPFN on big files | only when a task needs it | owner's OK 2026-10-16 for public data; a copy of anything sent stays in this folder for future training. Today's models are CPU models: a GPU would not speed them up |
@@ -1045,3 +1046,40 @@ Rs 40 Cr flats). The standard answer, in every statistics textbook: compare rank
       moved from 10 bathrooms to 6. With several groups on ranks, the check now asks whether the link survives
       (still clear and big enough), not whether the same group stays on top. Bathrooms then reported; the explore
       suite and both noise sets unchanged (11 and 9 tables)
+
+---
+
+# Comparison with a standard tool: FLAML (written 2026-10-17, before running)
+The owner's idea: learn what leading tools do, measure the gap, build our own version of the ideas that matter.
+FLAML 2.7.0 (Microsoft's free automatic model search; with LightGBM 4.7.0 and XGBoost 2.1.4) installed with his OK,
+used only by `tools/compare_flaml.py`, not by the analyst. Everything stays on this computer.
+
+## Rules (fair to both)
+- Same input: Part 4's feature table, the same training rows and the same held-out rows. FLAML picks its model by
+  5-fold cross-validation on the training rows only, like ours; held-out rows are scored once, for both
+- FLAML optimises the same thing ours picks by: MAE (numbers), ROC AUC (two classes). Its answers are picked the
+  same way as ours (chance against how common each answer is), so balanced accuracy compares like with like
+- Time: FLAML gets about as long as our model step took on that file (measured in the same run), at least 60 s
+- Files: the 5 dev model cases (their best possible score is known), Titanic, the property file
+- Verdict per file: **a gap worth closing** when FLAML's held-out error is lower by 5% or more (AUC: higher by 0.01
+  or more) and a paired bootstrap interval of the difference excludes zero; otherwise **ours holds up**
+- Then: what FLAML chose (model and settings), and what idea we take from it, in our own words
+
+## Results (run once, 2026-10-17; results/compare_flaml.json)
+| File | Ours (held-out) | FLAML (held-out) | Verdict |
+|---|---|---|---|
+| m01 straight line | ridge, MAE 0.805 | extra trees, 0.829 | ours holds up |
+| m02 wave + interaction | gradient boosting, MAE 0.466 | tuned LightGBM, 0.427 (8.4% lower; interval excludes 0) | **a gap worth closing** |
+| m03 unequal classes | logistic, AUC 0.738 | XGBoost, 0.716 | ours holds up (ours better, interval excludes 0) |
+| m04 noise | ridge, MAE 7.88 | XGBoost, 7.91 | ours holds up (both = guessing) |
+| m05 trend + season, split by time | ridge, MAE 6.25 | XGBoost, 22.5 | ours holds up (trees can't carry a trend forward; our season features + a line can) |
+| Titanic | random forest, AUC 0.878, balanced 81.0% | LightGBM, 0.879, 81.3% | ours holds up (a tie) |
+| Property file | boosting on log price, MAE Rs 30.6 L, typical miss 19% | LightGBM on raw price, Rs 48.3 L, 31% | ours holds up (ours 37% lower error) |
+Honestly: FLAML had about as long as ours took (60-240 s); with much longer it could do better on the big file,
+and it optimised the raw price where ours also tries the log of it, the idea that wins on prices.
+- What FLAML does that we don't: it **searches the settings** of boosted trees (number of rounds, learning rate,
+  leaf size) instead of trying two fixed settings; on m02 it chose 309 rounds at a learning rate of 0.019 and 19
+  leaves. The idea, in our words: let boosting find how many rounds it needs (stop when the training rows' own
+  check stops improving) and try a few leaf sizes. Not built yet: to be measured first on all model cases
+- What we do that it doesn't: the log of skewed amounts, season features with a straight line for time, and
+  answers picked by chance against how common they are
