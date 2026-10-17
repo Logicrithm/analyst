@@ -132,9 +132,11 @@ def _answer(R) -> list[dict]:
 
 def _data(R) -> list[dict]:
     d = R["intake"]["dataset"]
+    grain = str(d.get("grain") or "")
     out = [Statement(R).say("The file ").fact("intake", "file.name", "text").say(" has ")
            .fact("intake", "dataset.n_rows", "count").say(" rows and ").fact("intake", "dataset.n_columns", "count")
-           .say(" columns; ").fact("intake", "dataset.grain", "text").say(".").done()]
+           .say(" columns; " if grain.startswith("one row per") else " columns. What one row stands for: ")
+           .fact("intake", "dataset.grain", "text").say(".").done()]
     if d.get("kind") in KINDS:
         out.append(Statement(R).say("Kind of data: " + KINDS[d["kind"]] + ".").done())
     if d.get("time_column"):
@@ -158,7 +160,8 @@ def _done(R) -> list[dict]:
     if not c:
         return []
     out = [Statement(R).fact("cleaning", "counts.changes", "count").say(" values were changed to a clean form "
-           "(every change is listed in changes.csv, with the value before and after).").done()]
+           "(every change is listed in changes.csv, with the value before and after).").done()
+           if c["counts"]["changes"] else Statement(R).say("No values needed changing.").done()]
     for i, s in enumerate(c["steps"]):
         if s.get("step") == "duplicates" and s.get("removed"):
             out.append(Statement(R).fact("cleaning", f"steps.{i}.removed", "count")
