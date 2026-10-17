@@ -1005,3 +1005,34 @@ No new tools: scikit-learn and scipy are enough.
       price and against Nagpur's own spread) and Navi Mumbai (1.5x); misses 4.9x bigger in rupees above Rs 1.89 Cr
       predicted, the same as a share. Its notes found the Part 3 area/price flaw (next)
 - Holdout cases h1-h6 are now spent: they are no longer unseen
+
+---
+
+# Part 3, after Part 6: a few extreme values must not hide a link (written 2026-10-17, before building)
+Found by Part 6 on the owner's property file: the model leans on area, but Part 3 reported no link between area
+and price (Pearson r 0.0004), and bathrooms/balconies against price were held back as 'a few extreme rows'.
+Pearson's r and averages are swamped when a handful of values are huge (areas typed in the millions of sq ft,
+Rs 40 Cr flats). The standard answer, in every statistics textbook: compare ranks, and medians, not raw values.
+
+## Rule (decided now; the owner can overrule it)
+- A number column is **heavy-tailed** when it has at least 20 different values and its most extreme 1% of
+  values (furthest from the median) carry more than half of its spread (sum of squared distances from the mean).
+  On normal data that 1% carries about 10%; on the property file's areas, almost all of it
+- Two numbers, either heavy-tailed: the measure is Spearman's rho (ranks), with its 95% interval and test; Pearson's
+  r is kept alongside. The extreme-rows and third-column checks use ranks too
+- Groups against a heavy-tailed number: the test is on ranks (Mann-Whitney / Kruskal-Wallis), the size is eta
+  squared on ranks (same 'small' bar, 0.01), groups are compared by their middle value (median), the gap is between
+  medians with a bootstrap interval; the Simpson check uses ranks
+- Said in words: 'compared by rank, because a few very large values would swamp the average'
+- Nothing changes for columns that are not heavy-tailed
+
+## Checks before it counts as done
+- [ ] Tests: a planted link hidden by a few huge typos is found; a table with no link still reports nothing
+- [x] Explore suite (dev): 100% on every line, the traps included (the one-point trap is now held back as 'only a few
+      extreme rows make it look linked: compared by rank, there is no clear link')
+- [ ] Noise test, seed 7 (the usual 200 tables): 11 reported something, **5.5%, over the 5% bar** (before this fix: 9,
+      4.5%). The 2 extra are both rank findings on skewed columns that crossed the heavy-tail rule. The rank test is
+      exact on noise; the old measure's extra checks used to block a few more. Decided before looking further: one
+      fresh set of 200 tables (seed 8), run once; the combined 400-table rate is the evidence, whatever it is
+- [ ] Titanic's published figures still exact (fare may switch to ranks: written down if it does)
+- [ ] The property file: area and price linked; bathrooms against price reported or held back for a stated reason

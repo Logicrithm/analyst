@@ -220,7 +220,8 @@ def _checks(frame, f, roles):
     caveats = []
     lab = lambda c: _lab(frame, c, roles)         # noqa: E731  the same group names as the finding
     kind, cols = f["kind"], f["columns"]
-    if kind in ("correlation", "group_difference") and f.get("rank") and f["rank"]["p"] >= rel.ALPHA:
+    # On ranks already (a heavy-tailed column), the 'other' test is the one a few values swamp: not a check.
+    if kind in ("correlation", "group_difference") and f.get("rank") and f["rank"]["p"] >= rel.ALPHA and not f.get("on_ranks"):
         caveats.append({"kind": "rank_disagrees", "measure": f["rank"]["name"], "p": f["rank"]["p"]})
     if kind in ("correlation", "group_difference"):
         caveats.append(rel.check_extremes(frame, f, roles, lab))
@@ -280,8 +281,10 @@ def explore_cleaned(cleaned) -> Explored:
         f["caveats"] = _checks(rows, f, roles) if (f["significant"] and f["big_enough"]) or f["about_goal"] else []
         blocked = sorted((c for c in f["caveats"] if c["kind"] in BLOCKING), key=lambda c: BLOCKING.index(c["kind"]))
         f["reported"] = f["significant"] and f["big_enough"] and not blocked
+        swamped = f.get("on_ranks") and not f["significant"] and f["rank"]["p"] < rel.ALPHA
         f["why_not"] = None if f["reported"] else (
             caveat_text(blocked[0], f) if blocked
+            else "Only a few extreme rows make it look linked: compared by rank, there is no clear link." if swamped
             else "Not clear enough once every test is counted: it could be chance." if not f["significant"]
             else "Real, but too small to matter.")
         f["summary"] = words(f, roles, cleaned.units)
@@ -299,7 +302,8 @@ def explore_cleaned(cleaned) -> Explored:
 def strength(f) -> float:
     e = f.get("effect") or {}
     v = abs(e.get("value") or 0)
-    return {"r": v, "V": v, "d": min(1, v / 2), "eta2": math.sqrt(v), "change": min(1, v / 5)}.get(e.get("name"), v)
+    return {"r": v, "rho": v, "V": v, "d": min(1, v / 2), "eta2": math.sqrt(v), "eta2_rank": math.sqrt(v),
+            "change": min(1, v / 5)}.get(e.get("name"), v)
 
 
 # ---------------------------------------------------------------- plain words
@@ -336,6 +340,10 @@ def words(f, roles, units) -> str:
     if k == "correlation":
         r = e["value"]
         strong = "strongly " if abs(r) >= 0.5 else "" if abs(r) >= 0.3 else "slightly "
+        if f.get("on_ranks"):
+            return (f"Higher {c[0]} {strong}goes with {'higher' if r > 0 else 'lower'} {c[1]}: rank correlation "
+                    f"{r:.2f}{ci_text}, {f['n']:,} rows. Compared by rank: a few very large values would swamp "
+                    f"the ordinary measure (r = {f['rank']['value']:.2f}).")
         return (f"Higher {c[0]} {strong}goes with {'higher' if r > 0 else 'lower'} {c[1]}: r = {r:.2f}{ci_text}, "
                 f"{f['n']:,} rows.")
     if k in ("group_difference", "experiment_effect"):
@@ -347,11 +355,14 @@ def words(f, roles, units) -> str:
             g = f["gap"]
             gap = f"a gap of {g['value'] * 100:.1f} points (95% interval {g['ci'][0] * 100:.1f} to {g['ci'][1] * 100:.1f})"
         else:
-            gs = sorted(_trusted(f["groups"]), key=lambda x: -x["mean"])
-            head = f"Average {c[1]}: " + ", ".join(f"{num(x['mean'], u)} for {_label(c[0], x['group'], roles)}" for x in gs[:4]) \
-                   + (", …" if len(gs) > 4 else "")
+            mid = "median" if f.get("on_ranks") else "mean"
+            gs = sorted(_trusted(f["groups"]), key=lambda x: -x[mid])
+            head = (f"Typical (middle) {c[1]}: " if f.get("on_ranks") else f"Average {c[1]}: ") \
+                + ", ".join(f"{num(x[mid], u)} for {_label(c[0], x['group'], roles)}" for x in gs[:4]) + (", …" if len(gs) > 4 else "")
             g = f["gap"]
             gap = f"a gap of {num(g['value'], u)} (95% interval {num(g['ci'][0], u)} to {num(g['ci'][1], u)})"
+            if f.get("on_ranks"):
+                gap += "; compared by rank and middle values, as a few very large values would swamp the averages"
         if k == "experiment_effect":
             return (f"{head}; {gap}. The groups were assigned at random, so the difference was most likely caused by "
                     f"{c[0]} = {f['high']}.")
@@ -431,8 +442,9 @@ def _headline(f, roles, units) -> str:
         u = units.get(c[1])
         gs = {g["group"]: g for g in f["groups"]}
         hi, lo = gs.get(f["high"]), gs.get(f["low"])
+        mid = "median" if f.get("on_ranks") else "mean"
         if hi and lo:
-            return f"{c[1]} is higher for {_who(c[0], hi['group'], roles)}: {num(hi['mean'], u)} vs {num(lo['mean'], u)}"
+            return f"{c[1]} is higher for {_who(c[0], hi['group'], roles)}: {num(hi[mid], u)} vs {num(lo[mid], u)}"
     if k == "association":
         m = f["most_over"]
         return f"{c[0]} and {c[1]} go together ({_who(c[0], m['row'], roles)} with {_who(c[1], m['column'], roles)})"
@@ -455,7 +467,8 @@ CAVEAT_WORDS = {
     "rank_disagrees": lambda c, f: f"A test that looks only at the order of values ({c['measure']}) does not see it, so a few values drive it.",
     "simpson": lambda c, f: _simpson_words(c, f),
     "confounded": lambda c, f: (f"{f['columns'][0]} and {f['columns'][1]} go together only through {c['by']}: with {c['by']} "
-                                f"held fixed the link is gone (r {c['r']:.2f} becomes {c['r_held']:.2f})."),
+                                f"held fixed the link is gone ({'rank correlation' if f.get('on_ranks') else 'r'} "
+                                f"{c['r']:.2f} becomes {c['r_held']:.2f})."),
     "small_groups": lambda c, f: (f"Some groups are small (under 30 rows: {', '.join(map(str, c['groups'][:5]))}), so "
                                   "their numbers are rough."),
 }

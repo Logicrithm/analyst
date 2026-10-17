@@ -121,3 +121,58 @@ def test_headlines_are_short_and_name_the_numbers(dev):
     for e in dev.values():
         for f in e.findings:
             assert f["headline"] and len(f["headline"]) <= 90 and "_" not in f["headline"].split(":")[0], f["headline"]
+
+
+# ---------------------------------------------------------------- a few huge values must not hide a link
+
+def _flats(rng, n=3000, link=True):
+    """Areas and prices like the owner's file: price follows area, and 1% of areas were typed in the millions."""
+    area = rng.uniform(500, 3000, n)
+    price = (6000 * area if link else rng.uniform(3e6, 1.8e7, n)) * np.exp(rng.normal(0, 0.3, n))
+    typed = area.copy()
+    typos = rng.choice(n, n // 100, replace=False)
+    typed[typos] = area[typos] * 1000                  # '1200' typed as '1200000'
+    return typed, price
+
+
+def test_heavy_tails_are_told_apart_from_ordinary_spread():
+    rng = np.random.default_rng(11)
+    assert not rel.heavy_tailed(rng.normal(50, 10, 3000))
+    assert not rel.heavy_tailed(rng.integers(0, 2, 3000).astype(float))          # yes/no: never
+    typed, _ = _flats(rng)
+    assert rel.heavy_tailed(typed)
+
+
+def test_a_link_hidden_by_a_few_huge_typos_is_found_on_ranks():
+    rng = np.random.default_rng(12)
+    typed, price = _flats(rng)
+    assert abs(stats.pearsonr(typed, price)[0]) < 0.1                            # the ordinary measure sees nothing
+    res = rel.correlation(typed, price)
+    assert res["on_ranks"] and res["effect"]["name"] == "rho" and res["effect"]["value"] > 0.6 and res["p"] < 1e-10
+    assert res["effect"]["ci"][0] < res["effect"]["value"] < res["effect"]["ci"][1]
+    none, price0 = _flats(rng, link=False)
+    nothing = rel.correlation(none, price0)
+    assert nothing["on_ranks"] and abs(nothing["effect"]["value"]) < 0.1
+
+
+def test_groups_against_a_heavy_tailed_number_are_compared_by_their_middle():
+    rng = np.random.default_rng(13)
+    g = rng.choice(["2 bath", "3 bath"], 4000)
+    y = np.where(g == "3 bath", 1.5e7, 0.8e7) * np.exp(rng.normal(0, 0.3, 4000))
+    few = np.flatnonzero(g == "2 bath")[:30]
+    y[few] = 4e9                                        # 30 absurd prices in the cheaper group flip the averages
+    assert y[g == "2 bath"].mean() > y[g == "3 bath"].mean()
+    res = rel.group_difference(__import__("pandas").Series(g), y)
+    assert res["on_ranks"] and res["high"] == "3 bath" and res["effect"]["name"] == "eta2_rank"
+    assert res["gap"]["ci"][0] > 0 and res["p"] < 1e-10
+
+
+def test_the_property_like_table_reports_area_and_price(tmp_path):
+    rng = np.random.default_rng(14)
+    typed, price = _flats(rng)
+    path = tmp_path / "flats.csv"
+    import pandas as pd
+    pd.DataFrame({"super_area": typed.round(0), "rooms": rng.integers(1, 5, len(typed)), "price": price.round(-3)}).to_csv(path, index=False)
+    e = explore(path, answers={"goal": "What goes with the price?", "target": "price", "pii": "keep"})
+    f = next(x for x in e.findings if x["kind"] == "correlation" and set(x["columns"]) == {"super_area", "price"})
+    assert f["reported"] and f["on_ranks"] and "Compared by rank" in f["summary"]
