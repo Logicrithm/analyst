@@ -1159,8 +1159,7 @@ and in plain words, what the parts found. No AI writes it: every sentence is bui
   with the Feedback button. Done when his notes are answered
 - [x] Automatic part: 61 of 61 (above). 679 tests pass
 - [ ] The owner's reading: waiting for him. Reports: output/clean/titanic_train.csv.7d118fef/report.html and
-      output/clean/house_prices.csv.ed1e6a1a/report.html (the property one is from the final code; Titanic's from
-      before the last fixes, to be made again from the Studio's Report step)
+      output/clean/house_prices.csv.ed1e6a1a/report.html (both made from the final code)
 - [x] Measured 2026-10-17, stopped once the bar was settled: the two new candidates were **never chosen** on the dev
       cases (cross-validation preferred the existing models every time), so held-out errors stayed exactly the same
       (m02: 0.466, the bar was 0.447), while the model step took 4-110% longer (m01 186 s -> 393 s, m02 120 -> 152,
