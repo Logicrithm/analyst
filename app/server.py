@@ -45,6 +45,7 @@ from analyst.features import features_cleaned  # noqa: E402
 from analyst.features_output import save_features  # noqa: E402
 from analyst.model import model_featured, save_model  # noqa: E402
 from analyst.review import review_modelled, save_review  # noqa: E402
+from analyst.report import build_report, records_of, save_report  # noqa: E402
 from analyst.features_output import summary as feature_summary  # noqa: E402
 from analyst.explore_profile import profile_table  # noqa: E402
 from analyst.intake import _plain, build_record_and_table, save_record  # noqa: E402
@@ -290,7 +291,10 @@ def _key(path, sheet, answers):
 
 
 def analyze(path: str, sheet: str | None, answers: dict, save: bool = False, explore: bool = False,
-            features: bool = False, modelling: bool = False, reviewing: bool = False) -> dict:
+            features: bool = False, modelling: bool = False, reviewing: bool = False, reporting: bool = False) -> dict:
+    if reporting or save:                                  # the report needs every part that can run
+        explore = features = True
+        reviewing = reviewing or reporting
     modelling = modelling or reviewing
     key = _key(path, sheet, answers)
     state = CACHE.pop(key, None) or _base(path, sheet, answers)
@@ -328,6 +332,16 @@ def analyze(path: str, sheet: str | None, answers: dict, save: bool = False, exp
         out["review"] = state["review_page"]
     elif reviewing:
         out["review"] = {"error": (out.get("model") or {}).get("error") or "Choose what to predict first (the outcome, in 'Your answers')."}
+    rep = None
+    if reporting or save:
+        if "report" not in state:
+            missing = (out.get("model") or {}).get("error")
+            state["report"] = build_report(records_of(cleaned, state.get("explored"), state.get("featured"),
+                                                      state.get("modelled"), state.get("reviewed"),
+                                                      f"No model: {missing}" if missing else None))
+            state["report_page"] = report_page(state["report"])
+        rep = state["report"]
+        out["report"] = state["report_page"]
     if save:
         intake_path = save_record(record)
         folder = save_cleaning(cleaned)
@@ -344,10 +358,20 @@ def analyze(path: str, sheet: str | None, answers: dict, save: bool = False, exp
         if reviewed is not None:
             save_review(reviewed, folder)
             names.append("review.json")
+        if rep is not None:
+            save_report(rep, folder)
+            names += ["report.html", "report.md"]
         out["saved"] = {"folder": str(folder), "intake": str(intake_path),
                         "files": [{"name": n, "url": f"/api/download?file={quote(str((folder / n).relative_to(OUTPUT)))}"}
                                   for n in names]}
     return _plain(out)
+
+
+def report_page(rep) -> dict:
+    """Part 7 for the page: the same sections the saved report has, as text with their kinds."""
+    return {"title": rep.title, "verdict": rep.verdict,
+            "sections": [{"title": s["title"], "items": [{"text": it["text"], "kind": it["kind"]} for it in s["items"]]}
+                         for s in rep.sections]}
 
 
 def review_page(r) -> dict:
@@ -566,7 +590,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, analyze(path, data.get("sheet"), data.get("answers") or {},
                                                    bool(data.get("save")), bool(data.get("explore")),
                                                    bool(data.get("features")), bool(data.get("model")),
-                                                   bool(data.get("review"))))
+                                                   bool(data.get("review")), bool(data.get("report"))))
             return self._json(404, {"error": "unknown request"})
         except Exception as exc:                          # show the problem on the page, keep running
             return self._json(500, {"error": f"{type(exc).__name__}: {exc}", "trace": traceback.format_exc()[-2500:]})

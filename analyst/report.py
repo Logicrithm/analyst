@@ -223,10 +223,12 @@ def _model(R) -> list[dict]:
         if "pct" in t:
             out.append(Statement(R).say("Typical miss as a share of the value: ").fact("model", "test.pct.value", "pct")
                        .say(" (half the predictions are closer than this).").done())
-    else:
-        out.append(Statement(R).say("Right, balanced across the answers: ").fact("model", "test.balanced_accuracy.value", "pct")
-                   .say("; guessing the most common answer: ").fact("model", "baseline_test.balanced_accuracy", "pct")
-                   .say(".").done())
+    elif "auc" in t:
+        st = Statement(R).say("Ranking skill (how often it rates a real 'yes' above a real 'no'; a coin toss scores "
+                              "one half, perfect is one): ").fact("model", "test.auc.value", "num")
+        if t["auc"].get("ci") and t["auc"]["ci"][0] is not None:
+            st.say(" (likely between ").fact("model", "test.auc.ci.0", "num").say(" and ").fact("model", "test.auc.ci.1", "num").say(")")
+        out.append(st.say(".").done())
     drivers = [i for i, x in enumerate(m["importance"]) if x.get("clear")]
     if drivers:
         st = Statement(R, "drivers").say("What the predictions lean on: ")

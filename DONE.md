@@ -1039,7 +1039,10 @@ Rs 40 Cr flats). The standard answer, in every statistics textbook: compare rank
 - [x] Seed 8: 9 of 200 (4.5%). **Combined: 20 of 400 = 5.0%, at the bar.** Honestly: right at the limit, where the
       design puts it (a 5% false discovery rate per table); the old measure sat a little under it only because its
       extra checks blocked some
-- [x] Titanic's published figures still exact: no Titanic column is heavy-tailed under the rule (fare is not)
+- [x] Titanic's published figures still exact (all 891 rows: no column is heavy-tailed there). Corrected later the
+      same day: with a prediction goal Part 3 explores only the 713 training rows, and there fare **is** heavy-tailed,
+      so fare against survival is compared by median (26.0 against 10.5). My first note here said no Titanic column
+      switches; that was checked on all rows only
 - [x] The property file: **super area and price, rank 0.78; carpet area, 0.70** (r was 0.00 for both), reported.
       Balconies, view, new vs resale and furnishing against price reported by median. Bathrooms were first held back
       as 'without the most extreme 522 rows it is not there', which was false: the link stays, only the top group

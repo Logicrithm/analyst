@@ -48,7 +48,9 @@ def test_the_review_step_and_its_saved_record():
     assert d["review"]["verdict"] == "use with care" and d["review"]["checks"][0]["title"] == "Few rows"
     assert "model" in d                                                 # the review needs the model: made too
     saved = server.analyze(path, None, answers, save=True)
-    assert "review.json" in [f["name"] for f in saved["saved"]["files"]]
+    assert {"review.json", "report.html", "report.md"} <= {f["name"] for f in saved["saved"]["files"]}
+    rep = server.analyze(path, None, answers, reporting=True)["report"]
+    assert rep["verdict"] == "use with care" and rep["sections"][0]["title"] == "The answer"
     none = server.analyze(str(FILES / "c04_categories.csv"), None, {}, reviewing=True)
     assert "error" in none["review"]                                    # no outcome chosen: said, not crashed
 
@@ -82,7 +84,7 @@ def test_saving_writes_the_files_and_links_to_them():
     d = server.analyze(str(FILES / "c04_categories.csv"), None, {}, save=True)
     names = [f["name"] for f in d["saved"]["files"]]
     assert names == ["table.csv", "table.parquet", "changes.csv", "cleaning.json", "intake.json", "exploration.json",
-                     "features.parquet", "recipe.json", "features.json"]
+                     "features.parquet", "recipe.json", "features.json", "report.html", "report.md"]
     assert all((Path(d["saved"]["folder"]) / n).exists() for n in names)
 
 
