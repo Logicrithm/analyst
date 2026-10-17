@@ -1083,3 +1083,63 @@ and it optimised the raw price where ours also tries the log of it, the idea tha
   check stops improving) and try a few leaf sizes. Not built yet: to be measured first on all model cases
 - What we do that it doesn't: the log of skewed amounts, season features with a straight line for time, and
   answers picked by chance against how common they are
+
+## Measuring FLAML's idea in our own words (rules written 2026-10-17, before measuring)
+Idea: let boosting find how many rounds it needs (stop when a part of the training rows held aside stops
+improving) and try two tree sizes, instead of two fixed settings. Two candidates added to Part 5's fixed list:
+- 'gradient boosting, finds its own rounds': learning rate 0.03, up to 2,000 rounds, early stopping (15% of the
+  training rows, 30 rounds without gain), 31 leaves, at least 10 rows a leaf
+- the same with 15 leaves
+(on skewed amounts, both also on the log of the target, as the others are)
+**Kept only if all hold:** on m02 the held-out error closes at least half the gap to FLAML (MAE 0.447 or lower);
+no dev model case gets worse by more than 2%; the property file's held-out error is not worse; its model step
+takes at most 25% longer. Otherwise not added, and written down here.
+
+---
+
+# Part 7 (report) — definition of done
+Written 2026-10-17, before building. Input: what Parts 1-6 produced (intake, cleaning, findings, features, model,
+review). Output: one report a person can read without the Studio, and share: **report.html** (one file, works
+offline, prints well) and **report.md** (plain text). Nothing new is analysed here: the report only says, in order
+and in plain words, what the parts found. No AI writes it: every sentence is built from the parts' own numbers.
+
+## Rules (decided now; the owner can overrule any of them)
+1. Every number in the report comes from a part's record, and the report keeps where (a test checks each one)
+2. The order an analyst's report has:
+   1. **The answer**: 3-5 sentences on the goal: the clearest findings, the model in one line, the review's verdict
+   2. **The data**: what the file is, rows and columns, what one row is, the period it covers
+   3. **What was done to it**: values fixed, rows removed and why, decisions taken, questions left open
+   4. **What goes with what**: findings about the goal first, each with its numbers and its caveats; how many
+      comparisons were run, how many held back and why (counted)
+   5. **The model** (when there is an outcome): how far off it is, against guessing; what drives it
+   6. **Can you trust it**: the review's verdict and every caution, in plain words
+   7. **Limits and next steps**: what this can't tell (cause and effect, unless a randomised experiment), open
+      questions, what would make it better
+3. Honesty: 'caused' only for a randomised experiment (Part 3's rule); a model that is not better than guessing
+   says so in the first section; every Part 6 caution or problem appears in the first section too
+4. Plain words; money in Rs lakh / crore; a technical term only with its meaning next to it
+5. Missing parts are said, not hidden: no outcome chosen -> no model sections, and the report says why
+6. Studio step 'Report' shows it with a download button; `python -m analyst report <file>`; saved with the rest.
+   Everything on this computer
+
+## Steps
+- [ ] Step 1: `analyst/report.py`: build_report(cleaned, explored, featured, modelled, reviewed) -> Report (sections
+      of statements, each statement with its sources); to_markdown, to_html (inline styles and charts, no links out)
+- [ ] Step 2: tests: every number traced to its record; no cause words outside experiments; every caution in the
+      answer; a report without an outcome; Titanic's answer section read and checked by hand
+- [ ] Step 3: CLI `report`, saved report.html and report.md, Studio step 'Report'
+- [ ] Step 4: run on every test file we have (dev and spent holdout tables of Parts 3-6): it builds, every number
+      traces, no cause words, every caution present (all automatic)
+- [ ] Step 5: Titanic and the property file: read as the owner would, written down here
+
+## Final exam (rules written now)
+- Automatic: Step 4's checks on every file, 100% (a single untraceable number fails it)
+- **The owner reads the two reports (Titanic and his property file)** and marks anything wrong, unclear or missing
+  with the Feedback button. Done when his notes are answered
+- [x] Measured 2026-10-17, stopped once the bar was settled: the two new candidates were **never chosen** on the dev
+      cases (cross-validation preferred the existing models every time), so held-out errors stayed exactly the same
+      (m02: 0.466, the bar was 0.447), while the model step took 4-110% longer (m01 186 s -> 393 s, m02 120 -> 152,
+      m03 53 -> 85, m04 46 -> 50; other jobs were running, so the times are rough). **Not added.** FLAML's 8% on m02
+      came from more than 'find the rounds': its LightGBM search also tunes leaf sizes, row limits and penalties
+      together. Not worth chasing now: on the owner's real files ours already does as well or better.
+      `tools/measure_boosting.py` kept for a later try

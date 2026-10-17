@@ -395,6 +395,16 @@ def _headline(task, target, chosen, test, base, beats, amounts, unit) -> str:
 
 # ---------------------------------------------------------------- saving and predicting
 
+def model_record(m: Modelled) -> dict:
+    """What the model step found, as saved in model.json (the report reads the same record)."""
+    return json.loads(json.dumps({
+        "task": m.task, "target": m.target, "chosen": m.chosen, "headline": m.headline, "beats_baseline": m.beats_baseline,
+        "leak": m.leak, "test": m.test, "baseline_test": m.baseline_test, "candidates": m.candidates,
+        "importance": m.importance, "twins": m.twins, "notes": m.notes, "trained_on_rows": int(len(m.featured.train)),
+        "held_out_rows": int(len(m.predictions)), "split": m.featured.split, "classes": m.classes,
+        "unit": m.featured.cleaned.units.get(m.target)}, default=str))
+
+
 def save_model(m: Modelled, folder) -> list[Path]:
     import joblib
     folder = Path(folder)
@@ -402,11 +412,7 @@ def save_model(m: Modelled, folder) -> list[Path]:
     paths = [folder / "model.joblib", folder / "model.json", folder / "predictions.csv"]
     joblib.dump({"estimator": m.estimator, "classes": m.classes, "prior": m.prior, "task": m.task, "recipe": m.featured.recipe,
                  "target": m.target}, paths[0])
-    record = {"task": m.task, "target": m.target, "chosen": m.chosen, "headline": m.headline, "beats_baseline": m.beats_baseline,
-              "leak": m.leak, "test": m.test, "baseline_test": m.baseline_test, "candidates": m.candidates,
-              "importance": m.importance, "twins": m.twins, "notes": m.notes, "trained_on_rows": int(len(m.featured.train)),
-              "held_out_rows": int(len(m.predictions)), "split": m.featured.split}
-    paths[1].write_text(json.dumps(record, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+    paths[1].write_text(json.dumps(model_record(m), indent=2, ensure_ascii=False, default=str), encoding="utf-8")
     m.predictions.to_csv(paths[2], index=False)
     return paths
 
