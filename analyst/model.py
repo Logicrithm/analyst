@@ -193,6 +193,19 @@ def _bootstrap(y, pred, fn, rng) -> list:
 
 # ---------------------------------------------------------------- the part
 
+def outcome(f, task) -> tuple[np.ndarray, np.ndarray]:
+    """The outcome as the models see it, and which rows have one: numbers, or answers as text (1/0 read yes/no)."""
+    y_raw = f.target.reset_index(drop=True)
+    if task == "classification":
+        y_lab = rel.labels(y_raw) if not (str(y_raw.dtype) == "boolean" or pd.api.types.is_numeric_dtype(y_raw)) \
+            else y_raw.map(lambda v: None if pd.isna(v) else ("yes" if bool(v) else "no")
+                           if str(y_raw.dtype) == "boolean" or set(pd.to_numeric(y_raw, errors="coerce").dropna().unique()) <= {0, 1}
+                           else str(int(v)) if float(v).is_integer() else str(v))      # 1/0 outcomes read yes/no
+        return y_lab.to_numpy(dtype=object), y_lab.notna().to_numpy()
+    y_num = rel.numbers(y_raw)
+    return y_num, ~np.isnan(y_num)
+
+
 def model_featured(f) -> Modelled:
     if f.target is None:
         raise ValueError("Choose what to predict first (the outcome, in 'Your answers').")
@@ -200,18 +213,7 @@ def model_featured(f) -> Modelled:
         raise ValueError("No columns are left to learn from: every one was left out (see the Features step).")
     task = task_of(f.target, meanings(f.cleaned).get(f.target_name) if f.cleaned is not None else None)
     X_all = f.table.to_numpy(dtype=float)
-    y_raw = f.target.reset_index(drop=True)
-    if task == "classification":
-        y_lab = rel.labels(y_raw) if not (str(y_raw.dtype) == "boolean" or pd.api.types.is_numeric_dtype(y_raw)) \
-            else y_raw.map(lambda v: None if pd.isna(v) else ("yes" if bool(v) else "no")
-                           if str(y_raw.dtype) == "boolean" or set(pd.to_numeric(y_raw, errors="coerce").dropna().unique()) <= {0, 1}
-                           else str(int(v)) if float(v).is_integer() else str(v))      # 1/0 outcomes read yes/no
-        has = y_lab.notna().to_numpy()
-        y_all = y_lab.to_numpy(dtype=object)
-    else:
-        y_num = rel.numbers(y_raw)
-        has = ~np.isnan(y_num)
-        y_all = y_num
+    y_all, has = outcome(f, task)
     train = np.array([i for i in f.train if has[i]])
     test = np.array([i for i in f.test if has[i]])
     notes = []

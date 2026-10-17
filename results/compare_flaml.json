@@ -1,0 +1,314 @@
+{
+  "m01_linear": {
+    "name": "m01_linear",
+    "task": "regression",
+    "rows": {
+      "train": 960,
+      "test": 240
+    },
+    "ours": {
+      "chosen": "straight-line model (ridge)",
+      "seconds": 21.0,
+      "test": {
+        "mae": 0.8046593879252263,
+        "r2": 0.9241104450792632
+      }
+    },
+    "flaml": {
+      "chosen": "extra_tree",
+      "settings": {
+        "n_estimators": 136,
+        "max_features": 1.0,
+        "max_leaves": 39
+      },
+      "seconds": 60.3,
+      "budget": 60,
+      "test": {
+        "mae": 0.8287785241322819,
+        "r2": 0.9107035113847569
+      }
+    },
+    "gap": {
+      "flaml_lower_error_by": -0.02997434264607987,
+      "mae_difference_ci": [
+        -0.08126279627019224,
+        0.02289228771752021
+      ]
+    },
+    "verdict": "ours holds up",
+    "prep_seconds": 0.8
+  },
+  "m02_nonlinear": {
+    "name": "m02_nonlinear",
+    "task": "regression",
+    "rows": {
+      "train": 1200,
+      "test": 300
+    },
+    "ours": {
+      "chosen": "gradient boosting",
+      "seconds": 19.8,
+      "test": {
+        "mae": 0.46615633321082955,
+        "r2": 0.9491628293557542
+      }
+    },
+    "flaml": {
+      "chosen": "lgbm",
+      "settings": {
+        "n_estimators": 309,
+        "num_leaves": 19,
+        "min_child_samples": 9,
+        "learning_rate": 0.019204,
+        "log_max_bin": 10,
+        "colsample_bytree": 0.984943,
+        "reg_alpha": 0.005424,
+        "reg_lambda": 1.134716
+      },
+      "seconds": 60.8,
+      "budget": 60,
+      "test": {
+        "mae": 0.4270327264466078,
+        "r2": 0.9614857718558611
+      }
+    },
+    "gap": {
+      "flaml_lower_error_by": 0.08392808158315261,
+      "mae_difference_ci": [
+        0.01501814949921573,
+        0.07063373887058493
+      ]
+    },
+    "verdict": "a gap worth closing",
+    "prep_seconds": 0.7
+  },
+  "m03_classes": {
+    "name": "m03_classes",
+    "task": "classification",
+    "rows": {
+      "train": 1600,
+      "test": 400
+    },
+    "ours": {
+      "chosen": "straight-line model (logistic)",
+      "seconds": 34.6,
+      "test": {
+        "balanced_accuracy": 0.672884012539185,
+        "auc": 0.7375078369905956
+      }
+    },
+    "flaml": {
+      "chosen": "xgboost",
+      "settings": {
+        "n_estimators": 15,
+        "max_leaves": 7,
+        "min_child_weight": 1.269438,
+        "learning_rate": 0.177325,
+        "subsample": 0.723691,
+        "colsample_bylevel": 0.789486,
+        "colsample_bytree": 0.953456,
+        "reg_alpha": 0.000977,
+        "reg_lambda": 1.492248
+      },
+      "seconds": 60.2,
+      "budget": 60,
+      "test": {
+        "balanced_accuracy": 0.6655172413793103,
+        "auc": 0.7162068965517241
+      }
+    },
+    "gap": {
+      "flaml_higher_auc_by": -0.02130094043887154,
+      "auc_difference_ci": [
+        0.003846532496738564,
+        0.03998184967126325
+      ]
+    },
+    "verdict": "ours holds up",
+    "prep_seconds": 0.9
+  },
+  "m04_noise": {
+    "name": "m04_noise",
+    "task": "regression",
+    "rows": {
+      "train": 640,
+      "test": 160
+    },
+    "ours": {
+      "chosen": "straight-line model (ridge)",
+      "seconds": 26.5,
+      "test": {
+        "mae": 7.879187210500189,
+        "r2": -0.0196893724270375,
+        "pct": 0.137832876885112
+      }
+    },
+    "flaml": {
+      "chosen": "xgboost",
+      "settings": {
+        "n_estimators": 4,
+        "max_leaves": 4,
+        "min_child_weight": 0.396837,
+        "learning_rate": 0.176288,
+        "subsample": 0.79338,
+        "colsample_bylevel": 0.930856,
+        "colsample_bytree": 0.805659,
+        "reg_alpha": 0.006894,
+        "reg_lambda": 0.214232
+      },
+      "seconds": 60.1,
+      "budget": 60,
+      "test": {
+        "mae": 7.908736598587036,
+        "r2": -0.017918639002456604,
+        "pct": 0.1378868986721197
+      }
+    },
+    "gap": {
+      "flaml_lower_error_by": -0.0037503091749702833,
+      "mae_difference_ci": [
+        -0.19382292796408826,
+        0.13013688411773533
+      ]
+    },
+    "verdict": "ours holds up",
+    "prep_seconds": 1.1
+  },
+  "m05_time": {
+    "name": "m05_time",
+    "task": "regression",
+    "rows": {
+      "train": 584,
+      "test": 146
+    },
+    "ours": {
+      "chosen": "straight-line model (ridge)",
+      "seconds": 17.1,
+      "test": {
+        "mae": 6.254094093308157,
+        "r2": 0.839717430329072,
+        "pct": 0.017460106755382638
+      }
+    },
+    "flaml": {
+      "chosen": "xgboost",
+      "settings": {
+        "n_estimators": 12,
+        "max_leaves": 4,
+        "min_child_weight": 0.014165,
+        "learning_rate": 0.894361,
+        "subsample": 0.596795,
+        "colsample_bylevel": 0.90122,
+        "colsample_bytree": 0.797217,
+        "reg_alpha": 0.001092,
+        "reg_lambda": 0.455446
+      },
+      "seconds": 60.1,
+      "budget": 60,
+      "test": {
+        "mae": 22.525885227151107,
+        "r2": -1.6879178397197694,
+        "pct": 0.04433067417030419
+      }
+    },
+    "gap": {
+      "flaml_lower_error_by": -2.6017822711132004,
+      "mae_difference_ci": [
+        -19.95041923203233,
+        -12.855348151755848
+      ]
+    },
+    "verdict": "ours holds up",
+    "prep_seconds": 0.8
+  },
+  "titanic": {
+    "name": "titanic",
+    "task": "classification",
+    "rows": {
+      "train": 713,
+      "test": 178
+    },
+    "ours": {
+      "chosen": "random forest",
+      "seconds": 30.5,
+      "test": {
+        "balanced_accuracy": 0.8098023396530859,
+        "auc": 0.8783783783783784
+      }
+    },
+    "flaml": {
+      "chosen": "lgbm",
+      "settings": {
+        "n_estimators": 15,
+        "num_leaves": 17,
+        "min_child_samples": 9,
+        "learning_rate": 0.018427,
+        "log_max_bin": 9,
+        "colsample_bytree": 0.982707,
+        "reg_alpha": 0.000977,
+        "reg_lambda": 2.096287
+      },
+      "seconds": 60.2,
+      "budget": 60,
+      "test": {
+        "balanced_accuracy": 0.8127605217157456,
+        "auc": 0.8790506924835283
+      }
+    },
+    "gap": {
+      "flaml_higher_auc_by": 0.000672314105149896,
+      "auc_difference_ci": [
+        -0.03459775525354407,
+        0.032648155524726094
+      ]
+    },
+    "verdict": "ours holds up",
+    "prep_seconds": 2.1
+  },
+  "property": {
+    "name": "property",
+    "task": "regression",
+    "rows": {
+      "train": 52185,
+      "test": 13070
+    },
+    "ours": {
+      "chosen": "gradient boosting, slower and steadier, on the log of the target",
+      "seconds": 239.9,
+      "test": {
+        "mae": 3064300.0408597263,
+        "r2": 0.07272711523697872,
+        "pct": 0.18983820473208116
+      }
+    },
+    "flaml": {
+      "chosen": "lgbm",
+      "settings": {
+        "n_estimators": 20,
+        "num_leaves": 14,
+        "min_child_samples": 30,
+        "learning_rate": 0.221257,
+        "log_max_bin": 7,
+        "colsample_bytree": 0.91363,
+        "reg_alpha": 0.003263,
+        "reg_lambda": 0.195371
+      },
+      "seconds": 241.4,
+      "budget": 240,
+      "test": {
+        "mae": 4826511.24815067,
+        "r2": 0.03232704076660564,
+        "pct": 0.3092900146096019
+      }
+    },
+    "gap": {
+      "flaml_lower_error_by": -0.5750778917839044,
+      "mae_difference_ci": [
+        -1924814.782436291,
+        -1613274.3463143145
+      ]
+    },
+    "verdict": "ours holds up",
+    "prep_seconds": 115.9
+  }
+}

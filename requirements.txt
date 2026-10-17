@@ -4,3 +4,4 @@ pyarrow>=15
 pytest>=8
 scipy>=1.11
 scikit-learn>=1.5
+flaml[automl]==2.7.0   # tools/compare_flaml.py only (brings lightgbm, xgboost)
