@@ -107,13 +107,25 @@ def save_cleaning(cleaned, out_dir: Path | None = None) -> Path:
 
     outputs = {k: {"path": str(folder / name), "sha256": _sha(folder / name)}
                for k, name in (("parquet", "table.parquet"), ("csv", "table.csv"), ("changes", "changes.csv"))}
+    record = cleaning_record(cleaned, intake_path, outputs)
+    problems = check_record(record, SCHEMA)
+    if problems:                           # a bug here, not in the data: fail loudly
+        raise AssertionError("cleaning record breaks its schema: " + "; ".join(problems[:5]))
+    (folder / "cleaning.json").write_text(json.dumps(record, indent=2, ensure_ascii=False, allow_nan=False),
+                                          encoding="utf-8")
+    return folder
+
+
+def cleaning_record(cleaned, intake_path=None, outputs=None) -> dict:
+    """What cleaning did, as saved in cleaning.json (the report reads the same record)."""
+    frame = cleaned.frame.reset_index(drop=True)
     asked = cleaned.asked or []
-    record = _plain({
+    return _plain({
         "schema_version": SCHEMA_VERSION,
         "created": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "analyst_commit": _commit(),
         "file": {k: cleaned.intake["file"][k] for k in ("path", "name", "sha256")},
-        "intake": {"path": str(intake_path), "schema_version": INTAKE_VERSION},
+        "intake": {"path": str(intake_path) if intake_path else None, "schema_version": INTAKE_VERSION},
         "table": {"n_rows": len(frame), "n_columns": len(frame.columns),
                   "columns": [{"name": c, "from": cleaned.names.get(c), "type": _type(frame[c]),
                                "unit": cleaned.units.get(c), "missing": int(frame[c].isna().sum())}
@@ -127,14 +139,8 @@ def save_cleaning(cleaned, out_dir: Path | None = None) -> Path:
         "asked": asked,
         "open_questions": [{"id": a["id"], "question": a["question"], "kept": a["answer"]}
                            for a in asked if not a["confirmed"]],
-        "outputs": outputs,
+        "outputs": outputs or {},
     })
-    problems = check_record(record, SCHEMA)
-    if problems:                           # a bug here, not in the data: fail loudly
-        raise AssertionError("cleaning record breaks its schema: " + "; ".join(problems[:5]))
-    (folder / "cleaning.json").write_text(json.dumps(record, indent=2, ensure_ascii=False, allow_nan=False),
-                                          encoding="utf-8")
-    return folder
 
 
 def load_cleaning(folder) -> tuple[dict, pd.DataFrame]:

@@ -464,7 +464,7 @@ def _headline(f, roles, units) -> str:
 
 CAVEAT_WORDS = {
     "one_point": lambda c, f: f"It comes from a few extreme rows: without the most extreme {c['rows']} it is not there.",
-    "rank_disagrees": lambda c, f: f"A test that looks only at the order of values ({c['measure']}) does not see it, so a few values drive it.",
+    "rank_disagrees": lambda c, f: f"A test that looks only at the order of values ({c['measure']}) does not see it, so it rests on a few values.",
     "simpson": lambda c, f: _simpson_words(c, f),
     "confounded": lambda c, f: (f"{f['columns'][0]} and {f['columns'][1]} go together only through {c['by']}: with {c['by']} "
                                 f"held fixed the link is gone ({'rank correlation' if f.get('on_ranks') else 'r'} "
