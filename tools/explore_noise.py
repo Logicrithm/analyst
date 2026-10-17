@@ -43,8 +43,9 @@ def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser()
     ap.add_argument("--tables", type=int, default=200)
+    ap.add_argument("--seed", type=int, default=7, help="7 is the standing check; another seed gives fresh tables")
     args = ap.parse_args()
-    rng = np.random.default_rng(7)
+    rng = np.random.default_rng(args.seed)
     WORK.mkdir(parents=True, exist_ok=True)
     hits, tests = [], 0
     answers = {"goal": "Which of these columns are related to each other?", "pii": "keep"}

@@ -1382,10 +1382,12 @@ function tablePreview() {
 
 const EFFECT_WORDS = {
   r: "Correlation r (−1 to 1; 0 = no straight-line link)",
+  rho: "Rank correlation (−1 to 1): does the bigger one usually go with the bigger one? Used when a few huge values would swamp r",
   V: "Strength of the link, Cramér's V (0 none, 1 complete)",
   d: "Size of the gap, in standard deviations (Cohen's d)",
   h: "Size of the gap between the two shares (Cohen's h)",
   eta2: "Share of the differences the groups explain (η²)",
+  eta2_rank: "Share of the differences the groups explain, on ranks (used when a few huge values would swamp averages)",
   change: "Change over the whole period, in units of the ups and downs",
 };
 const strengthWord = (s) => s >= 0.5 ? "strong" : s >= 0.3 ? "moderate" : s >= 0.1 ? "weak" : "very weak";

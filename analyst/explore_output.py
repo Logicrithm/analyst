@@ -12,6 +12,7 @@ import math
 from pathlib import Path
 
 import numpy as np
+from scipy import stats
 
 from . import explore_relations as rel
 from .explore import strength
@@ -21,7 +22,7 @@ FINDING_KEYS = {"kind": str, "columns": list, "reported": bool, "about_goal": bo
                 "why_not": (str, type(None)), "notes": list, "direction": (str, type(None)), "n": int,
                 "p": float, "q": float, "effect": dict, "strength": float, "caveats": list, "detail": dict}
 DETAIL_KEYS = ("groups", "rates", "gap", "table", "most_over", "per_year", "start", "end", "first", "last",
-               "high", "low", "highs", "lows", "swing", "month_means", "control", "rank", "period")
+               "high", "low", "highs", "lows", "swing", "month_means", "control", "rank", "period", "on_ranks")
 MAX_POINTS = 400
 
 
@@ -83,13 +84,21 @@ def chart(f: dict, rows, roles) -> dict | None:
     if k == "correlation":
         x, y = rel.numbers(rows[c[0]]), rel.numbers(rows[c[1]])
         ok = np.flatnonzero(~(np.isnan(x) | np.isnan(y)))
+        if f.get("on_ranks"):                # a few huge values would squash every other dot into a corner
+            x, y = x.copy(), y.copy()
+            x[ok] = 100 * (stats.rankdata(x[ok]) - 0.5) / len(ok)
+            y[ok] = 100 * (stats.rankdata(y[ok]) - 0.5) / len(ok)
         if len(ok) > MAX_POINTS:
             ok = np.sort(np.random.default_rng(rel.SEED).choice(ok, MAX_POINTS, replace=False))
+        if f.get("on_ranks"):
+            return {"type": "scatter", "x": x[ok].tolist(), "y": y[ok].tolist(), "ranks": True,
+                    "labels": [f"{c[0]} (rank, % of rows below)", f"{c[1]} (rank, % of rows below)"]}
         return {"type": "scatter", "x": x[ok].tolist(), "y": y[ok].tolist(), "labels": c}
     if k in ("group_difference", "experiment_effect") and f.get("rates"):
         return {"type": "bars", "unit": "%", "items": [{"label": r["group"], "value": r["rate"] * 100, "n": r["n"]} for r in f["rates"]]}
     if k in ("group_difference", "experiment_effect"):
-        return {"type": "bars", "items": [{"label": g["group"], "value": g["mean"], "n": g["n"]} for g in f["groups"]]}
+        mid = "median" if f.get("on_ranks") else "mean"
+        return {"type": "bars", "value": mid, "items": [{"label": g["group"], "value": g[mid], "n": g["n"]} for g in f["groups"]]}
     if k == "association" and f.get("rates"):
         return {"type": "bars", "unit": "%", "items": [{"label": r["group"], "value": r["rate"] * 100, "n": r["n"]} for r in f["rates"]]}
     if k == "association":

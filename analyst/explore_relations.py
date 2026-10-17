@@ -23,7 +23,9 @@ import pandas as pd
 from scipy import stats
 
 ALPHA = 0.05                      # false discovery rate across every test
-MIN_EFFECT = {"r": 0.1, "d": 0.2, "h": 0.2, "eta2": 0.01, "V": 0.1}   # Cohen's "small": below this it doesn't matter
+MIN_EFFECT = {"r": 0.1, "rho": 0.1, "d": 0.2, "h": 0.2, "eta2": 0.01, "eta2_rank": 0.01, "V": 0.1}   # Cohen's "small"
+TAIL_SHARE = 0.5                  # the most extreme 1% carrying more than this share of the spread: heavy-tailed
+TAIL_DISTINCT = 20
 MAX_GROUPS = 30                   # a category with more kinds than this is too fine to compare
 SMALL_GROUP = 30
 SEED = 20261013
@@ -71,23 +73,51 @@ def as_time(s: pd.Series) -> pd.Series:
 
 # ---------------------------------------------------------------- the measures
 
-def correlation(x: np.ndarray, y: np.ndarray) -> dict | None:
+def heavy_tailed(v: np.ndarray) -> bool:
+    """A few values swamp the rest: the most extreme 1% (furthest from the median) carry more than half of the
+    spread. Then averages and Pearson's r describe those few rows, not the column; ranks and medians are used."""
+    v = v[~np.isnan(v)]
+    if v.size < 100 or len(np.unique(v)) < TAIL_DISTINCT:
+        return False
+    d = (v - v.mean()) ** 2
+    total = d.sum()
+    if total <= 0:
+        return False
+    k = math.ceil(0.01 * v.size)
+    far = np.argsort(np.abs(v - np.median(v)))[-k:]
+    return bool(d[far].sum() > TAIL_SHARE * total)
+
+
+def correlation(x: np.ndarray, y: np.ndarray, ranks: bool | None = None) -> dict | None:
+    """Pearson's r; Spearman's rho (ranks) when either column is heavy-tailed (or ranks=True)."""
     ok = ~(np.isnan(x) | np.isnan(y))
     x, y = x[ok], y[ok]
     if len(x) < 8 or np.std(x) == 0 or np.std(y) == 0:
         return None
     r, p = stats.pearsonr(x, y)
-    z, se = np.arctanh(np.clip(r, -0.999999, 0.999999)), 1 / math.sqrt(len(x) - 3)
     rho, p_rank = stats.spearmanr(x, y)
+    if ranks is None:
+        ranks = heavy_tailed(x) or heavy_tailed(y)
+    if ranks:                       # Fisher interval for rho: standard error sqrt(1.06 / (n - 3)) (Fieller et al.)
+        z, se = np.arctanh(np.clip(rho, -0.999999, 0.999999)), math.sqrt(1.06 / (len(x) - 3))
+        return {"n": int(len(x)), "p": float(p_rank), "effect": {"name": "rho", "value": float(rho),
+                "ci": [float(np.tanh(z - 1.96 * se)), float(np.tanh(z + 1.96 * se))]}, "on_ranks": True,
+                "direction": "+" if rho > 0 else "-", "rank": {"name": "Pearson r", "value": float(r), "p": float(p)}}
+    z, se = np.arctanh(np.clip(r, -0.999999, 0.999999)), 1 / math.sqrt(len(x) - 3)
     return {"n": int(len(x)), "p": float(p), "effect": {"name": "r", "value": float(r),
             "ci": [float(np.tanh(z - 1.96 * se)), float(np.tanh(z + 1.96 * se))]},
             "direction": "+" if r > 0 else "-", "rank": {"name": "Spearman rho", "value": float(rho), "p": float(p_rank)}}
 
 
-def group_difference(g: pd.Series, y: np.ndarray, yes_no: bool = False) -> dict | None:
-    """g: group labels; y: numbers, or a yes/no outcome as 0/1 (yes_no: the size is Cohen's h, for shares)."""
+def group_difference(g: pd.Series, y: np.ndarray, yes_no: bool = False, ranks: bool | None = None) -> dict | None:
+    """g: group labels; y: numbers, or a yes/no outcome as 0/1 (yes_no: the size is Cohen's h, for shares).
+    A heavy-tailed y (or ranks=True) is compared on ranks, by medians: see _group_ranks."""
     ok = g.notna().to_numpy() & ~np.isnan(y)
     g, y = g[ok].to_numpy(), y[ok]
+    if ranks is None:
+        ranks = not yes_no and heavy_tailed(y)
+    if ranks:
+        return _group_ranks(g, y)
     names = sorted(set(g), key=str)
     groups = {k: y[g == k] for k in names}
     groups = {k: v for k, v in groups.items() if len(v) >= 2}
@@ -285,6 +315,45 @@ def benjamini_hochberg(ps: list[float]) -> list[float]:
     return [float(x) for x in q]
 
 
+def _group_ranks(g, y) -> dict | None:
+    """Groups against a heavy-tailed number: Mann-Whitney / Kruskal-Wallis on ranks, eta squared on ranks for the
+    size, groups ordered by median, the gap between medians with a bootstrap interval."""
+    names = sorted(set(g), key=str)
+    groups = {k: y[g == k] for k in names}
+    groups = {k: v for k, v in groups.items() if len(v) >= 2}
+    if len(groups) < 2 or np.std(y) == 0:
+        return None
+    rk = stats.rankdata(y)
+    rgroups = {k: rk[g == k] for k in groups}
+    summary = [{"group": k, "n": int(len(v)), "mean": float(np.mean(v)), "median": float(np.median(v))} for k, v in groups.items()]
+    big = [s for s in summary if s["n"] >= SMALL_GROUP]
+    order = sorted(big if len(big) >= 2 else summary, key=lambda s: -s["median"])
+    hi, lo = order[0], order[-1]
+    a, b = groups[hi["group"]], groups[lo["group"]]
+    rng = np.random.default_rng(SEED)
+    boots = [np.median(rng.choice(a, len(a))) - np.median(rng.choice(b, len(b))) for _ in range(500)]
+    gap = hi["median"] - lo["median"]
+    grand = rk.mean()
+    between = sum(len(v) * (v.mean() - grand) ** 2 for v in rgroups.values())
+    eta2 = float(between / np.sum((rk - grand) ** 2))
+    n, k = len(rk), len(rgroups)
+    if n <= 20000:
+        ci = _boot_eta2(rgroups)
+    else:
+        se = math.sqrt(4 * eta2 * (1 - eta2) ** 2 * (n - k) ** 2 / ((n * n - 1) * (n + 3)))
+        ci = [max(0.0, eta2 - 1.96 * se), min(1.0, eta2 + 1.96 * se)]
+    if len(groups) == 2:
+        p = float(stats.mannwhitneyu(a, b).pvalue)
+        mean_p = float(stats.ttest_ind(a, b, equal_var=False).pvalue)
+    else:
+        p = float(stats.kruskal(*groups.values()).pvalue)
+        mean_p = float(stats.f_oneway(*groups.values()).pvalue)
+    return {"n": int(len(y)), "groups": summary, "high": hi["group"], "low": lo["group"], "on_ranks": True,
+            "gap": {"value": float(gap), "ci": [float(np.quantile(boots, 0.025)), float(np.quantile(boots, 0.975))]},
+            "effect": {"name": "eta2_rank", "value": eta2, "ci": [float(ci[0]), float(ci[1])]},
+            "p": p if math.isfinite(p) else 1.0, "rank": {"name": "averages (t-test / ANOVA)", "p": mean_p}}
+
+
 def big_enough(f: dict) -> bool:
     e = f.get("effect") or {}
     name, v = e.get("name"), e.get("value")
@@ -307,8 +376,9 @@ def check_extremes(frame, f, roles, lab=None) -> dict | None:
         zx, zy = np.abs((x - np.median(x)) / (np.std(x) or 1)), np.abs((y - np.median(y)) / (np.std(y) or 1))
         k = max(1, math.ceil(0.01 * len(x)))
         keep = np.argsort(np.maximum(zx, zy))[:-k]
-        r, p = stats.pearsonr(x[keep], y[keep])
-        if p >= ALPHA or (r > 0) != (f["effect"]["value"] > 0) or abs(r) < MIN_EFFECT["r"]:
+        r, p = (stats.spearmanr if f.get("on_ranks") else stats.pearsonr)(x[keep], y[keep])
+        r, p = float(r), float(p)
+        if p >= ALPHA or (r > 0) != (f["effect"]["value"] > 0) or abs(r) < MIN_EFFECT["rho" if f.get("on_ranks") else "r"]:
             return {"kind": "one_point", "rows": k, "r_without": float(r), "p_without": float(p)}
     elif f["kind"] in ("group_difference",):
         g, y = (lab or (lambda c: labels(frame[c])))(cols[0]), numbers(frame[cols[1]])
@@ -317,7 +387,7 @@ def check_extremes(frame, f, roles, lab=None) -> dict | None:
         k = max(1, math.ceil(0.01 * ok.sum()))
         far = set(np.argsort(np.where(ok, z, -1))[-k:])
         keep = np.array([i not in far for i in range(len(y))])
-        res = group_difference(g[keep].reset_index(drop=True), y[keep])
+        res = group_difference(g[keep].reset_index(drop=True), y[keep], ranks=bool(f.get("on_ranks")))
         if res is None or res["p"] >= ALPHA or res["high"] != f["high"]:
             return {"kind": "one_point", "rows": k, "p_without": None if res is None else res["p"]}
     return None
@@ -332,6 +402,10 @@ def check_simpson(frame, f, roles, lab=None) -> dict | None:
     if len(kinds) != 2:
         return None
     y = numbers(frame[y_col])
+    if f.get("on_ranks"):                  # a heavy-tailed number: compare ranks, as the finding did
+        ok = ~np.isnan(y)
+        y = y.copy()
+        y[ok] = stats.rankdata(y[ok])
     first, second = kinds
     overall = np.nanmean(y[(g == first).to_numpy()]) - np.nanmean(y[(g == second).to_numpy()])
     for z_col, role in roles.items():
@@ -373,7 +447,10 @@ def check_confounded(frame, f, roles, cache) -> dict | None:
         ok = ~(np.isnan(x) | np.isnan(y) | np.isnan(z))
         if ok.sum() < 10:
             continue
-        rxz, ryz, rxy = (np.corrcoef(x[ok], z[ok])[0, 1], np.corrcoef(y[ok], z[ok])[0, 1], np.corrcoef(x[ok], y[ok])[0, 1])
+        a, b, c = x[ok], y[ok], z[ok]
+        if f.get("on_ranks"):                  # Spearman partial: the same idea on ranks
+            a, b, c = stats.rankdata(a), stats.rankdata(b), stats.rankdata(c)
+        rxz, ryz, rxy = (np.corrcoef(a, c)[0, 1], np.corrcoef(b, c)[0, 1], np.corrcoef(a, b)[0, 1])
         if abs(rxz) < 0.3 or abs(ryz) < 0.3:
             continue
         partial = (rxy - rxz * ryz) / math.sqrt(max(1e-12, (1 - rxz ** 2) * (1 - ryz ** 2)))
