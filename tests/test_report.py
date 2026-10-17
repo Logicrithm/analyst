@@ -89,3 +89,14 @@ def test_one_offline_html_file_and_markdown(weak, tmp_path):
     for s in weak.sections:
         assert s["title"] in page and f"## {s['title']}" in md_path.read_text(encoding="utf-8")
     assert "Use with care" in page and "Kochi" in page
+
+
+def test_the_report_command_writes_both_files(tmp_path, capsys):
+    from analyst.__main__ import main
+    answers = tmp_path / "answers.json"
+    answers.write_text(json.dumps({"goal": "Predict y", "target": "y", "analysis_type": "predictive", "pii": "keep"}))
+    code = main(["report", str(ROOT / "testdata" / "review" / "files" / "r09_few_rows.csv"), "--answers", str(answers),
+                 "--out", str(tmp_path / "out")])
+    said = capsys.readouterr().out
+    assert code == 0 and "Can you trust it: use with care" in said
+    assert len(list((tmp_path / "out").rglob("report.html"))) == 1 and len(list((tmp_path / "out").rglob("report.md"))) == 1

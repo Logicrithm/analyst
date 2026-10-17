@@ -361,12 +361,13 @@ def words(f, roles, units) -> str:
                 + ", ".join(f"{num(x[mid], u)} for {_label(c[0], x['group'], roles)}" for x in gs[:4]) + (", …" if len(gs) > 4 else "")
             g = f["gap"]
             gap = f"a gap of {num(g['value'], u)} (95% interval {num(g['ci'][0], u)} to {num(g['ci'][1], u)})"
-            if f.get("on_ranks"):
-                gap += "; compared by rank and middle values, as a few very large values would swamp the averages"
+
         if k == "experiment_effect":
             return (f"{head}; {gap}. The groups were assigned at random, so the difference was most likely caused by "
                     f"{c[0]} = {f['high']}.")
-        return f"{head}; {gap} between the highest and the lowest."
+        return f"{head}; {gap} between the highest and the lowest." + (
+            " Compared by rank and middle values: a few very large values would swamp the averages."
+            if f.get("on_ranks") else "")
     if k == "association":
         if f.get("rates"):
             rs = sorted(_trusted(f["rates"]), key=lambda x: -x["rate"])

@@ -14,6 +14,8 @@
                                                        writes exploration.json next to the cleaned files
     python -m analyst review <file>                    Parts 1-6: everything above, then checks the model before
                                                        anyone trusts it; prints the verdict, writes review.json
+    python -m analyst report <file>                    Parts 1-7: everything, then one report: report.html (offline,
+                                                       prints well) and report.md, next to the cleaned files
 
 Records go to output/intake/ (cleanings to output/clean/) inside the project folder unless --out says otherwise.
 Nothing leaves this computer.
@@ -227,6 +229,38 @@ def _review(args) -> int:
     return 0
 
 
+def _report(args) -> int:
+    from .clean_ask import clean_with_person
+    from .clean_output import save_cleaning
+    from .explore import explore_cleaned
+    from .features import features_cleaned
+    from .model import model_featured
+    from .report import build_report, records_of, save_report
+    from .review import review_modelled
+    try:
+        cleaned = clean_with_person(args.file, _asker(args), sheet=args.sheet)
+    except (IntakeError, ValueError) as exc:
+        print(f"Stopped: {exc}", file=sys.stderr)
+        return 1
+    explored, featured = explore_cleaned(cleaned), features_cleaned(cleaned)
+    modelled = reviewed = missing = None
+    if featured.target is not None:
+        try:
+            modelled = model_featured(featured)
+            reviewed = review_modelled(modelled, explored)
+        except ValueError as exc:
+            missing = f"No model: {exc}"
+    rep = build_report(records_of(cleaned, explored, featured, modelled, reviewed, missing))
+    folder = save_cleaning(cleaned, args.out)
+    paths = save_report(rep, folder)
+    print()
+    for item in rep.sections[0]["items"]:
+        print(" - " + item["text"])
+    print()
+    print(f"Saved {paths[0]} and {paths[1].name}")
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="python -m analyst")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -277,9 +311,16 @@ def main(argv=None) -> int:
     how.add_argument("--answers", help="JSON file of {question id: answer}")
     how.add_argument("--defaults", action="store_true", help="ask nothing; no judgement fix is applied")
     p_rv.add_argument("--out", help="folder to write into (default: output/clean/)")
+    p_rp = sub.add_parser("report", help="Parts 1-7: everything, then one report (report.html and report.md)")
+    p_rp.add_argument("file")
+    p_rp.add_argument("--sheet")
+    how = p_rp.add_mutually_exclusive_group()
+    how.add_argument("--answers", help="JSON file of {question id: answer}")
+    how.add_argument("--defaults", action="store_true", help="ask nothing; no judgement fix is applied")
+    p_rp.add_argument("--out", help="folder to write into (default: output/clean/)")
     args = parser.parse_args(argv)
     return {"intake": _intake, "ask": _ask, "clean": _clean, "explore": _explore, "features": _features,
-            "model": _model, "review": _review}[args.command](args)
+            "model": _model, "review": _review, "report": _report}[args.command](args)
 
 
 if __name__ == "__main__":

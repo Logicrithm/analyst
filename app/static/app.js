@@ -500,16 +500,17 @@ function openFile(f) {
   analyze(false);
 }
 
-async function analyze(save, explore, feats, modelling, reviewing) {
+async function analyze(save, explore, feats, modelling, reviewing, reporting) {
   $("error").hidden = true;
-  explore = !!(explore || save || S.view === "findings");
+  reporting = !!(reporting || S.view === "report");
+  explore = !!(explore || save || reporting || S.view === "findings");
   reviewing = !!(reviewing || S.view === "review");
   modelling = !!(modelling || reviewing || S.view === "model");
   feats = !!(feats || save || modelling || S.view === "features");
-  busy(true, save ? "Writing the files…" : reviewing ? "Checking the model…" : modelling ? "Training and testing models…" : feats ? "Turning the columns into features…" : explore ? "Looking for what goes with what…"
+  busy(true, save ? "Writing the files…" : reporting ? "Writing the report…" : reviewing ? "Checking the model…" : modelling ? "Training and testing models…" : feats ? "Turning the columns into features…" : explore ? "Looking for what goes with what…"
     : S.data ? "Updating with your answers…" : `Reading ${S.file.name}…`);
   try {
-    S.data = await api("/api/analyze", { path: S.file.path, sheet: S.sheet, answers: S.answers, save, explore, features: feats, model: modelling, review: reviewing });
+    S.data = await api("/api/analyze", { path: S.file.path, sheet: S.sheet, answers: S.answers, save, explore, features: feats, model: modelling, review: reviewing, report: reporting });
     if (!S.sheet && S.data.file.sheet) S.sheet = S.data.file.sheet;
     await loadFeedback();
     render();
@@ -539,7 +540,8 @@ function render() {
   $("stepFeatures").textContent = d.features ? `${n(d.features.features)} features` : "Ready for a model";
   $("stepModel").textContent = d.model && !d.model.error ? (d.model.task === "regression" ? `miss ${fmtNum(d.model.test.mae.value, d.model.unit)}` : `${pct(d.model.test.balanced_accuracy.value)} right`) : "Learn to predict";
   $("stepReview").textContent = d.review && !d.review.error ? cap(d.review.verdict) : "Can you trust it?";
-  const views = { overview, columns, questions, cleaning, findings, features, model: modelPage, review: reviewPage, download, feedback };
+  $("stepReport").textContent = d.report ? "Ready to read" : "One document";
+  const views = { overview, columns, questions, cleaning, findings, features, model: modelPage, review: reviewPage, report: reportPage, download, feedback };
   ANIMATE.on = ANIMATE.view !== S.view;
   ANIMATE.view = S.view;
   fill($("view"), views[S.view]());
@@ -1822,7 +1824,39 @@ function reviewPage() {
         el("li", { text: "Any problem: don't use yet. Any caution: use with care, and look at what it names. Otherwise: ready to use." }))));
 }
 
-// ================================================================ 9. download
+// ================================================================ 9. report
+
+const RP_KIND = { finding: "accent", model: "accent", drivers: "accent", caution: "warn", problem: "bad",
+  "use with care": "warn", "don't use yet": "bad", "ready to use": "good", held: "muted", passed: "muted", open: "muted" };
+
+function reportPage() {
+  const d = S.data, r = d.report;
+  const head = pageHead("Report", "Everything above in one document, in the order an analyst's report has. Every number comes from the steps before.");
+  if (!r) {
+    ANIMATE.view = null;
+    if (!S.reporting) { S.reporting = true; analyze(false, true, true, true, true, true).finally(() => { S.reporting = false; }); }
+    return el("div", { class: "card empty-note", text: "Writing the report… on a big file this includes every step before it." });
+  }
+  const link = (name) => d.saved && d.saved.files.find((x) => x.name === name);
+  const html = link("report.html"), md = link("report.md");
+  const tone = r.verdict ? RV_VERDICT[r.verdict][0] : null;
+  return el("div", { class: "stack" }, head,
+    el("div", { class: "card rp-doc" },
+      el("div", { class: "rp-top" },
+        el("div", {}, el("h2", { class: "rp-title", text: r.title }),
+          r.verdict ? el("span", { class: `rv-badge ${tone}`, text: cap(r.verdict) }) : null),
+        el("div", { class: "rp-actions" },
+          html ? el("a", { class: "btn small", href: html.url + "&token=" + encodeURIComponent(window.TOKEN), target: "_blank", rel: "noopener" }, icon("download", 14), "report.html") : null,
+          md ? el("a", { class: "btn secondary small", href: md.url + "&token=" + encodeURIComponent(window.TOKEN) }, icon("download", 14), "report.md") : null,
+          !html ? el("button", { class: "btn", text: "Save the report", onclick: () => analyze(true) }) : null)),
+      r.sections.map((sec) => el("section", { class: "rp-sec" }, el("h3", { text: sec.title }),
+        el("ul", {}, sec.items.map((it) => el("li", { class: `rp-item ${RP_KIND[it.kind] || ""}` },
+          ["caution", "problem"].includes(it.kind) ? el("span", { class: `rv-badge ${RP_KIND[it.kind]}`, text: cap(it.kind) }) : null,
+          el("span", { text: it.text })))))),
+      el("p", { class: "muted small", text: "Saved as report.html (opens in any browser, works offline, prints well) and report.md (plain text), next to the cleaned files." })));
+}
+
+// ================================================================ 10. download
 
 function download() {
   const d = S.data, saved = d.saved;
@@ -1840,6 +1874,8 @@ function download() {
     ["model.json", "Model report", "Every model compared, the scores on unseen rows, and what drives it.", "file"],
     ["predictions.csv", "Predictions on unseen rows", "Each held-out row: what happened and what the model said.", "table"],
     ["review.json", "Review", "Every check on the model, its verdict, and the numbers behind it.", "file"],
+    ["report.html", "The report", "Everything in one document: opens in any browser, works offline, prints well.", "file"],
+    ["report.md", "The report, plain text", "The same report as text.", "file"],
   ];
   return el("div", { class: "stack" },
     pageHead("Download", "The cleaned files are written into the project's output folder on this computer. Your original file is not touched."),

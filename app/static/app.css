@@ -732,3 +732,19 @@ table.heat td.hot { box-shadow: inset 0 0 0 2px var(--ink); }
 .rv-tick { color: var(--good); margin-top: 2px; flex: none; }
 .chance-wrap .chart.chance { max-width: 340px; }
 @media (max-width: 600px) { .rv-grid { grid-template-columns: 1fr; } .rv-verdict { font-size: 22px; } }
+
+/* ---------- report ---------- */
+.rp-doc { padding: 26px 30px; }
+.rp-top { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 8px; }
+.rp-title { font-size: 24px; font-weight: 750; margin-bottom: 6px; }
+.rp-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.rp-sec h3 { font-size: 17px; margin: 22px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.rp-sec ul { list-style: none; padding: 0; display: grid; gap: 6px; }
+.rp-item { padding: 8px 12px; border-radius: 8px; line-height: 1.55; color: var(--ink-2); }
+.rp-item .rv-badge { margin-right: 8px; }
+.rp-item.accent { background: var(--accent-soft); color: var(--ink); }
+.rp-item.warn { background: var(--warn-soft); }
+.rp-item.bad { background: var(--bad-soft); }
+.rp-item.good { background: var(--good-soft); }
+.rp-item.muted { color: var(--muted); }
+@media (max-width: 600px) { .rp-doc { padding: 18px 16px; } }
