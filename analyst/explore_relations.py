@@ -388,7 +388,11 @@ def check_extremes(frame, f, roles, lab=None) -> dict | None:
         far = set(np.argsort(np.where(ok, z, -1))[-k:])
         keep = np.array([i not in far for i in range(len(y))])
         res = group_difference(g[keep].reset_index(drop=True), y[keep], ranks=bool(f.get("on_ranks")))
-        if res is None or res["p"] >= ALPHA or res["high"] != f["high"]:
+        # On ranks with several groups the question is whether the link survives; which group is on top can move
+        # between close neighbours (6 or 10 bathrooms) once the dearest rows are gone, and that is not the link going.
+        several = f.get("on_ranks") and len(f.get("groups") or []) > 2
+        moved = False if several else (res is not None and res["high"] != f["high"])
+        if res is None or res["p"] >= ALPHA or moved or (several and not big_enough(res)):
             return {"kind": "one_point", "rows": k, "p_without": None if res is None else res["p"]}
     return None
 
