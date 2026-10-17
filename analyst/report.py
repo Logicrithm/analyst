@@ -48,10 +48,10 @@ def resolve(records: dict, part: str, path: str):
 def money(v):
     a = abs(v)
     if a >= 1e7:
-        return f"Rs {v / 1e7:,.2f} Cr"
+        return f"₹{v / 1e7:,.2f} Cr"
     if a >= 1e5:
-        return f"Rs {v / 1e5:,.2f} L"
-    return f"Rs {v:,.0f}"
+        return f"₹{v / 1e5:,.2f} L"
+    return f"₹{v:,.0f}"
 
 
 FORMATS = {
@@ -80,6 +80,13 @@ class Statement:
         self.sources.append({"part": part, "path": path, "format": fmt, "shown": shown})
         return self
 
+    def length(self, part, path):
+        """How many items a list in the record has."""
+        shown = f"{len(resolve(self.records, part, path)):,}"
+        self.parts.append(shown)
+        self.sources.append({"part": part, "path": path, "length": True, "shown": shown})
+        return self
+
     def count(self, part, path, key, value=True):
         """How many items of a list have item[key] == value (a count the test can redo)."""
         items = resolve(self.records, part, path)
@@ -102,12 +109,20 @@ def _unit_format(records, column):
 
 # ---------------------------------------------------------------- the sections
 
+def _leaks(R) -> set:
+    """Columns Part 4 left out because they give the answer away (computed from it, or recorded after it)."""
+    plan = (R.get("features") or {}).get("plan", [])
+    return {p["column"] for p in plan if p.get("use") == "left out" and "leak" in str(p.get("why", "")).lower()}
+
+
 def _answer(R) -> list[dict]:
     out = []
     person = R["intake"]["person"]
     if person.get("goal"):
         out.append(Statement(R, "goal").say("The question: ").fact("intake", "person.goal", "text").done())
-    found = [i for i, f in enumerate(R["exploration"]["findings"]) if f["reported"]] if R.get("exploration") else []
+    leaks = _leaks(R)
+    found = [i for i, f in enumerate(R["exploration"]["findings"]) if f["reported"] and not set(f["columns"]) & leaks] \
+        if R.get("exploration") else []
     goal_first = sorted(found, key=lambda i: not R["exploration"]["findings"][i]["about_goal"])[:3]
     for i in goal_first:
         out.append(Statement(R, "finding").fact("exploration", f"findings.{i}.headline", "text").say(".").done())
@@ -163,9 +178,9 @@ def _done(R) -> list[dict]:
            "(every change is listed in changes.csv, with the value before and after).").done()
            if c["counts"]["changes"] else Statement(R).say("No values needed changing.").done()]
     for i, s in enumerate(c["steps"]):
-        if s.get("step") == "duplicates" and s.get("removed"):
-            out.append(Statement(R).fact("cleaning", f"steps.{i}.removed", "count")
-                       .say(" repeated rows were removed.").done())
+        if s.get("step") == "duplicates" and s.get("done") and s.get("removed_rows"):
+            out.append(Statement(R).length("cleaning", f"steps.{i}.removed_rows")
+                       .say(" repeated rows were removed (each one is kept in cleaning.json).").done())
         elif s.get("step") == "personal" and s.get("columns"):
             out.append(Statement(R).say("Personal information was hidden: ").fact("cleaning", f"steps.{i}.why", "text")
                        .say(".").done())
@@ -190,11 +205,17 @@ def _findings(R) -> list[dict]:
            .count("exploration", "findings", "reported").say(" were clear enough to report (each one survives the "
            "false discovery rate and checks for a few extreme rows, a third column explaining it away, and groups "
            "that reverse it).").done()]
+    leaks = _leaks(R)
     found = [i for i, f in enumerate(e["findings"]) if f["reported"]]
-    found = sorted(found, key=lambda i: not e["findings"][i]["about_goal"])[:MAX_FINDINGS]
+    found = sorted(found, key=lambda i: (bool(set(e["findings"][i]["columns"]) & leaks),
+                                         not e["findings"][i]["about_goal"]))[:MAX_FINDINGS]
     for i in found:
         st = Statement(R, "finding").fact("exploration", f"findings.{i}.headline", "text").say(". ")\
             .fact("exploration", f"findings.{i}.summary", "text")
+        for col in sorted(set(e["findings"][i]["columns"]) & leaks):
+            st.say(" Note: ").fact("exploration", f"findings.{i}.columns.{e['findings'][i]['columns'].index(col)}", "text")\
+                .say(" gives the answer away (it is worked out from the outcome, or recorded after it), so the model "
+                     "leaves it out and this link is no surprise.")
         for k in range(len(e["findings"][i]["notes"])):
             st.say(" Note: ").fact("exploration", f"findings.{i}.notes.{k}", "text")
         out.append(st.done())
@@ -447,7 +468,9 @@ def untraced(rep: Report) -> list[str]:
         for it in s["items"]:
             text = it["text"]
             for src in sorted(it["sources"], key=lambda x: -len(x["shown"])):     # '30' before '3'
-                if "count_of" in src:
+                if src.get("length"):
+                    expect = f"{len(resolve(rep.records, src['part'], src['path'])):,}"
+                elif "count_of" in src:
                     key, value = src["count_of"]
                     expect = f"{sum(1 for x in resolve(rep.records, src['part'], src['path']) if x.get(key) == value):,}"
                 else:

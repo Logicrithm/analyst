@@ -100,3 +100,44 @@ def test_the_report_command_writes_both_files(tmp_path, capsys):
     said = capsys.readouterr().out
     assert code == 0 and "Can you trust it: use with care" in said
     assert len(list((tmp_path / "out").rglob("report.html"))) == 1 and len(list((tmp_path / "out").rglob("report.md"))) == 1
+
+
+def test_rupee_signs_never_crash_a_command_into_a_pipe():
+    """The property report printed 'Rs' amounts with the rupee sign into a pipe whose encoding was cp1252: crash."""
+    import os
+    import subprocess
+    import sys
+    code = "from analyst.__main__ import _safe_output; _safe_output(); print('\u20b9 30.64 L')"
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+    before = subprocess.run([sys.executable, "-c", "print('\u20b9 30.64 L')"], capture_output=True, env=env, cwd=ROOT)
+    assert before.returncode != 0                                     # the crash, as it was
+    after = subprocess.run([sys.executable, "-c", code], capture_output=True, env=env, cwd=ROOT)
+    assert after.returncode == 0 and after.stdout.decode("utf-8").strip() == "₹ 30.64 L"
+
+
+def test_a_column_that_gives_the_answer_away_is_not_the_answer(tmp_path):
+    import numpy as np
+    import pandas as pd
+    rng = np.random.default_rng(3)
+    area = rng.uniform(500, 3000, 600)
+    per_sqft = rng.uniform(4000, 9000, 600)
+    pd.DataFrame({"area": area.round(0), "rooms": rng.integers(1, 5, 600), "price_per_sqft": per_sqft.round(0),
+                  "amount": (area * per_sqft).round(-3)}).to_csv(tmp_path / "flats.csv", index=False)
+    rep = rp.report(tmp_path / "flats.csv", answers={"goal": "Predict amount", "target": "amount",
+                                                     "analysis_type": "predictive", "pii": "keep"})
+    leaks = rp._leaks(rep.records)                       # Part 4 leaves out one of the pair that multiplies to it
+    assert leaks and leaks <= {"area", "price_per_sqft"}
+    answer = [it for it in _items(rep, "The answer") if it["kind"] == "finding"]
+    assert not [it for it in answer for col in leaks if col.replace("_", " ") in it["text"].lower()]
+    assert rp.untraced(rep) == []
+    said = " ".join(it["text"] for it in _items(rep, "What goes with what"))
+    assert "gives the answer away" in said
+
+
+def test_removed_repeats_and_money_in_lakh():
+    rep = rp.report(ROOT / "testdata" / "clean" / "files" / "c08_duplicates_whitespace.csv", answers={"duplicates": "yes"})
+    assert any("4 repeated rows were removed" in it["text"] for it in _items(rep, "What was done to it"))
+    assert rp.untraced(rep) == []
+    assert rp.money(3064000) == "₹30.64 L" and rp.money(18937468) == "₹1.89 Cr"
+    from analyst.explore import num
+    assert num(51500000, "INR") == "₹5.15 Cr" and num(2580000, "INR") == "₹25.80 L" and num(950, "INR") == "₹950"

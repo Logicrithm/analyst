@@ -261,7 +261,21 @@ def _report(args) -> int:
     return 0
 
 
+def _safe_output():
+    """Rupee signs and Hindi must never crash a command: into a pipe or a file, write UTF-8; on an old console code
+    page, show a '?' rather than fail."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if stream.isatty():
+                stream.reconfigure(errors="replace")
+            else:
+                stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):       # not a normal text stream (a test's capture): leave it
+            pass
+
+
 def main(argv=None) -> int:
+    _safe_output()
     parser = argparse.ArgumentParser(prog="python -m analyst")
     sub = parser.add_subparsers(dest="command", required=True)
     p_in = sub.add_parser("intake", help="Part 1 end to end: one intake record for a file")

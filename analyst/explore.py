@@ -312,6 +312,8 @@ def num(v, unit=None) -> str:
     if v is None or (isinstance(v, float) and not math.isfinite(v)):
         return "–"
     a = abs(v)
+    if unit == "INR" and a >= 1e5:                 # Indian amounts read in lakh and crore
+        return ("-" if v < 0 else "") + (f"₹{a / 1e7:,.2f} Cr" if a >= 1e7 else f"₹{a / 1e5:,.2f} L")
     s = f"{v:,.0f}" if a >= 100 else f"{v:,.1f}" if a >= 10 else f"{v:,.2f}"
     if unit in CURRENCY:
         return ("-" if v < 0 else "") + CURRENCY[unit] + s.lstrip("-")
