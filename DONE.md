@@ -1126,11 +1126,18 @@ and in plain words, what the parts found. No AI writes it: every sentence is bui
    Everything on this computer
 
 ## Steps
-- [ ] Step 1: `analyst/report.py`: build_report(cleaned, explored, featured, modelled, reviewed) -> Report (sections
-      of statements, each statement with its sources); to_markdown, to_html (inline styles and charts, no links out)
-- [ ] Step 2: tests: every number traced to its record; no cause words outside experiments; every caution in the
-      answer; a report without an outcome; Titanic's answer section read and checked by hand
-- [ ] Step 3: CLI `report`, saved report.html and report.md, Studio step 'Report'
+- [x] Step 1: `analyst/report.py`: build_report(records) -> Report (sections of statements, each statement with its
+      sources: a part, a path in its record, how it is shown); to_markdown, to_html (inline styles, a bar chart of
+      what the predictions lean on, no links out, dark mode, prints well). The cleaning and model records became
+      functions (cleaning_record, model_record) so the saved files and the report read the same thing
+- [x] Step 2: tests/test_report.py (8): every number traced, and a planted wrong number or an unsourced one is
+      caught; no cause words in claims outside an experiment (Part 3's 'so a few values drive it' was reworded:
+      'drive' is kept for cause); every caution in the answer; 'not better than guessing' in the answer; the
+      experiment may say 'caused'; no outcome said plainly; one offline HTML file and markdown; the command
+- [x] Titanic read by hand: found and fixed a sentence with the rank note in its middle, the model section repeating
+      the headline (now the ranking skill, 0.88), and my own wrong note in Part 3's section (see there)
+- [x] Step 3: CLI `report`; report.html and report.md saved with the rest; Studio step 9 'Report' (checked in the
+      browser: no console errors). Two sentences made clearer after reading it there
 - [ ] Step 4: run on every test file we have (dev and spent holdout tables of Parts 3-6): it builds, every number
       traces, no cause words, every caution present (all automatic)
 - [ ] Step 5: Titanic and the property file: read as the owner would, written down here
