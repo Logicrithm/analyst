@@ -1138,14 +1138,29 @@ and in plain words, what the parts found. No AI writes it: every sentence is bui
       the headline (now the ranking skill, 0.88), and my own wrong note in Part 3's section (see there)
 - [x] Step 3: CLI `report`; report.html and report.md saved with the rest; Studio step 9 'Report' (checked in the
       browser: no console errors). Two sentences made clearer after reading it there
-- [ ] Step 4: run on every test file we have (dev and spent holdout tables of Parts 3-6): it builds, every number
-      traces, no cause words, every caution present (all automatic)
-- [ ] Step 5: Titanic and the property file: read as the owner would, written down here
+- [x] Step 4 (`tools/report_all.py`): 61 reports (explore, features, models, review tables, dev and spent holdout, and
+      the cleaning files with no outcome): **61 of 61 pass every check** on the final code (every number traces, no
+      cause words in claims outside the experiment, every caution and 'not better than guessing' in the answer)
+- [x] Step 5, Titanic: read by hand (fixes above). The property file, read by hand; found and fixed:
+      - the answer led with 'amount goes with price_in_rupees': a column Part 4 left out as giving the answer away
+        (price per sq ft). Such findings are now never in the answer, and listed last with a note saying why
+      - money was written two ways (Rs 5,15,00,000 and Rs 30.64 L): lakh / crore everywhere now, Part 3 included
+      - the 119,339 removed repeats were missing from 'What was done to it' (the record keeps them as a list)
+      - the command crashed printing the rupee sign into a pipe (cp1252) after saving; every command now writes
+        UTF-8 into pipes and never crashes on a console (a test reproduces the old crash)
+      Its answer now: area goes with price (rank 0.78 and 0.70), 10 bathrooms Rs 5.15 Cr against Rs 25.80 L, the
+      model's miss of Rs 30.64 L (19%), use with care: Nagpur and Navi Mumbai; bigger misses above Rs 1.89 Cr
+      Known small gap, left for the owner's reading: a column left out as a leak is now not mentioned anywhere when
+      it falls past the 8 findings shown
 
 ## Final exam (rules written now)
 - Automatic: Step 4's checks on every file, 100% (a single untraceable number fails it)
 - **The owner reads the two reports (Titanic and his property file)** and marks anything wrong, unclear or missing
   with the Feedback button. Done when his notes are answered
+- [x] Automatic part: 61 of 61 (above). 679 tests pass
+- [ ] The owner's reading: waiting for him. Reports: output/clean/titanic_train.csv.7d118fef/report.html and
+      output/clean/house_prices.csv.ed1e6a1a/report.html (the property one is from the final code; Titanic's from
+      before the last fixes, to be made again from the Studio's Report step)
 - [x] Measured 2026-10-17, stopped once the bar was settled: the two new candidates were **never chosen** on the dev
       cases (cross-validation preferred the existing models every time), so held-out errors stayed exactly the same
       (m02: 0.466, the bar was 0.447), while the model step took 4-110% longer (m01 186 s -> 393 s, m02 120 -> 152,
