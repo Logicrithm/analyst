@@ -431,7 +431,8 @@ def _who(col, value, roles) -> str:
     if roles.get(col) == "bool":
         return f"{col} = {'yes' if value == 'True' else 'no' if value == 'False' else value}"
     v = str(value)
-    return f"{col} {v}" if v.replace(".", "", 1).lstrip("-").isdigit() else v
+    number = v.replace(".", "", 1).lstrip("-").isdigit() or v.endswith((" or more", " or less"))
+    return f"{col} {v}" if number else v
 
 
 def _months(names) -> str:
