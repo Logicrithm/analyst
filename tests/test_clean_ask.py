@@ -50,7 +50,7 @@ def test_many_misspellings_in_a_column_become_one_question(tmp_path):
 
 
 def test_terminal(monkeypatch):
-    replies = iter(["sell more", "", "", "", "", "maybe", "yes"])    # Part 1's questions, then a typo, then yes
+    replies = iter(["sell more", "", "", "", "", "", "maybe", "yes"])  # Part 1's questions, then a typo, then yes
     monkeypatch.setattr("builtins.input", lambda prompt="": next(replies))
     c = clean_with_person(FILES / "c04_categories.csv", __import__("analyst.ask", fromlist=["x"]).ask_in_terminal)
     assert c.asked[0]["confirmed"] and c.frame.at[23, "city"] == "Bengaluru"

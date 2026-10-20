@@ -150,6 +150,36 @@ def _imbalance(frame, variant, roles, target) -> str | None:
     return None
 
 
+NEAR_COPY_MIN = 0.005      # near-copies on fewer rows than this share are left to chance
+NEAR_COPY_MAX = 0.01       # one 'copy' group bigger than this share: the columns are too coarse to call rows copies
+
+
+def near_copies(frame) -> np.ndarray | None:
+    """A group label per row: rows equal in every column except free text and ids are one group. The same listing
+    posted twice with new wording is one group, so a random split cannot put one copy in training and the other
+    in the test rows. Measured numbers (with decimals) always count: two rows with the same 1043.7 are copies,
+    two rows with only the same category are not. None when there are too few, or when the groups are so big
+    that the columns left are too coarse to say 'copy'."""
+    n = len(frame)
+    if n < 50:
+        return None
+    keep = []
+    for c in frame.columns:
+        s = frame[c]
+        unique = s.nunique(dropna=True) >= 0.9 * n
+        numeric = pd.api.types.is_numeric_dtype(s) or str(s.dtype) in ("Int64", "Float64")
+        if unique and not (numeric and str(s.dtype).lower().startswith("float")):
+            continue                                   # free text or an id: says which row, not what it is
+        keep.append(c)
+    if not keep:
+        return None
+    key = pd.util.hash_pandas_object(frame[keep].astype(str), index=False).to_numpy()
+    _, inverse, counts = np.unique(key, return_inverse=True, return_counts=True)
+    if (counts[inverse] > 1).sum() < NEAR_COPY_MIN * n or counts.max() > NEAR_COPY_MAX * n:
+        return None
+    return inverse
+
+
 def make_split(frame, time_col) -> tuple[np.ndarray, dict]:
     """Rows to explore, and the record Part 5 needs to rebuild the same split."""
     n = len(frame)
@@ -160,9 +190,18 @@ def make_split(frame, time_col) -> tuple[np.ndarray, dict]:
         how = {"method": "by time", "column": time_col}
     else:
         rng = np.random.default_rng(rel.SEED)
-        test = np.sort(rng.choice(n, size=int(round(n * SPLIT_FRACTION)), replace=False))
+        groups = near_copies(frame)
+        if groups is None:
+            test = np.sort(rng.choice(n, size=int(round(n * SPLIT_FRACTION)), replace=False))
+            how = {"method": "random", "seed": rel.SEED}
+        else:                                  # whole groups of near-copies go to one side, never both
+            keys, inverse, sizes = np.unique(groups, return_inverse=True, return_counts=True)
+            order = rng.permutation(len(keys))
+            take = np.cumsum(sizes[order]) <= round(n * SPLIT_FRACTION)
+            test = np.sort(np.flatnonzero(np.isin(inverse, order[take])))
+            how = {"method": "random, near-copies kept together", "seed": rel.SEED,
+                   "near_copy_rows": int(sizes[sizes > 1].sum())}
         train = np.setdiff1d(np.arange(n), test)
-        how = {"method": "random", "seed": rel.SEED}
     digest = hashlib.sha256(",".join(map(str, test.tolist())).encode()).hexdigest()[:16]
     return train, {**how, "fraction_held_out": SPLIT_FRACTION, "explored_rows": int(len(train)),
                    "held_out_rows": int(len(test)), "held_out_sha": digest,
@@ -265,6 +304,8 @@ def open_ended_groups(frame, flags, roles) -> pd.DataFrame:
 
 
 def explore_cleaned(cleaned) -> Explored:
+    from .screen import screen
+    cleaned = screen(cleaned)            # rows with an impossible value are left out of the analysis (screen.py)
     record = cleaned.intake
     frame = cleaned.frame.reset_index(drop=True)
     means = meanings(cleaned)

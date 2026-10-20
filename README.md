@@ -1,50 +1,64 @@
 # analyst
 
-An AI system that works like a real data analyst, built one part at a time.
-Different models handle different jobs; code does the measuring.
+A data analyst that runs on your own computer. Give it a table (CSV, Excel, JSON, Parquet) and the column you
+care about, and it writes the report a careful analyst would: what matters most, fair comparisons, whether the
+outcome can be predicted, how far to trust it, and the limits. Code does every calculation; every number in the
+report is traced back to a saved record. Nothing leaves the computer.
+
+## What the report answers, in this order
+
+1. **The answer** – the few things that matter most, in plain words, with the cautions.
+2. **Is the data fit to use** – copies removed, rows with impossible values left out (a ₹1,400 Cr "flat", an area
+   of a billion sqft), two columns that are two definitions of one thing.
+3. **What matters most** – how much each column explains on its own (measured on rows it did not see), and the
+   main groups compared: per unit of size when the outcome grows in step with size (price per sqft), otherwise
+   at the same size with everything else held equal.
+4. **Fair comparisons** – each kind compared at the same main group and size, next to the raw gap a simple
+   comparison shows. A raw gap that mostly comes from something else is flagged (diamonds of the worst colour look
+   85% dearer; at the same carat they are 30% cheaper).
+5. **Can it be predicted** – the model against the best one-line rule a person would use (city rate × area), not
+   just against guessing the average; R squared and the share of predictions within 20%.
+6. **Can you trust it** – ten checks on the model, with a verdict.
+7. **Limits and next steps**, then the details: every cleaning step and every two-column link tested.
 
 ## Parts
 
-| Part | What it does | Status |
+| Part | What it does | Code |
 |---|---|---|
-| 1. Pre-analysis | Works out what the data is before any analysis: file, columns, grain, goal | done |
-| 2. Cleaning | Formats, missing codes and types fixed; typos, conflicts and impossible values proposed and applied only with your yes; every change logged | done |
-| 3. Exploration | | not started |
-| 4. Features | | not started |
-| 5. Modelling | | not started |
-| 6. Review | | not started |
-| 7. Report | | not started |
+| 1. Pre-analysis | What the file is: format, columns, grain, goal; asks only what the data can't show | `intake.py`, `read.py`, `columns.py`, `meaning.py`, `ask.py` |
+| 2. Cleaning | Formats, missing codes, types; typos and conflicts fixed only with your yes; every change logged | `clean*.py` |
+| 2b. Screen | Rows with a value orders of magnitude off the rest are left out of the analysis (kept in the files) | `screen.py` |
+| 3. Exploration | Every two-column link, checked for luck, a few extreme rows, a third column, reversals | `explore*.py` |
+| 4. Features | What each column becomes for a model; categories with many kinds get their typical outcome, learned out-of-fold | `features.py` |
+| 3b. Drivers | What matters most, groups compared fairly, fair comparisons with 95% ranges | `drivers.py` |
+| 5. Modelling | Candidates compared on training rows, scored once on unseen rows; near-copies kept on one side; the best simple rule as the bar | `model.py`, `rule.py` |
+| 6. Review | Ten checks before anyone trusts the model | `review.py` |
+| 7. Report | The report above, as report.html (charts, offline) and report.md | `report.py` |
 
-The design for Part 1 comes from [docs/research/stage0-pre-analysis-research.md](docs/research/stage0-pre-analysis-research.md):
-code measures, the AI only names and ranks (and code can overrule it), and the
-person is asked only what the data can't show.
-
-## Using it (Part 1)
+## Using it
 
 ```
-python -m analyst intake data.csv          # reads it, works out what it is, asks you a few questions
-python -m analyst intake data.csv --defaults   # no questions; every suggestion kept and marked "not confirmed"
-python tools/show.py data.csv              # just print what it understood
-python app/server.py                       # Analyst Studio: try Parts 1 and 2 in your browser (127.0.0.1:8765)
-python -m analyst clean data.csv           # Part 1, then cleaning: asks, cleans, writes output/clean/<file>/
-python -m analyst clean data.csv --defaults   # no questions: nothing judged is changed
+python -m analyst report data.csv                   # everything: asks a few questions, writes report.html and report.md
+python -m analyst report data.csv --answers a.json  # answers from a file, e.g. {"goal": "...", "target": "price"}
+python app/server.py                                # Analyst Studio in your browser (127.0.0.1:8765)
+python -m analyst clean data.csv                    # just understand and clean
 ```
 
-The result is one intake record per file in `output/intake/`; its fixed schema is in
-[docs/INTAKE.md](docs/INTAKE.md). Nothing leaves this computer.
+The most useful answer is the **target**: the column you care about (a price, sales, a yes/no result). Without it
+the report can only list plain links between columns.
 
-## Reading a file (Part 1, Step 2)
+## How good is it
 
-```python
-from analyst.read import read_file
-res = read_file("data.csv")
-res.format, res.encoding, res.dialect, res.table, res.flags   # what it found
-res.guesses                                                   # every decision, with confidence and evidence
-res.frame                                                     # the table, all cells as text
-read_file("book.xlsx", sheet="Data")                          # Excel: choose the sheet yourself
+```
+python tools/real_exam.py          # real public datasets, checked against facts experts agree on
+.venv/Scripts/python -m pytest     # the test suite
 ```
 
-Scores: `python tools/grade.py --suite dev|pollock|wrangling` (see DONE.md).
+`tools/real_exam.py` downloads Titanic, diamonds, car mileage, penguins and tips into `external/real_exam/` and runs
+your own property file if it is in `output/uploads/`. Each file has facts the report must get right (at the same
+carat a colour-J diamond is cheaper; first class survived more than third among the same kind of passenger;
+Japanese cars' mileage lead mostly disappears at the same weight). Today: 32 of 32. When a new dataset shows a
+mistake, add it there with the fact that was wrong: that is how the analyst gets better over time.
 
 ## Setup
 
@@ -52,15 +66,19 @@ Scores: `python tools/grade.py --suite dev|pollock|wrangling` (see DONE.md).
 python -m venv .venv
 .venv/Scripts/python -m pip install -r requirements.txt
 .venv/Scripts/python -m pytest
-.venv/Scripts/python tools/fetch_benchmarks.py   # public benchmarks into external/
+.venv/Scripts/python tools/fetch_benchmarks.py   # public benchmarks into external/ (some tests need them)
 ```
 
 ## Test data
 
-`testdata/` holds 32 generated files, each hiding a known trap, plus 2 real
-datasets already on this machine (Titanic, and a 630,000-row irrigation file).
-The correct answers are in `testdata/expected/` and `testdata/expected_real/`.
-See [testdata/CASES.md](testdata/CASES.md). Rebuild with `python testdata/build_cases.py`.
+`testdata/` holds generated files, each hiding a known trap, with the correct answers beside them. See
+[testdata/CASES.md](testdata/CASES.md). A few tests read real files from `external/` and are skipped until
+`tools/fetch_benchmarks.py` has run.
 
-Three kinds of case: **dev** (build against it), **holdout** (don't look until
-the end of Part 1) and **real** (the final exam).
+## Known gaps
+
+- Trends over time (growth per year, which months are busiest, a sudden change) are only described, not yet
+  analysed the way a time series needs.
+- Free text is not read for meaning: a neighbourhood written inside a listing's title is not used yet.
+- The fair comparisons are a regression on the columns in the file: something not recorded can still be behind a
+  link. They are links, not proof of cause.

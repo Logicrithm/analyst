@@ -406,7 +406,8 @@ def analyze(path: str, sheet: str | None, answers: dict, save: bool = False, exp
 
 def report_page(rep) -> dict:
     """Part 7 for the page: the same sections the saved report has, as text with their kinds."""
-    return {"title": rep.title, "verdict": rep.verdict,
+    from analyst.report import to_html
+    return {"title": rep.title, "verdict": rep.verdict, "html": to_html(rep),
             "sections": [{"title": s["title"], "items": [{"text": it["text"], "kind": it["kind"]} for it in s["items"]]}
                          for s in rep.sections]}
 

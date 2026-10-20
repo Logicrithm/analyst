@@ -255,7 +255,7 @@ def _report(args) -> int:
     paths = save_report(rep, folder)
     print()
     for item in rep.sections[0]["items"]:
-        print(" - " + item["text"])
+        print(" - " + item["text"][:1].upper() + item["text"][1:])
     print()
     print(f"Saved {paths[0]} and {paths[1].name}")
     return 0

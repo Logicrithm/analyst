@@ -65,6 +65,7 @@ class Modelled:
     classes: list | None = None
     featured: object = field(default=None, repr=False)
     prior: list | None = None                   # each answer's share in training: picks are chance / share
+    rule: dict | None = None                    # the best one-line rule (rule.py), scored on the same held-out rows
 
 
 def model(path, answers: dict | None = None) -> Modelled:
@@ -126,6 +127,7 @@ def reg_scores(y, p, amounts: bool) -> dict:
     if amounts:
         ok = y > 0
         out["pct"] = float(np.median(np.abs(p[ok] - y[ok]) / y[ok])) if ok.any() else None
+        out["within20"] = float(np.mean(np.abs(p[ok] - y[ok]) / y[ok] <= 0.2)) if ok.any() else None
     return out
 
 
@@ -290,6 +292,8 @@ def model_featured(f) -> Modelled:
         if len(classes) == 2:
             preds[f"chance_{classes[1]}"] = proba[:, 1]
     test_scores = {k: {"value": v, "ci": cis.get(k)} for k, v in sc.items() if v is not None}
+    from .rule import simple_rule
+    rule = simple_rule(f, y_all, train, test, task, amounts, classes, prior)
 
     # Twins: a held-out row whose features equal a training row's is not really unseen (a listing posted twice).
     seen = {X_all[i].tobytes() for i in train}
@@ -329,19 +333,15 @@ def model_featured(f) -> Modelled:
     return Modelled(task=task, target=f.target_name, chosen=best["name"], candidates=results, test=test_scores,
                     baseline_test=bsc, beats_baseline=beats, leak=leak, importance=importance, twins=twins, predictions=preds,
                     headline=headline, notes=notes, estimator=est, classes=classes, featured=f,
-                    prior=None if prior is None else prior.tolist())
+                    prior=None if prior is None else prior.tolist(), rule=rule)
 
 
 def column_importance(f, est, X, y, rows, task, classes, amounts, prior=None) -> list[dict]:
     rng = np.random.default_rng(SEED)
     rows = rows if len(rows) <= IMPORTANCE_ROWS else np.sort(rng.choice(rows, IMPORTANCE_ROWS, replace=False))
     Xr, yr = X[rows], y[rows]
-    names = list(f.table.columns)
-    groups = {}
-    for c in f.recipe["columns"]:
-        idx = [j for j, n in enumerate(names) if n == c["name"] or n.startswith(c["name"] + "_")]
-        if idx:
-            groups[c["column"]] = idx
+    from .features import feature_owners
+    groups = feature_owners(list(f.table.columns), f.recipe)
 
     def score(Xs):
         if task == "regression":
@@ -402,7 +402,7 @@ def model_record(m: Modelled) -> dict:
         "leak": m.leak, "test": m.test, "baseline_test": m.baseline_test, "candidates": m.candidates,
         "importance": m.importance, "twins": m.twins, "notes": m.notes, "trained_on_rows": int(len(m.featured.train)),
         "held_out_rows": int(len(m.predictions)), "split": m.featured.split, "classes": m.classes,
-        "unit": m.featured.cleaned.units.get(m.target)}, default=str))
+        "unit": m.featured.cleaned.units.get(m.target), "rule": m.rule}, default=str))
 
 
 def save_model(m: Modelled, folder) -> list[Path]:
