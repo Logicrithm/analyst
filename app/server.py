@@ -275,8 +275,45 @@ def _base(path: str, sheet: str | None, answers: dict) -> dict:
         "preview": _preview(frame), "changed": changed,
         "original": _preview(res.frame, 50),
     }
+    target = to_clean.get(record["person"].get("target"), record["person"].get("target"))
+    out["trend"] = _trend(frame, out["table"]["time_column"], means, cleaned.units, target)
     out["checked"] = log_checked(record, len(frame), len(frame.columns))
     return {"record": record, "cleaned": cleaned, "out": out}
+
+
+TREND_MEANINGS = ("currency", "measure", "count")     # the main amount first, then a measurement, then a count
+MAX_PERIODS = 36
+
+
+def _trend(frame, time_col, means, units, target=None) -> dict | None:
+    """The overview's chart: the main amount's typical (middle) value per month, from a dated table. The
+    median, not the sum: a month with more rows is not a month with bigger values. None when there is no date
+    column or no amount, or fewer than 3 months."""
+    if not time_col or time_col not in frame.columns:
+        return None
+    from analyst.explore_relations import as_time
+    when = as_time(frame[time_col])                       # dates may be stored as plain date objects
+    if when.notna().mean() < 0.5:
+        return None
+    col = target if (target in frame.columns and target != time_col and means.get(target) in TREND_MEANINGS
+                     and pd.api.types.is_numeric_dtype(frame[target])) else None    # what the person asked about, first
+    for meaning in TREND_MEANINGS:
+        if col:
+            break
+        col = next((c for c in frame.columns if means.get(c) == meaning and c != time_col
+                    and pd.api.types.is_numeric_dtype(frame[c])), None)
+    if not col:
+        return None
+    rows = pd.DataFrame({"when": when, "value": pd.to_numeric(frame[col], errors="coerce")}).dropna()
+    if rows.empty:
+        return None
+    by = rows.groupby(rows["when"].dt.to_period("M"))["value"]
+    med, size = by.median(), by.size()
+    if len(med) < 3:
+        return None
+    med, size = med.tail(MAX_PERIODS), size.tail(MAX_PERIODS)
+    return {"column": col, "by": time_col, "unit": units.get(col), "how": "median",
+            "labels": [str(x) for x in med.index], "values": [float(v) for v in med.values], "rows": [int(v) for v in size.values]}
 
 
 # The same file (unchanged on disk), sheet and answers give the same result: keep the last few, so moving

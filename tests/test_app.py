@@ -55,6 +55,19 @@ def test_the_review_step_and_its_saved_record():
     assert "error" in none["review"]                                    # no outcome chosen: said, not crashed
 
 
+def test_overview_trend_is_the_typical_value_per_month(tmp_path):
+    """The overview's chart: the chosen outcome (or the main amount) per month, as the median of that month's rows."""
+    import pandas as pd
+    days = pd.date_range("2024-01-01", periods=120, freq="D")
+    spend = [100 + d.month * 10 for d in days]                    # Jan 110, Feb 120, Mar 130, Apr 140
+    path = tmp_path / "daily.csv"
+    pd.DataFrame({"date": days.strftime("%Y-%m-%d"), "price": [5.0] * 120, "spend_rs": spend}).to_csv(path, index=False)
+    tr = server.analyze(str(path), None, {"target": "spend_rs"})["trend"]
+    assert tr["column"] == "spend_rs" and tr["labels"] == ["2024-01", "2024-02", "2024-03", "2024-04"]
+    assert tr["values"] == [110.0, 120.0, 130.0, 140.0] and tr["rows"] == [31, 29, 31, 29]
+    assert server.analyze(str(FILES / "c04_categories.csv"), None, {})["trend"] is None      # no dates: no chart
+
+
 def test_analyze_gives_plain_json_and_obeys_answers():
     u = server.analyze(str(ROOT / "testdata" / "files" / "12_ambiguous_dates.csv"), None,
                        {"date_order:txn_date": "month first"})
