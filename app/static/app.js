@@ -484,6 +484,7 @@ function goHome() {
   ANIMATE.view = null;
   S.file = null; S.data = null;
   $("workspace").hidden = true; $("landing").hidden = false; $("appbarFile").hidden = true;
+  document.body.classList.remove("in-file");
   loadFiles();
 }
 
@@ -495,7 +496,8 @@ function openFile(f) {
                      pending: new Set(), lastChange: null, qIndex: 0, cleanTab: "table", kindFilter: null, tableMode: "diff",
                      showAllRows: false, findTab: null, findSel: null });
   $("landing").hidden = true; $("workspace").hidden = false; $("appbarFile").hidden = false;
-  $("barName").textContent = f.name; $("barName").title = f.path;
+  document.body.classList.add("in-file");
+  $("barName").textContent = f.name; $("barName").title = f.path; $("barMeta").textContent = "Reading…";
   fill($("view"));
   analyze(false);
 }
@@ -528,7 +530,18 @@ function setAnswer(id, value) {
 
 function render() {
   const d = S.data;
-  document.querySelectorAll(".step").forEach((b) => b.classList.toggle("on", b.dataset.view === S.view));
+  const answered0 = d.questions.filter((x) => x.id in S.answers || x.confirmed).length;
+  const done = { overview: true, columns: true, questions: answered0 === d.questions.length,
+    cleaning: !d.decisions.some((x) => !(x.id in S.answers)), findings: !!d.explore, features: !!d.features,
+    model: !!(d.model && !d.model.error), review: !!(d.review && !d.review.error), report: !!d.report, download: !!d.saved };
+  document.querySelectorAll(".step").forEach((b) => {
+    b.classList.toggle("on", b.dataset.view === S.view);
+    b.classList.toggle("done", !!done[b.dataset.view]);
+  });
+  const total = Object.keys(done).length, count = Object.values(done).filter(Boolean).length;
+  $("progText").textContent = `${count} of ${total}`;
+  $("progBar").style.width = `${(100 * count / total).toFixed(1)}%`;
+  $("barMeta").textContent = `${n(d.table.rows)} rows · ${d.columns.length} columns`;
   $("stepColumns").textContent = `${d.columns.length} columns explained`;
   const answered = d.questions.filter((x) => x.id in S.answers || x.confirmed).length;
   $("stepQuestions").textContent = `${answered} of ${d.questions.length} answered`;
@@ -550,9 +563,36 @@ function render() {
 
 function go(view) { S.view = view; render(); window.scrollTo({ top: 0 }); }
 
+// The steps in order: [view, group, the next step's button label]. The sidebar's icons are reused in page heads.
+const ORDER = [["overview", "Understand", "See the columns"], ["columns", "Understand", "Answer questions"],
+  ["questions", "Clean", "See the cleaning"], ["cleaning", "Clean", "See the findings"], ["findings", "Discover", "Make features"],
+  ["features", "Predict", "Train a model"], ["model", "Predict", "Review it"], ["review", "Predict", "Read the report"],
+  ["report", "Share", "Get the files"], ["download", "Share", null], ["feedback", "Share", null]];
+
 function pageHead(title, sub, ...right) {
-  return el("div", { class: "page-head" }, el("div", {}, el("h2", { text: title }), sub ? el("p", { text: sub }) : null),
-    right.length ? el("div", { style: "display:flex;gap:10px;align-items:center" }, right) : null);
+  const at = ORDER.findIndex(([v]) => v === S.view);
+  const step = at >= 0 ? ORDER[at] : null;
+  const btn = document.querySelector(`.step[data-view="${S.view}"] .ic svg`);
+  const next = step && step[2] && ORDER[at + 1] ? el("button", { class: "btn next", onclick: () => go(ORDER[at + 1][0]) },
+    step[2], icon("chevron", 14)) : null;
+  const side = right.length ? right : next ? [next] : [];
+  return el("div", { class: "page-head" },
+    el("div", { class: "ph-main" },
+      btn ? el("span", { class: "ph-ic" }, btn.cloneNode(true)) : null,
+      el("div", {}, step ? el("div", { class: "ph-eyebrow", text: `Step ${at + 1} · ${step[1]}` }) : null,
+        el("h2", { text: title }), sub ? el("p", { text: sub }) : null)),
+    side.length ? el("div", { style: "display:flex;gap:10px;align-items:center" }, side) : null);
+}
+
+// Themes: Daylight and Ocean (light), Midnight and Forest (dark). A choice is remembered on this computer;
+// with none, the system's light or dark decides (the page head script applies it before anything draws).
+const THEMES = ["daylight", "ocean", "midnight", "forest"];
+function setTheme(name, save) {
+  const t = THEMES.includes(name) ? name : (window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "midnight" : "daylight");
+  document.documentElement.dataset.theme = t;
+  document.documentElement.classList.toggle("dark", t === "midnight" || t === "forest");
+  document.querySelectorAll("[data-theme-pick]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.themePick === t)));
+  if (save) { try { localStorage.setItem("studio-theme", t); } catch (e) { /* private window: just this visit */ } }
 }
 
 // ================================================================ 1. overview
@@ -1973,6 +2013,9 @@ $("changeFile").addEventListener("click", goHome);
 $("drawerBack").addEventListener("click", closeDrawer);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeFeedback(); closeDrawer(); } });
 $("fbGeneral").addEventListener("click", () => S.data && openFeedback(generalAbout(), generalContext()));
+$("exportBtn").addEventListener("click", async () => { if (!S.data) return; await analyze(true); if (S.data && S.data.saved) go("download"); });
+document.querySelectorAll("[data-theme-pick]").forEach((b) => b.addEventListener("click", () => setTheme(b.dataset.themePick, true)));
+setTheme(document.documentElement.dataset.theme);
 $("modalBack").addEventListener("click", closeFeedback);
 $("fbCancel").addEventListener("click", closeFeedback);
 $("fbSave").addEventListener("click", saveFeedback);
