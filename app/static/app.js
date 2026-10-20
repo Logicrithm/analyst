@@ -142,6 +142,9 @@ function icon(name, size = 16) {
     chevron: "M9 6l6 6-6 6", x: "M6 6l12 12M18 6L6 18", download: "M12 4v12m0 0l-4-4m4 4l4-4M4 20h16",
     file: "M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9l-6-6zm0 0v6h6", table: "M3 5h18v14H3zM3 10h18M9 5v14",
     list: "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
+    cols: "M4 4h4v16H4zM10 4h4v16h-4zM16 4h4v16h-4z", rows: "M4 5h16M4 10h16M4 15h16M4 20h16",
+    calendar: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4", trend: "M3 17l6-6 4 4 8-8M15 7h6v6",
+    bulb: "M9 18h6M10 21h4M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0012 3z",
   };
   return el("svg", { viewBox: "0 0 24 24", width: size, height: size, "aria-hidden": "true" },
     el("path", { _svg: true, d: paths[name], fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round" }));
@@ -573,7 +576,7 @@ function pageHead(title, sub, ...right) {
   const at = ORDER.findIndex(([v]) => v === S.view);
   const step = at >= 0 ? ORDER[at] : null;
   const btn = document.querySelector(`.step[data-view="${S.view}"] .ic svg`);
-  const next = step && step[2] && ORDER[at + 1] ? el("button", { class: "btn next", onclick: () => go(ORDER[at + 1][0]) },
+  const next = step && step[2] && ORDER[at + 1] ? el("button", { class: "btn btn-next", onclick: () => go(ORDER[at + 1][0]) },
     step[2], icon("chevron", 14)) : null;
   const side = right.length ? right : next ? [next] : [];
   return el("div", { class: "page-head" },
@@ -748,50 +751,149 @@ function keyCard(c) {
   return card;
 }
 
+const MONTHS3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const monthLabel = (ym, year = true) => { const [y, m] = String(ym).split("-"); return `${MONTHS3[+m - 1] || m}${year ? " " + y.slice(2) : ""}`; };
+// 'Jan–Jun 2024' in one year, 'Jan 22 – Jun 24' across years: short enough for a tile.
+function periodText(first, last) {
+  const a = new Date(String(first).slice(0, 10) + "T00:00:00"), z = new Date(String(last).slice(0, 10) + "T00:00:00");
+  if (isNaN(a) || isNaN(z)) return `${first} – ${last}`;
+  if (a.getFullYear() === z.getFullYear()) return a.getMonth() === z.getMonth() ? `${MONTHS3[a.getMonth()]} ${a.getFullYear()}`
+    : `${MONTHS3[a.getMonth()]}–${MONTHS3[z.getMonth()]} ${a.getFullYear()}`;
+  return `${MONTHS3[a.getMonth()]} ${String(a.getFullYear()).slice(2)} – ${MONTHS3[z.getMonth()]} ${String(z.getFullYear()).slice(2)}`;
+}
+const monthYear = (d) => { const x = new Date(String(d).slice(0, 10) + "T00:00:00"); return isNaN(x) ? String(d) : `${MONTHS3[x.getMonth()]} ${x.getFullYear()}`; };
+
+// One number tile: a label with its icon, the number, a bar showing how much of it is good, and a line under it.
+function kpi(label, value, sub, ic, tone, share) {
+  return el("div", { class: "card kpi", style: `--kpi:var(--${tone})` },
+    el("div", { class: "kpi-top" }, el("span", { class: "kpi-label", text: label }), el("span", { class: "kpi-ic" }, icon(ic, 17))),
+    el("div", { class: "kpi-val", text: value }),
+    el("div", { class: "kpi-bar" }, el("span", { style: `width:${(100 * Math.max(0, Math.min(1, share))).toFixed(1)}%` })),
+    sub ? el("div", { class: "kpi-sub", text: sub }) : null);
+}
+
+// How complete the file is, as a ring: the one health number we really measure.
+function ring(share) {
+  const r = 52, c = 2 * Math.PI * r, tone = share >= 0.95 ? "good" : share >= 0.8 ? "warn" : "bad";
+  return el("div", { class: "ring" },
+    el("svg", { viewBox: "0 0 128 128", width: 128, height: 128, "aria-hidden": "true" },
+      el("circle", { _svg: true, cx: 64, cy: 64, r, class: "ring-track" }),
+      el("circle", { _svg: true, cx: 64, cy: 64, r, class: `ring-fill ${tone}`, "stroke-dasharray": `${(c * share).toFixed(1)} ${c.toFixed(1)}`,
+        transform: "rotate(-90 64 64)" })),
+    el("div", { class: "ring-mid" }, el("b", { text: pct(share).replace(".0%", "%") }), el("span", { text: "filled in" })));
+}
+
+// The main amount's typical value each month (from the server), as an area with a point for each month.
+function areaChart(tr) {
+  const W = 600, H = 180, T = 10, B = 6, v = tr.values, nv = v.length;
+  const lo = Math.min(...v), hi = Math.max(...v), pad = (hi - lo) * 0.12 || Math.abs(hi) * 0.1 || 1;
+  const y0 = lo - pad, y1 = hi + pad;
+  const X = (i) => (W * i) / Math.max(1, nv - 1), Y = (x) => T + (H - T - B) * (1 - (x - y0) / (y1 - y0));
+  const line = v.map((x, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(x).toFixed(1)}`).join("");
+  const id = "ag" + Math.random().toString(36).slice(2, 8);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", class: "area" },
+    el("defs", { _svg: true }, el("linearGradient", { _svg: true, id, x1: 0, y1: 0, x2: 0, y2: 1 },
+      el("stop", { _svg: true, offset: 0, class: "ag-top" }), el("stop", { _svg: true, offset: 1, class: "ag-bottom" }))),
+    [0.25, 0.5, 0.75].map((f) => el("line", { _svg: true, x1: 0, x2: W, y1: T + (H - T - B) * f, y2: T + (H - T - B) * f, class: "grid" })),
+    el("path", { _svg: true, d: `${line}L${W},${H}L0,${H}Z`, fill: `url(#${id})` }),
+    el("path", { _svg: true, d: line, class: "area-line", "vector-effect": "non-scaling-stroke" }));
+  const peak = v.indexOf(hi);
+  const dots = el("div", { class: "area-dots" }, v.map((x, i) => hover(el("span", {
+    class: "area-dot" + (i === peak ? " peak" : ""), tabindex: 0, style: `left:${(100 * i / Math.max(1, nv - 1)).toFixed(2)}%;top:${(100 * Y(x) / H).toFixed(2)}%` }),
+    () => [monthLabel(tr.labels[i]), [[fmtNum(x, tr.unit), `typical ${words(tr.column)}`], [n(tr.rows[i]), "rows that month"]]])));
+  const step = Math.ceil(nv / 12);
+  return el("div", {}, el("div", { class: "area-wrap" }, svg, dots),
+    el("div", { class: "area-x" }, tr.labels.map((l, i) => el("span", { text: i % step === 0 ? monthLabel(l, nv > 12) : "" }))));
+}
+
+// What still waits for the person: decisions in Cleaning, unanswered questions, and notes that need a look.
+function attentionItems(d, attn) {
+  const items = [];
+  for (const x of d.decisions.filter((x) => !(x.id in S.answers))) {
+    items.push({ ic: "alert", tone: "warn", t: `${q(x.column || "a column")}: ${plural(x.count || 0, "value", "values")} to decide`,
+      s: x.question, btn: "Decide", go: () => go("cleaning") });
+  }
+  const open = d.questions.filter((x) => !(x.id in S.answers) && !x.confirmed).length;
+  if (open) items.push({ ic: "info", tone: "accent", t: plural(open, "question to answer", "questions to answer"),
+    s: "Your goal and a few things the data can't tell me", btn: "Answer", go: () => go("questions") });
+  for (const [, text] of attn) items.push({ ic: "alert", tone: "orange", t: text, s: "" });
+  return items;
+}
+
 function overview() {
   const d = S.data, t = d.table, f = d.file, h = d.health, cols = columnsWithMasks(), r = roles(cols);
-  const grain = (t.grain || "").startsWith("one row per") ? `Each row is ${t.grain.replace("one row per", "one").trim()}` : "Rows aren't told apart by any one column";
+  const grainShort = (t.grain || "").startsWith("one row per") ? t.grain.replace("one row per", "").trim() : null;
   const [kindTitle] = KIND[t.kind] || ["A table"];
-  const dl = f.dialect || {};
   const notes = noticed(d), attn = notes.filter((x) => x[0] === "attn"), handled = notes.filter((x) => x[0] !== "attn");
   const fam = {};
   cols.forEach((c) => { const k = typeOf(c).family; fam[k] = (fam[k] || 0) + 1; });
   const time = cols.find((c) => c.name === t.time_column && c.profile.type === "date") || r.dates[0];
   const keys = [time, ...r.measures.slice(0, 3), ...r.groups.slice(0, 2), ...r.flags.slice(0, 1)].filter(Boolean).slice(0, 6);
   const asks = ideas(d);
-  const tile = (label, value, sub, extra, onclick) => el("div", { class: "card tile" + (onclick ? " clickable" : ""), onclick },
-    el("div", { class: "t-label", text: label }), el("div", { class: "t-value", text: value }), sub ? el("div", { class: "t-sub", text: sub }) : null, extra);
+  const gaps = cols.filter((c) => c.profile.missing_share > 0).sort((a, b) => b.profile.missing_share - a.profile.missing_share);
+  const pending = d.decisions.filter((x) => !(x.id in S.answers)).length;
+  const items = attentionItems(d, attn);
+  const kinds = FAMILY_ORDER.filter(([k]) => fam[k]);
+  const sheet = f.sheets && f.sheets.length > 1 ? el("label", { class: "sheet-pick" }, "Sheet",
+    el("select", { onchange: (e) => { S.sheet = e.target.value; S.answers = {}; S.pending.clear(); S.lastChange = null; analyze(false); } },
+      f.sheets.map((s) => el("option", { value: s, selected: s === f.sheet, text: s })))) : null;
+  const next = el("button", { class: "btn btn-next", onclick: () => go("questions") }, "Answer questions", icon("chevron", 14));
+  const main = r.measures[0];
+  const tr = d.trend;
+  const peak = tr ? tr.values.indexOf(Math.max(...tr.values)) : -1;
 
   return el("div", { class: "stack" },
-    el("div", { class: "card fhero" },
-      el("div", { class: "fhero-main" },
-        el("div", { class: "eyebrow", text: kindTitle }),
-        el("h2", { class: "fhero-line", text: grain }),
-        el("div", { class: "facts" },
-          el("span", { class: "fact" }, icon("file", 13), `${formatName(f)}${f.size ? " · " + sizeText(f.size) : ""}`),
-          f.sheets && f.sheets.length > 1 ? el("span", { class: "fact" }, "Sheet",
-            el("select", { onchange: (e) => { S.sheet = e.target.value; S.answers = {}; S.pending.clear(); S.lastChange = null; analyze(false); } },
-              f.sheets.map((s) => el("option", { value: s, selected: s === f.sheet, text: s })))) : null,
-          time ? el("span", { class: "fact", text: `${niceDate(time.profile.first)} → ${niceDate(time.profile.last)}` }) : null,
-          t.key && t.key.length ? el("span", { class: "fact", text: `ID: ${t.key.join(" + ")}` }) : null)),
-      el("div", { class: "fhero-nums" },
-        el("div", {}, el("div", { class: "fhero-num", text: n(t.rows) }), el("div", { class: "fhero-cap", text: "rows" })),
-        el("div", {}, el("div", { class: "fhero-num second", text: n(t.columns) }), el("div", { class: "fhero-cap", text: "columns" })))),
+    pageHead("Overview", `${kindTitle} · ${formatName(f)}${f.size ? ", " + sizeText(f.size) : ""}${t.key && t.key.length ? " · told apart by " + t.key.join(" + ") : ""}`,
+      ...[sheet, next].filter(Boolean)),
 
-    el("div", { class: "grid-4" },
-      tile("Filled in", pct(h.complete), h.missing_cells ? `${n(h.missing_cells)} empty cells` : "nothing missing",
-        el("div", { class: "meter" + (h.complete < 0.95 ? " warn" : "") }, el("span", { style: `width:${(h.complete * 100).toFixed(1)}%` }))),
-      tile("Duplicate rows", n(t.duplicates), t.duplicates ? "exact copies" : "none"),
-      tile("Personal info", h.personal.length ? plural(h.personal.length, "column", "columns") : "None",
-        h.personal.length ? h.personal.join(", ") : "nothing found"),
-      tile("Needs a look", n(attn.length), attn.length ? "see below" : "all clear", null,
-        attn.length ? () => document.getElementById("notesCard").scrollIntoView({ behavior: "smooth", block: "start" }) : null)),
+    el("div", { class: "kpi-grid" },
+      kpi("Rows", n(t.rows), t.duplicates ? `${n(t.duplicates)} exact repeats` : "no repeated rows", "table", "accent",
+        t.rows ? 1 - t.duplicates / (t.rows + t.duplicates) : 1),
+      kpi("Columns", n(t.columns), h.personal.length ? `${plural(h.personal.length, "holds", "hold")} personal data` : plural(kinds.length, "kind of column", "kinds of column"),
+        "cols", "orange", 1),
+      kpi("Complete", pct(h.complete), gaps.length ? `gaps mostly in ${gaps[0].name}` : "nothing missing", "check", h.complete >= 0.95 ? "good" : "warnc", h.complete),
+      time ? kpi("Period", periodText(time.profile.first, time.profile.last), spanText(time.profile.span_days), "calendar", "blue", 1)
+        : kpi("One row is", grainShort ? `a ${grainShort}` : "not clear", grainShort ? kindTitle : "no column tells the rows apart", "rows", "blue", grainShort ? 1 : 0)),
 
-    el("div", { class: "card" },
-      el("div", { class: "card-head" }, el("h3", { text: "What the columns hold" }), el("span", { class: "muted small", text: "Click a part to see those columns" })),
-      el("div", { class: "pad" }, stackBar(FAMILY_ORDER.filter(([k]) => fam[k]).map(([k, label]) =>
-        ({ key: k, label, value: fam[k], unit: fam[k] === 1 ? "column" : "columns", color: famColor(k) })),
-        { onPick: (p) => { S.colFilter = p.key; go("columns"); } }))),
+    el("div", { class: "ov-row" + (tr || main ? "" : " solo") },
+      el("div", { class: "card ov-health" },
+        el("h3", { text: "Data health" }),
+        el("div", { class: "health-body" }, ring(h.complete),
+          el("div", { class: "health-legend" },
+            [["good", "Fixed automatically", d.fixes.total], ["warnc", "Needs your OK", pending],
+             ["pink", "Personal columns", h.personal.length], ["muted", "Empty cells", h.missing_cells]].map(([tone, label, v]) =>
+              el("div", { class: "hl-row" }, el("i", { style: `background:var(--${tone})` }), el("span", { text: label }), el("b", { text: n(v) })))))),
+      tr ? el("div", { class: "card ov-trend" },
+        el("div", { class: "card-head" },
+          el("div", {}, el("h3", { text: `${cap(words(tr.column))} by month` }),
+            el("span", { class: "muted small", text: `Typical (middle) value each month${tr.unit ? " · " + tr.unit : ""}, by ${words(tr.by)}` })),
+          el("span", { class: "chip-accent" }, icon("trend", 14), `Peak ${monthLabel(tr.labels[peak])} · ${fmtNum(tr.values[peak], tr.unit)}`)),
+        el("div", { class: "pad" }, areaChart(tr)))
+        : main && main.chart ? el("div", { class: "card ov-trend" },
+          el("div", { class: "card-head" }, el("div", {}, el("h3", { text: `How ${words(main.name)} is spread` }),
+            el("span", { class: "muted small", text: `Typical ${fmtNum(main.profile.median, main.unit)} · from ${fmtNum(main.profile.min, main.unit)} to ${fmtNum(main.profile.max, main.unit)}` }))),
+          el("div", { class: "pad" }, histogram(main.chart, main.unit, main.profile.median))) : null),
+
+    el("div", { class: "ov-row three" },
+      el("div", { class: "card", id: "notesCard" },
+        el("div", { class: "card-head" }, el("h3", { text: "Needs your attention" }),
+          el("span", { class: `badge ${items.length ? "warn" : "good"}`, text: items.length ? String(items.length) : "All clear" })),
+        items.length ? el("ul", { class: "attn" }, items.map((it) => el("li", {},
+          el("span", { class: `attn-ic ${it.tone}` }, icon(it.ic, 16)),
+          el("div", { class: "attn-tx" }, el("b", { text: it.t }), it.s ? el("span", { text: it.s }) : null),
+          it.btn ? el("button", { class: "btn secondary small", text: it.btn, onclick: it.go }) : null)))
+          : el("div", { class: "empty-note", text: "Nothing waits for you: the file reads cleanly." }),
+        handled.length ? el("details", { class: "handled" }, el("summary", { text: `${plural(handled.length, "thing", "things")} handled automatically` }),
+          el("ul", { class: "notes" }, handled.map(noteItem))) : null),
+      el("div", { class: "stack" },
+        el("div", { class: "card" },
+          el("div", { class: "card-head" }, el("h3", { text: "Column types" }),
+            el("button", { class: "link", text: "View all", onclick: () => go("columns") })),
+          el("div", { class: "pad" }, stackBar(kinds.map(([k, label]) => ({ key: k, label, value: fam[k], unit: fam[k] === 1 ? "column" : "columns", color: famColor(k) })),
+            { onPick: (p) => { S.colFilter = p.key; go("columns"); } }))),
+        asks.length ? el("div", { class: "card ideas-card" },
+          el("div", { class: "ideas-title" }, icon("bulb", 18), "Questions you could ask"),
+          asks.map((a) => el("button", { class: "idea-btn", onclick: () => useAsGoal(a), title: "Use as my goal" }, el("span", { text: a }), icon("chevron", 14)))) : null)),
 
     keys.length ? el("div", {},
       el("div", { class: "section-head" }, el("h3", { text: "Key columns at a glance" }), el("span", { class: "muted small", text: "Point at a chart for numbers · click a card for everything" })),
@@ -799,26 +901,9 @@ function overview() {
 
     columnList(cols),
 
-    asks.length ? el("div", { class: "card" },
-      el("div", { class: "card-head" }, el("h3", { text: "Questions this data could answer" }), el("span", { class: "muted small", text: "Pick one to make it your goal" })),
-      el("div", { class: "pad idea-list" }, asks.map((a) => el("button", { class: "idea", onclick: () => useAsGoal(a) },
-        el("span", { text: a }), el("span", { class: "use", text: "Use as my goal →" }))))) : null,
-
-    el("div", { class: "card", id: "notesCard" },
-      el("div", { class: "card-head" }, el("h3", { text: "What I noticed" }),
-        attn.length ? el("span", { class: "badge warn", text: `${attn.length} need${attn.length === 1 ? "s" : ""} a look` }) : el("span", { class: "badge good", text: "Nothing needs a look" })),
-      attn.length ? el("ul", { class: "notes" }, attn.map(noteItem)) : null,
-      handled.length ? el("details", { class: "handled" }, el("summary", { text: `${plural(handled.length, "thing", "things")} handled automatically` }),
-        el("ul", { class: "notes" }, handled.map(noteItem))) : null,
-      !notes.length ? el("div", { class: "empty-note", text: "Nothing unusual: the file reads cleanly." }) : null),
-
     el("details", { class: "card prose-card" }, el("summary", { text: "Read it as a paragraph" }),
       el("div", { class: "pad" }, el("p", { class: "prose", text: describe(d).join(" ") }),
-        el("div", { class: "muted small", style: "margin-top:8px", text: "Written from the columns themselves, on this computer: it says what the data holds, not what it's for." }))),
-
-    el("div", { class: "next" },
-      el("div", {}, el("div", { class: "t", text: "Next: a few quick questions" }), el("div", { class: "s", text: "Your goal decides what matters; the data can't tell me that." })),
-      el("button", { class: "btn", text: "Answer the questions →", onclick: () => go("questions") })));
+        el("div", { class: "muted small", style: "margin-top:8px", text: "Written from the columns themselves, on this computer: it says what the data holds, not what it's for." }))));
 }
 
 function noteItem([kind, text]) {
