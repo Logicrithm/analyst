@@ -24,7 +24,9 @@ from .explore import _clean_name, make_split, meanings
 from .explore_profile import profile_table
 from .meaning import header_words
 
-MAX_ONEHOT = 15            # more levels than this: how common the level is, instead of one column each
+MAX_ONEHOT = 15            # more levels than this: the level's typical outcome (or, with no outcome, how common it is)
+LEVEL_SMOOTH = 20          # a level with few training rows is pulled toward the overall typical outcome
+LEVEL_FOLDS = 5            # training rows get their level's value from the other folds, never from themselves
 RARE = 0.01                # levels (and options) rarer than this in training fold into "Other" / are dropped
 MISSING_FLAG = 0.05        # a column this empty in training gets an "is missing" yes/no column
 SKEW = 10                  # 99th percentile at least this many times the median: also a log
@@ -50,6 +52,8 @@ class Featured:
     split: dict | None = None
     notes: list[str] = field(default_factory=list)
     cleaned: object = field(default=None, repr=False)
+    replay: pd.DataFrame | None = field(default=None, repr=False)   # the recipe on every row, no out-of-fold values:
+                                                                     # what a check comparing rows must look at
 
 
 def features(path, answers: dict | None = None) -> Featured:
@@ -99,10 +103,12 @@ def plan_columns(frame, means, profile, target, leakage, keep_personal) -> list[
             plan.append({**entry, "use": "left out", "why": "the same value in every row"}); continue
         if distinct >= 0.9 * p["n"]:
             plan.append({**entry, "use": "left out", "why": "almost every row is different: it names rows rather than grouping them"}); continue
-        how = "onehot" if distinct <= MAX_ONEHOT else "frequency"
-        plan.append({**entry, "use": "feature", "how": how,
-                     "why": f"a category with {distinct} kinds: " + ("one yes/no column per kind" if how == "onehot"
-                                                                       else "how common each kind is (too many kinds for one column each)")})
+        how = "onehot" if distinct <= MAX_ONEHOT else "level" if target else "frequency"
+        why = {"onehot": "one yes/no column per kind",
+               "level": "each kind's typical outcome, learned from training rows only (too many kinds for one column "
+                        "each; how common a kind is says nothing about it)",
+               "frequency": "how common each kind is (too many kinds for one column each)"}[how]
+        plan.append({**entry, "use": "feature", "how": how, "why": f"a category with {distinct} kinds: {why}"})
     return plan
 
 
@@ -130,8 +136,42 @@ def _labels(s: pd.Series) -> pd.Series:
     return rel.labels(s.map(lambda v: name(v) if v is not None and not (isinstance(v, float) and v != v) else v))
 
 
-def fit_column(item: dict, s: pd.Series, name: str) -> dict:
+def level_outcome(y: pd.Series) -> np.ndarray | None:
+    """The outcome as numbers a level's typical value is the mean of: the log for positive amounts spread over
+    orders of magnitude, 1/0 for a yes/no answer. None when it is neither (several answers)."""
+    x = rel.numbers(y)
+    if np.isnan(x).all() or set(np.unique(x[~np.isnan(x)])) <= {0.0, 1.0} and str(y.dtype) not in ("Int64", "Float64"):
+        lab = rel.labels(y)
+        kinds = sorted(lab.dropna().unique())
+        if len(kinds) != 2:
+            return None
+        return lab.map({kinds[0]: 0.0, kinds[1]: 1.0}).to_numpy(dtype=float, na_value=np.nan)
+    present = x[~np.isnan(x)]
+    if present.size and present.min() >= 0 and np.quantile(present, 0.99) >= SKEW * max(np.quantile(present, 0.01), 1e-9):
+        return np.log1p(x)
+    return x
+
+
+def fit_level(lab: pd.Series, yv: np.ndarray) -> dict:
+    ok = lab.notna().to_numpy() & ~np.isnan(yv)
+    overall = float(np.mean(yv[ok])) if ok.any() else 0.0
+    g = pd.DataFrame({"k": lab[ok].astype(str).to_numpy(), "y": yv[ok]}).groupby("k")["y"].agg(["sum", "count"])
+    vals = (g["sum"] + LEVEL_SMOOTH * overall) / (g["count"] + LEVEL_SMOOTH)
+    return {"kind": "level", "values": {str(k): round(float(v), 8) for k, v in vals.items()}, "overall": overall,
+            "missing_flag": bool(lab.isna().mean() >= MISSING_FLAG)}
+
+
+def fit_column(item: dict, s: pd.Series, name: str, y: pd.Series | None = None) -> dict:
     how = item["how"]
+    if how == "either":                           # s: the two columns as a frame
+        x = either_values(s, item["from"])
+        return {**_fit_number(x), "kind": "either", "from": item["from"], "missing_flag": False}
+    if how == "level":
+        yv = level_outcome(y) if y is not None else None
+        if yv is None:
+            how = "frequency"                     # no outcome a level can have a typical value of
+        else:
+            return fit_level(_labels(s), yv)
     if how == "number":
         return _fit_number(_num(s))
     if how == "yesno":
@@ -183,8 +223,19 @@ def _apply_number(x: np.ndarray, step: dict, name: str) -> dict:
     return out
 
 
+def either_values(two: pd.DataFrame, cols) -> np.ndarray:
+    a, b = _num(two[cols[0]]), _num(two[cols[1]])
+    return np.where(np.isnan(a), b, a)
+
+
 def apply_column(s: pd.Series, step: dict, name: str) -> dict:
     k = step["kind"]
+    if k == "either":
+        x = either_values(s, step["from"])
+        out = _apply_number(x, {**step, "kind": "number"}, name)
+        out[f"{name}__uses_{fsplit.slug(step['from'][1])}"] = (np.isnan(_num(s[step["from"][0]])) &
+                                                               ~np.isnan(_num(s[step["from"][1]]))).astype(float)
+        return out
     if k == "number":
         return _apply_number(_num(s), step, name)
     if k == "yesno":
@@ -217,6 +268,13 @@ def apply_column(s: pd.Series, step: dict, name: str) -> dict:
         if step.get("missing_flag"):
             out[f"{name}__missing"] = lab.isna().to_numpy(dtype=float)
         return out
+    if k == "level":
+        lab = _labels(s)
+        out = {f"{name}__level": lab.map(lambda v: step["values"].get(str(v), step["overall"]) if v is not None and v == v
+                                          else step["overall"]).to_numpy(dtype=float)}
+        if step.get("missing_flag"):
+            out[f"{name}__missing"] = lab.isna().to_numpy(dtype=float)
+        return out
     if k == "frequency":
         lab = _labels(s)
         out = {f"{name}__freq": lab.map(step["freq"]).fillna(0.0).to_numpy(dtype=float)}
@@ -239,13 +297,17 @@ def apply_column(s: pd.Series, step: dict, name: str) -> dict:
 def fit_recipe(frame: pd.DataFrame, plan: list[dict], train, split=None) -> dict:
     """Fit every feature column on the training rows only. Nothing outside `train` is read."""
     fit_rows = frame.reset_index(drop=True).iloc[np.asarray(train)].reset_index(drop=True)
+    target = next((p["column"] for p in plan if p["use"] == "target"), None)
+    y = fit_rows[target] if target is not None else None
     columns = []
     for item in plan:
         if item["use"] != "feature":
             continue
         name = fsplit.slug(item["column"])
-        columns.append({"column": item["column"], "name": name, "how": item["how"],
-                        "step": fit_column(item, fit_rows[item["column"]], name)})
+        source = fit_rows[item["from"]] if item["how"] == "either" else fit_rows[item["column"]]
+        step = fit_column(item, source, name, y)
+        columns.append({"column": item["column"], "name": name, "how": step["kind"] if step["kind"] in ("level", "frequency")
+                        and item["how"] in ("level", "frequency") else item["how"], "step": step})
     return {"version": 1, "fitted_on": {"rows": int(len(train)), "split": split}, "columns": columns}
 
 
@@ -254,7 +316,8 @@ def apply_recipe(frame: pd.DataFrame, recipe: dict) -> pd.DataFrame:
     frame = frame.reset_index(drop=True)
     cols = {}
     for item in recipe["columns"]:
-        cols.update(apply_column(frame[item["column"]], item["step"], item["name"]))
+        source = frame[item["step"]["from"]] if item["step"]["kind"] == "either" else frame[item["column"]]
+        cols.update(apply_column(source, item["step"], item["name"]))
     return pd.DataFrame(cols, index=frame.index)
 
 
@@ -312,7 +375,7 @@ def single_leaks(frame, plan, target, train) -> list[tuple[str, str]]:
     few = y_lab.nunique() <= 20
     y_num = rel.numbers(y)
     for item in plan:
-        if item["use"] != "feature":
+        if item["use"] != "feature" or item.get("how") == "either":
             continue
         col = item["column"]
         if few:
@@ -336,7 +399,46 @@ def single_leaks(frame, plan, target, train) -> list[tuple[str, str]]:
 
 # ---------------------------------------------------------------- the whole part
 
+def out_of_fold(table: pd.DataFrame, frame: pd.DataFrame, recipe: dict, train, target) -> None:
+    """A level's typical outcome, for a training row, comes from the other folds of training rows: a row that
+    saw its own outcome would teach the model that the level column is better than it is. Held-out and new rows
+    use the recipe's values, fitted on all training rows."""
+    train = np.asarray(train)
+    levels = [c for c in recipe["columns"] if c["step"]["kind"] == "level"]
+    if not levels or len(train) < 2 * LEVEL_FOLDS:
+        return
+    y = level_outcome(frame[target].iloc[train].reset_index(drop=True))
+    if y is None:
+        return
+    rng = np.random.default_rng(rel.SEED)
+    fold = rng.integers(0, LEVEL_FOLDS, size=len(train))
+    for c in levels:
+        lab = _labels(frame[c["column"]].iloc[train].reset_index(drop=True))
+        col = f"{c['name']}__level"
+        vals = table[col].to_numpy(dtype=float).copy()
+        for k in range(LEVEL_FOLDS):
+            inside, other = fold == k, fold != k
+            step = fit_level(lab[other].reset_index(drop=True), y[other])
+            vals[train[inside]] = apply_column(lab[inside].reset_index(drop=True), step, c["name"])[col]
+        table[col] = vals
+
+
+def feature_owners(names, recipe, skip=()) -> dict:
+    """Owner column -> positions of its features among `names`. A feature belongs to the recipe column with the
+    longest matching name ('carpet_area_or_super_area' is not carpet_area's)."""
+    cols = sorted(recipe["columns"], key=lambda c: -len(c["name"]))
+    out = {}
+    for j, n in enumerate(names):
+        c = next((c for c in cols if n == c["name"] or n.startswith(c["name"] + "_")), None)
+        if c is not None and c["column"] not in skip:
+            out.setdefault(c["column"], []).append(j)
+    order = [c["column"] for c in recipe["columns"]]
+    return {k: out[k] for k in order if k in out}
+
+
 def features_cleaned(cleaned) -> Featured:
+    from .screen import screen
+    cleaned = screen(cleaned)            # the same rows the exploration uses (screen.py)
     record = cleaned.intake
     frame = cleaned.frame.reset_index(drop=True)
     means = meanings(cleaned)
@@ -349,6 +451,12 @@ def features_cleaned(cleaned) -> Featured:
     leakage = {_clean_name(cleaned, c) for c in ds.get("leakage_columns", [])} if leak_answer == "yes" else set()
     pii = person.get("pii") or {}
     plan = plan_columns(frame, means, profile, target, leakage, pii.get("handling") == "keep")
+    for a, b in (getattr(cleaned, "screen", None) or {}).get("pairs", []):   # two definitions of one thing
+        used = {p["column"] for p in plan if p["use"] == "feature" and p.get("how") == "number"}
+        if a in used and b in used:
+            plan.append({"column": f"{a} or {b}", "meaning": "measure", "use": "feature", "how": "either", "from": [a, b],
+                         "why": f"{a} and {b} are never filled in the same row (two definitions of one size): one "
+                                f"column with whichever the row has, and a yes/no for which it is"})
 
     notes, split = [], None
     if target:
@@ -372,6 +480,9 @@ def features_cleaned(cleaned) -> Featured:
     recipe = fit_recipe(frame, plan, train, split)
     columns = recipe["columns"]
     table = apply_recipe(frame, recipe)
+    replay = table.copy()
+    if target:
+        out_of_fold(table, frame, recipe, train, target)
 
     if target:                                            # the leak check, on training rows only
         bases = {c["name"]: c["column"] for c in columns if c["how"] == "number"}
@@ -389,5 +500,8 @@ def features_cleaned(cleaned) -> Featured:
             notes.append(f"Held out {col}: {lk['why']}.")
         if leaks:
             table = apply_recipe(frame, recipe)
+            replay = table.copy()
+            out_of_fold(table, frame, recipe, train, target)
     return Featured(table=table, target=None if not target else frame[target], target_name=target, train=np.asarray(train),
-                    test=np.asarray(test), recipe=recipe, plan=plan, split=split, notes=notes, cleaned=cleaned)
+                    test=np.asarray(test), recipe=recipe, plan=plan, split=split, notes=notes, cleaned=cleaned,
+                    replay=replay)

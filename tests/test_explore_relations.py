@@ -175,7 +175,24 @@ def test_the_property_like_table_reports_area_and_price(tmp_path):
     pd.DataFrame({"super_area": typed.round(0), "rooms": rng.integers(1, 5, len(typed)), "price": price.round(-3)}).to_csv(path, index=False)
     e = explore(path, answers={"goal": "What goes with the price?", "target": "price", "pii": "keep"})
     f = next(x for x in e.findings if x["kind"] == "correlation" and set(x["columns"]) == {"super_area", "price"})
-    assert f["reported"] and f["on_ranks"] and "Compared by rank" in f["summary"]
+    assert f["reported"]
+    # the areas typed 1000 times too big are orders of magnitude off the rest: left out before the analysis
+    screen = e.cleaned.screen
+    assert screen["left_out"] >= 30 and any(r["column"] == "super_area" and r["rows"] >= 30 for r in screen["rules"])
+
+
+def test_a_real_but_rare_value_is_not_left_out(tmp_path):
+    """Eight times the usual rain on one day is rare, not impossible: it stays. 1000 times is a typo: it goes."""
+    import pandas as pd
+    from analyst.clean import clean
+    from analyst.screen import screen
+    rng = np.random.default_rng(21)
+    rain = rng.normal(50, 12, 400).clip(5)
+    rain[7], rain[9] = 400, 50_000
+    pd.DataFrame({"day": range(400), "rainfall_mm": rain.round(1), "yield_kg": (200 + rain.clip(0, 100)).round(0)}) \
+        .to_csv(tmp_path / "rain.csv", index=False)
+    s = screen(clean(tmp_path / "rain.csv", answers={"goal": "What goes with yield?", "pii": "keep"})).screen
+    assert s["left_out"] == 1 and s["rules"][0]["column"] == "rainfall_mm"
 
 
 def test_an_open_ended_value_is_a_group_of_that_many_or_more(tmp_path):

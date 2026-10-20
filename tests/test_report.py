@@ -42,7 +42,7 @@ def test_every_number_comes_from_a_record(weak, noise):
 
 
 def test_a_number_that_is_not_in_the_record_is_caught(weak):
-    item = _items(weak, "The model")[1]
+    item = next(it for it in _items(weak, "Can it be predicted") if it["sources"])
     src = item["sources"][-1]
     src["shown"] = src["shown"] + "0"                              # as if the report had misquoted the record
     assert rp.untraced(weak)
@@ -72,14 +72,14 @@ def test_a_randomised_experiment_may_say_caused():
     k = _key("explore", "d06_experiment")
     rep = rp.report(ROOT / "testdata" / "explore" / "files" / k["file"], answers=k["answers"])
     assert rep.records["exploration"]["goal"]["randomised"] and rp.untraced(rep) == []
-    assert any("caused" in it["text"] for it in _items(rep, "What goes with what"))
+    assert any("caused" in it["text"] for it in _items(rep, "Other links in the data"))
 
 
 def test_without_an_outcome_the_report_says_so():
     rep = rp.report(ROOT / "testdata" / "clean" / "files" / "c04_categories.csv", answers={})
     titles = [s["title"] for s in rep.sections]
     assert "Can you trust it" not in titles and rep.verdict is None
-    assert "No outcome was chosen" in _items(rep, "The model")[0]["text"] and rp.untraced(rep) == []
+    assert "No outcome was chosen" in _items(rep, "Can it be predicted")[0]["text"] and rp.untraced(rep) == []
 
 
 def test_one_offline_html_file_and_markdown(weak, tmp_path):
@@ -130,7 +130,7 @@ def test_a_column_that_gives_the_answer_away_is_not_the_answer(tmp_path):
     answer = [it for it in _items(rep, "The answer") if it["kind"] == "finding"]
     assert not [it for it in answer for col in leaks if col.replace("_", " ") in it["text"].lower()]
     assert rp.untraced(rep) == []
-    said = " ".join(it["text"] for it in _items(rep, "What goes with what"))
+    said = " ".join(it["text"] for it in _items(rep, "Other links in the data"))
     assert "gives the answer away" in said
 
 

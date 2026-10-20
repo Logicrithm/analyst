@@ -1,31 +1,44 @@
-"""Part 7: the report. What Parts 1-6 found, in the order an analyst's report has, in plain words.
+"""Part 7: the report. What the parts found, in the order an analyst's report has, in plain words.
 
-    rep = report(path, answers={...})                              # Parts 1-6 first, then this
+    rep = report(path, answers={...})                              # every part first, then this
     rep = build_report(records)                                    # from the parts' records
     to_markdown(rep), to_html(rep)                                 # report.md, report.html (one file, offline)
 
+The order is the one a reader needs: the answer first; whether the data is fit to use; what matters most;
+fair comparisons (each kind compared with rows of the same main group and size, next to the raw gap a simple
+comparison shows); whether it can be predicted, against the best simple rule as well as a plain guess; whether
+to trust it; the limits. The details (every cleaning step, every link tested) come last.
+
 Nothing is analysed here. Every number is read from a part's record (the same dicts saved as intake.json,
-cleaning.json, exploration.json, features.json, model.json, review.json) and each statement keeps where it came
-from, so a test can check every figure. Sentences the parts already wrote (a finding's summary, a check's words)
-are quoted as they are. No AI writes the report.
+cleaning.json, exploration.json, features.json, model.json, review.json, and the screen and drivers records)
+and each statement keeps where it came from, so a test can check every figure. No AI writes the report.
 """
 from __future__ import annotations
 
 import html
 import json
-import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-SCHEMA_VERSION = 1
-MAX_FINDINGS = 8
+SCHEMA_VERSION = 2
+MAX_FINDINGS = 5
 MAX_HELD = 5
 MAX_QUESTIONS = 5
+MAX_EXPLAINED = 6
+MAX_EFFECTS = 10
+TOP_GROUPS, BOTTOM_GROUPS = 5, 3
+MIN_EFFECT_ROWS = 30
 KINDS = {"cross_sectional": "a snapshot: each row is one thing, seen once", "time_series": "a series over time",
          "panel": "several things, each followed over time", "event_log": "a log of events",
          "experiment": "an experiment: groups given different treatments", "aggregated": "a summary table"}
 VERDICT_TONE = {"ready to use": "good", "use with care": "warn", "don't use yet": "bad"}
+PLAIN_MODELS = {"straight-line model (ridge)": "a straight-line model",
+                "straight-line model (logistic)": "a straight-line model",
+                "random forest": "a random forest (many decision trees, averaged)",
+                "gradient boosting": "gradient boosting (decision trees, each fixing the last one's misses)",
+                "gradient boosting, slower and steadier": "gradient boosting (decision trees, each fixing the last "
+                                                          "one's misses)"}
 
 
 @dataclass
@@ -54,6 +67,10 @@ def money(v):
     return f"₹{v:,.0f}"
 
 
+def _sign(v):
+    return "+" if v > 0 else "−" if v < 0 else ""
+
+
 FORMATS = {
     "count": lambda v: f"{int(v):,}",
     "pct": lambda v: f"{100 * v:.0f}%",
@@ -61,6 +78,13 @@ FORMATS = {
     "num": lambda v: f"{v:,.0f}" if abs(v) >= 100 else f"{v:,.2f}",
     "money": money,
     "text": lambda v: str(v),
+    "signed": lambda v: f"{_sign(v)}{abs(v):.1f}%",                 # an effect already in percent
+    "points": lambda v: f"{_sign(v)}{abs(v):.1f} points",           # an effect in percentage points
+    "signed_num": lambda v: f"{_sign(v)}{abs(v):,.0f}" if abs(v) >= 100 else f"{_sign(v)}{abs(v):,.2f}",
+    "signed_money": lambda v: f"{_sign(v)}{money(abs(v))}",
+    "times": lambda v: f"{v:.1f}×",
+    "times2": lambda v: f"{v:.2f}×",
+    "val": lambda v: f"{v:.0f}" if 100 <= abs(v) < 10000 else f"{v:,.0f}" if abs(v) >= 10000 else f"{v:.3g}",
 }
 
 
@@ -78,6 +102,13 @@ class Statement:
         shown = FORMATS[fmt](resolve(self.records, part, path))
         self.parts.append(shown)
         self.sources.append({"part": part, "path": path, "format": fmt, "shown": shown})
+        return self
+
+    def name(self, part, path):
+        """A column or group name as people read it ('amount_in_rupees' -> 'amount in rupees')."""
+        shown = _readable(resolve(self.records, part, path))
+        self.parts.append(shown)
+        self.sources.append({"part": part, "path": path, "format": "name", "shown": shown})
         return self
 
     def length(self, part, path):
@@ -100,11 +131,48 @@ class Statement:
         return {"text": "".join(self.parts), "sources": self.sources, "kind": self.kind}
 
 
+def _readable(v) -> str:
+    return re.sub(r"_+", " ", str(v)).strip()
+
+
 def _unit_format(records, column):
     for c in (records.get("cleaning") or {}).get("table", {}).get("columns", []):
         if c["name"] == column and c.get("unit") == "INR":
             return "money"
     return "num"
+
+
+def _effect_format(D) -> str:
+    return {"log": "signed", "yes/no": "points"}.get(D["scale"], "signed_money" if D.get("unit") == "INR" else "signed_num")
+
+
+def _value_format(D) -> str:
+    return "pct" if D["scale"] == "yes/no" else "money" if D.get("unit") == "INR" else "num"
+
+
+def _shown_effects(D) -> list[int]:
+    """Kinds worth showing: real kinds (not 'other' or 'not given') with enough rows, clear ones first."""
+    out = [i for i, e in enumerate(D.get("effects", [])) if e["kind"] == "category"
+           and e["level"] not in ("other", "not given") and e.get("rows", 0) >= MIN_EFFECT_ROWS]
+    return sorted(out, key=lambda i: (not D["effects"][i]["clear"], -abs(D["effects"][i]["fair"])))
+
+
+def _held_for_groups(D) -> str:
+    return "the same size, every other column held equal" if D.get("size") else "every other column held equal"
+
+
+def _typical_word(D) -> str:
+    return "The share with " if D["scale"] == "yes/no" else "Typical "
+
+
+def _held_equal(D) -> str:
+    """What a fair comparison holds equal, in words."""
+    bits = []
+    if D.get("main"):
+        bits.append(f"the same {_readable(D['main'])}")
+    if D.get("size"):
+        bits.append("the same size")
+    return " and ".join(bits) if bits else "everything else equal"
 
 
 # ---------------------------------------------------------------- the sections
@@ -115,24 +183,165 @@ def _leaks(R) -> set:
     return {p["column"] for p in plan if p.get("use") == "left out" and "leak" in str(p.get("why", "")).lower()}
 
 
+def _matters(R, kind="finding") -> list[dict]:
+    """How much the strongest columns explain, alone and together."""
+    D = R.get("drivers")
+    if not D or not D.get("explained"):
+        return []
+    top = [i for i, e in enumerate(D["explained"][:2]) if e["share"] >= 0.01]
+    if not top:
+        return [Statement(R, kind).say("No single column explains much of ").name("drivers", "target")
+                .say(" on its own.").done()]
+    st = Statement(R, kind).say("What matters most: ")
+    for k, i in enumerate(top):
+        if k == 0:
+            st.name("drivers", f"explained.{i}.column").say(" alone explains ") \
+                .fact("drivers", f"explained.{i}.share", "pct").say(" of the ups and downs in ").name("drivers", "target")
+        else:
+            st.say("; ").name("drivers", f"explained.{i}.column").say(" alone, ").fact("drivers", f"explained.{i}.share", "pct")
+    if D.get("together") is not None:
+        st.say(". ").name("drivers", "main").say(" and ").name("drivers", "size").say(" together explain ") \
+            .fact("drivers", "together", "pct")
+    return [st.say(".").done()]
+
+
+def _group_line(R, kind="finding") -> list[dict]:
+    D = R.get("drivers") or {}
+    g = D.get("groups")
+    if not g or (g["by"] != "fair" and not g.get("ratio")):
+        return []
+    hi, lo = 0, len(g["rows"]) - 1
+    if g["by"] == "rate":
+        fmt = "money" if D.get("unit") == "INR" else "num"
+        return [Statement(R, kind).name("drivers", "target").say(" per ").name("drivers", "groups.rate_basis")
+                .say(" is ").fact("drivers", "groups.ratio", "times").say(" as high in ").name("drivers", f"groups.rows.{hi}.group")
+                .say(" (").fact("drivers", f"groups.rows.{hi}.rate", fmt).say(") as in ").name("drivers", f"groups.rows.{lo}.group")
+                .say(" (").fact("drivers", f"groups.rows.{lo}.rate", fmt).say("), the highest and lowest of ")
+                .length("drivers", "groups.rows").say(" ").name("drivers", "groups.column").say(" groups.").done()]
+    if g["by"] == "fair":
+        fmt = _effect_format(D)
+        rows = g["rows"]
+        ref = next(i for i, r in enumerate(rows) if r.get("reference"))
+        st = Statement(R, kind).say("Compared with ").name("drivers", f"groups.rows.{ref}.group") \
+            .say(" at the same size" if D.get("size") else "").say(", with every other column held equal, ") \
+            .name("drivers", "target").say(" is ")
+        ends = [i for i in (0, len(rows) - 1) if i != ref]
+        for k, i in enumerate(ends):
+            st.say(" and " if k else "").fact("drivers", f"groups.rows.{i}.fair", fmt).say(" in ") \
+                .name("drivers", f"groups.rows.{i}.group").say(" (95% range ").fact("drivers", f"groups.rows.{i}.low", fmt) \
+                .say(" to ").fact("drivers", f"groups.rows.{i}.high", fmt) \
+                .say(": not a clear difference)" if rows[i]["low"] <= 0 <= rows[i]["high"] else ")")
+        return [st.say(", among ").length("drivers", "groups.rows").say(" ").name("drivers", "groups.column")
+                .say(" groups.").done()]
+    fmt = _value_format(D)
+    return [Statement(R, kind).say(_typical_word(D)).name("drivers", "target").say(" is highest in ")
+            .name("drivers", f"groups.rows.{hi}.group").say(" (").fact("drivers", f"groups.rows.{hi}.typical", fmt)
+            .say(") and lowest in ").name("drivers", f"groups.rows.{lo}.group").say(" (")
+            .fact("drivers", f"groups.rows.{lo}.typical", fmt).say("), among ").length("drivers", "groups.rows")
+            .say(" ").name("drivers", "groups.column").say(" groups.").done()]
+
+
+def _effect_line(R, i, kind) -> dict:
+    D = R["drivers"]
+    e = D["effects"][i]
+    fmt = _effect_format(D)
+    st = Statement(R, kind).say("At ").say(_held_equal(D)).say(", ").name("drivers", f"effects.{i}.column").say(" ") \
+        .name("drivers", f"effects.{i}.level").say(" goes with ").fact("drivers", f"effects.{i}.fair", fmt) \
+        .say(" in ").name("drivers", "target").say(" compared with ").name("drivers", f"effects.{i}.reference") \
+        .say(" (95% range ").fact("drivers", f"effects.{i}.low", fmt).say(" to ").fact("drivers", f"effects.{i}.high", fmt).say(")")
+    if not e["clear"]:
+        st.say(": not a clear difference")
+    if e.get("raw") is not None:
+        st.say("; a simple comparison shows ").fact("drivers", f"effects.{i}.raw", fmt)
+        if e.get("misleading"):
+            st.say(", which mostly comes from ").say(_held_equal(D).replace("the same ", "") + " instead")
+    return st.say(".").done()
+
+
+def _prediction_line(R) -> list[dict]:
+    m = R.get("model")
+    if not m:
+        return []
+    out = []
+    rule = m.get("rule")
+    t = m["test"]
+    if m["task"] == "regression" and "pct" in t:
+        st = Statement(R, "model").say("Prediction: on rows it never saw, the model's typical miss is ") \
+            .fact("model", "test.pct.value", "pct")
+        if "within20" in t:
+            st.say(", and ").fact("model", "test.within20.value", "pct").say(" of its predictions are within 20%")
+        if rule and "pct" in rule["test"]:
+            st.say(". The best simple rule (").fact("model", "rule.rule", "text").say(") misses by ") \
+                .fact("model", "rule.test.pct", "pct")
+        st.say("; guessing the typical value misses by ").fact("model", "baseline_test.pct", "pct").say(".")
+        out.append(st.done())
+    elif m["task"] == "regression":
+        fmt = _unit_format(R, m["target"])
+        st = Statement(R, "model").say("Prediction: on rows it never saw, the model is off by ") \
+            .fact("model", "test.mae.value", fmt).say(" on average")
+        if rule and "mae" in rule["test"]:
+            st.say(", against ").fact("model", "rule.test.mae", fmt).say(" for the best simple rule (") \
+                .fact("model", "rule.rule", "text").say(")")
+        out.append(st.say(" and ").fact("model", "baseline_test.mae", fmt).say(" for guessing the average.").done())
+    else:
+        st = Statement(R, "model").say("Prediction: on rows it never saw, the model gets ") \
+            .fact("model", "test.balanced_accuracy.value", "pct").say(" right (balanced across the answers)")
+        if rule and "balanced_accuracy" in rule["test"]:
+            st.say(", against ").fact("model", "rule.test.balanced_accuracy", "pct").say(" for the best simple rule (") \
+                .fact("model", "rule.rule", "text").say(")")
+        out.append(st.say(" and ").fact("model", "baseline_test.balanced_accuracy", "pct")
+                   .say(" for guessing the most common answer.").done())
+    if not m["beats_baseline"]:
+        out.append(Statement(R, "problem").say("The model is not clearly better than guessing: its predictions "
+                                               "should not be used.").done())
+    elif rule and _rule_wins(m):
+        out.append(Statement(R, "caution").say("The model is no better than the simple rule: use the rule, it is "
+                                               "easier to explain and check.").done())
+    return out
+
+
+def _rule_wins(m) -> bool:
+    rule = m.get("rule") or {}
+    t, r = m["test"], rule.get("test", {})
+    if "pct" in t and "pct" in r:
+        return r["pct"] <= t["pct"]["value"]
+    if "mae" in t and "mae" in r:
+        return r["mae"] <= t["mae"]["value"]
+    if "balanced_accuracy" in t and "balanced_accuracy" in r:
+        return r["balanced_accuracy"] >= t["balanced_accuracy"]["value"]
+    return False
+
+
 def _answer(R) -> list[dict]:
     out = []
     person = R["intake"]["person"]
     if person.get("goal"):
         out.append(Statement(R, "goal").say("The question: ").fact("intake", "person.goal", "text").done())
-    leaks = _leaks(R)
-    found = [i for i, f in enumerate(R["exploration"]["findings"]) if f["reported"] and not set(f["columns"]) & leaks] \
-        if R.get("exploration") else []
-    goal_first = sorted(found, key=lambda i: not R["exploration"]["findings"][i]["about_goal"])[:3]
-    for i in goal_first:
-        out.append(Statement(R, "finding").fact("exploration", f"findings.{i}.headline", "text").say(".").done())
-    if R.get("exploration") and not found:
-        out.append(Statement(R).say("No relationship was clear enough to report.").done())
-    if R.get("model"):
-        out.append(Statement(R, "model").fact("model", "headline", "text").done())
-        if not R["model"]["beats_baseline"]:
-            out.append(Statement(R, "problem").say("The model is not clearly better than guessing: its predictions "
-                                                   "should not be used.").done())
+    D = R.get("drivers")
+    out += _matters(R)
+    out += _group_line(R)
+    if D:
+        shown = _shown_effects(D)
+        clear = [i for i in shown if D["effects"][i]["clear"] and not D["effects"][i].get("misleading")][:2]
+        for i in clear:
+            out.append(_effect_line(R, i, "finding"))
+        tricky = sorted([i for i in shown if D["effects"][i].get("misleading")],
+                        key=lambda i: -abs(D["effects"][i]["raw"] or 0))[:1]
+        for i in tricky:
+            out.append(_effect_line(R, i, "finding"))
+    elif not R.get("model") and not (R.get("features") or {}).get("target"):
+        out.append(Statement(R, "open").say("No outcome was chosen. Say which column matters most to you (a price, "
+                                            "sales, a yes/no result) in 'Your answers': the report then says what goes "
+                                            "with it, compares groups fairly and tests whether it can be predicted. "
+                                            "Until then, these are the strongest plain links in the file:").done())
+    if not D and R.get("exploration"):             # no outcome to explain: the exploration's own findings
+        leaks = _leaks(R)
+        found = [i for i, f in enumerate(R["exploration"]["findings"]) if f["reported"] and not set(f["columns"]) & leaks]
+        for i in sorted(found, key=lambda i: not R["exploration"]["findings"][i]["about_goal"])[:3]:
+            out.append(Statement(R, "finding").fact("exploration", f"findings.{i}.headline", "text").say(".").done())
+        if not found:
+            out.append(Statement(R).say("No relationship was clear enough to report.").done())
+    out += _prediction_line(R)
     if R.get("review"):
         out.append(Statement(R, R["review"]["verdict"]).say("Can you trust it: ").fact("review", "verdict", "text")
                    .say(". ").fact("review", "headline", "text").done())
@@ -156,73 +365,131 @@ def _data(R) -> list[dict]:
         out.append(Statement(R).say("Kind of data: " + KINDS[d["kind"]] + ".").done())
     if d.get("time_column"):
         out.append(Statement(R).say("Dated by ").fact("intake", "dataset.time_column", "text").say(".").done())
-    if d.get("key"):
-        out.append(Statement(R).say("Each row is told apart by ").fact("intake", "dataset.key.0", "text").say(".").done())
-    if R.get("cleaning"):
-        t = R["cleaning"]["table"]
+    c = R.get("cleaning")
+    if c:
+        for i, s in enumerate(c["steps"]):
+            if s.get("step") == "duplicates" and s.get("done") and s.get("removed_rows"):
+                out.append(Statement(R, "caution").length("cleaning", f"steps.{i}.removed_rows")
+                           .say(" rows were exact copies of another row and were removed (each one is kept in "
+                                "cleaning.json).").done())
+    S = R.get("screen")
+    if S:
+        if S["left_out"]:
+            out.append(Statement(R, "caution").fact("screen", "left_out", "count")
+                       .say(" rows were left out of the analysis because a value in them cannot be right (they stay in "
+                            "the cleaned files):").done())
+            for i, r in enumerate(S["rules"]):
+                if not r["rows"]:
+                    continue
+                st = Statement(R, "detail").fact("screen", f"rules.{i}.rows", "count").say(" rows with ") \
+                    .fact("screen", f"rules.{i}.why", "text")
+                if r.get("examples"):
+                    st.say(", such as ")
+                    for k in range(len(r["examples"])):
+                        st.say(", " if k else "").fact("screen", f"rules.{i}.examples.{k}", "text")
+                out.append(st.say(".").done())
+        for i, r in enumerate(S["rules"]):
+            if r.get("skipped"):
+                out.append(Statement(R, "detail").name("screen", f"rules.{i}.column").say(": ")
+                           .fact("screen", f"rules.{i}.why", "text").say(".").done())
+        for k in range(len(S.get("notes", []))):
+            out.append(Statement(R, "caution").say("Note: ").fact("screen", f"notes.{k}", "text").say(".").done())
+        out.append(Statement(R).say("Used for the analysis: ").fact("screen", "rows_after", "count").say(" rows.").done())
+    elif c:
         out.append(Statement(R).say("After cleaning: ").fact("cleaning", "table.n_rows", "count").say(" rows, ")
                    .fact("cleaning", "table.n_columns", "count").say(" columns.").done())
-        gaps = [i for i, c in enumerate(t["columns"]) if c["missing"]]
+    if c:
+        t = c["table"]
+        gaps = [i for i, col in enumerate(t["columns"]) if col["missing"]]
         if gaps:
             worst = max(gaps, key=lambda i: t["columns"][i]["missing"])
             out.append(Statement(R).say("Most gaps: ").fact("cleaning", f"table.columns.{worst}.name", "text")
                        .say(", empty in ").fact("cleaning", f"table.columns.{worst}.missing", "count").say(" rows.").done())
+        if c["open_questions"]:
+            out.append(Statement(R, "open").fact("cleaning", "counts.not_confirmed", "count")
+                       .say(" cleaning questions were left at their suggestion; they are listed under "
+                            "'What was done to it'.").done())
     return out
 
 
-def _done(R) -> list[dict]:
-    c = R.get("cleaning")
-    if not c:
+def _what_matters(R) -> list[dict]:
+    D = R.get("drivers")
+    if not D:
         return []
-    out = [Statement(R).fact("cleaning", "counts.changes", "count").say(" values were changed to a clean form "
-           "(every change is listed in changes.csv, with the value before and after).").done()
-           if c["counts"]["changes"] else Statement(R).say("No values needed changing.").done()]
-    for i, s in enumerate(c["steps"]):
-        if s.get("step") == "duplicates" and s.get("done") and s.get("removed_rows"):
-            out.append(Statement(R).length("cleaning", f"steps.{i}.removed_rows")
-                       .say(" repeated rows were removed (each one is kept in cleaning.json).").done())
-        elif s.get("step") == "personal" and s.get("columns"):
-            out.append(Statement(R).say("Personal information was hidden: ").fact("cleaning", f"steps.{i}.why", "text")
-                       .say(".").done())
-    if c["counts"]["proposals"]:
-        out.append(Statement(R).fact("cleaning", "counts.applied", "count").say(" of ")
-                   .fact("cleaning", "counts.proposals", "count")
-                   .say(" suggested fixes that need a person's judgement were applied, with a yes.").done())
-    if c["counts"]["flags"]:
-        out.append(Statement(R).fact("cleaning", "counts.flags", "count")
-                   .say(" unusual values were flagged and left as they are.").done())
-    for i, q in enumerate(c["open_questions"][:MAX_QUESTIONS]):
-        out.append(Statement(R, "open").say("Left at its default, not confirmed: ")
-                   .fact("cleaning", f"open_questions.{i}.question", "text").done())
+    out = [Statement(R).say("How much of the ups and downs in ").name("drivers", "target")
+           .say(" each column explains on its own, measured on rows its summary did not see:").done()]
+    for i, e in enumerate(D["explained"][:MAX_EXPLAINED]):
+        out.append(Statement(R, "detail").name("drivers", f"explained.{i}.column").say(": ")
+                   .fact("drivers", f"explained.{i}.share", "pct").done())
+    if D.get("combined"):
+        out.append(Statement(R, "caution").name("drivers", "combined.from.0").say(" and ")
+                   .name("drivers", "combined.from.1").say(" were taken together as one size: each row gives one of them.")
+                   .done())
+    if D.get("together") is not None:
+        out.append(Statement(R, "finding").name("drivers", "main").say(" and ").name("drivers", "size")
+                   .say(" together explain ").fact("drivers", "together", "pct").say("; every column together, ")
+                   .fact("drivers", "all_together", "pct").say(".").done())
+    else:
+        out.append(Statement(R, "finding").say("Every column together explains ").fact("drivers", "all_together", "pct")
+                   .say(".").done())
+    out += _group_line(R, "finding")
+    for i, r in enumerate(D.get("redundant") or []):
+        out.append(Statement(R, "detail").name("drivers", f"redundant.{i}.column").say(" is not counted on its own: ")
+                   .name("drivers", f"redundant.{i}.said_by").say(" already says it for ")
+                   .fact("drivers", f"redundant.{i}.share", "pct").say(" of rows.").done())
+    g = D.get("groups")
+    if g and g["by"] == "fair":
+        efmt, vfmt = _effect_format(D), _value_format(D)
+        for i, r in enumerate(g["rows"]):
+            st = Statement(R, "detail").name("drivers", f"groups.rows.{i}.group").say(": ")
+            if r.get("reference"):
+                st.say("the one compared with")
+            else:
+                st.fact("drivers", f"groups.rows.{i}.fair", efmt)
+            out.append(st.say(" (typical ").fact("drivers", f"groups.rows.{i}.typical", vfmt).say(", ")
+                       .fact("drivers", f"groups.rows.{i}.rows", "count").say(" rows)").done())
+        g = None
+    if g:
+        key, fmt = ("rate", "money" if D.get("unit") == "INR" else "num") if g["by"] == "rate" else ("typical", _value_format(D))
+        n = len(g["rows"])
+        picks = list(range(min(TOP_GROUPS, n))) + [i for i in range(max(n - BOTTOM_GROUPS, TOP_GROUPS), n)]
+        for i in picks:
+            out.append(Statement(R, "detail").name("drivers", f"groups.rows.{i}.group").say(": ")
+                       .fact("drivers", f"groups.rows.{i}.{key}", fmt).say(" (")
+                       .fact("drivers", f"groups.rows.{i}.{'rate_rows' if key == 'rate' else 'rows'}", "count")
+                       .say(" rows)").done())
+        if g.get("small_groups_left_out"):
+            out.append(Statement(R, "detail").fact("drivers", "groups.small_groups_left_out", "count")
+                       .say(" smaller groups (under 30 rows) are not shown: their numbers would be rough.").done())
     return out
 
 
-def _findings(R) -> list[dict]:
-    e = R.get("exploration")
-    if not e:
+def _fair(R) -> list[dict]:
+    D = R.get("drivers")
+    if not D or not D.get("effects"):
         return []
-    out = [Statement(R).fact("exploration", "tests", "count").say(" comparisons were run; ")
-           .count("exploration", "findings", "reported").say(" were clear enough to report (each one survives the "
-           "false discovery rate and checks for a few extreme rows, a third column explaining it away, and groups "
-           "that reverse it).").done()]
-    leaks = _leaks(R)
-    found = [i for i, f in enumerate(e["findings"]) if f["reported"]]
-    found = sorted(found, key=lambda i: (bool(set(e["findings"][i]["columns"]) & leaks),
-                                         not e["findings"][i]["about_goal"]))[:MAX_FINDINGS]
-    for i in found:
-        st = Statement(R, "finding").fact("exploration", f"findings.{i}.headline", "text").say(". ")\
-            .fact("exploration", f"findings.{i}.summary", "text")
-        for col in sorted(set(e["findings"][i]["columns"]) & leaks):
-            st.say(" Note: ").fact("exploration", f"findings.{i}.columns.{e['findings'][i]['columns'].index(col)}", "text")\
-                .say(" gives the answer away (it is worked out from the outcome, or recorded after it), so the model "
-                     "leaves it out and this link is no surprise.")
-        for k in range(len(e["findings"][i]["notes"])):
-            st.say(" Note: ").fact("exploration", f"findings.{i}.notes.{k}", "text")
-        out.append(st.done())
-    held = [i for i, f in enumerate(e["findings"]) if not f["reported"] and f["about_goal"]][:MAX_HELD]
-    for i in held:
-        out.append(Statement(R, "held").say("Held back: ").fact("exploration", f"findings.{i}.headline", "text")
-                   .say(". Why: ").fact("exploration", f"findings.{i}.why_not", "text").done())
+    out = [Statement(R).say("A simple comparison of two kinds mixes in everything else that differs between them. "
+                            "Here each kind is compared with the most common kind at " + _held_equal(D)
+                            + ", with every other column held equal too. These are links, not proof of cause.").done()]
+    for i, e in enumerate(D["effects"]):
+        if e["kind"] == "size":
+            out.append(Statement(R, "finding").say("Doubling ").name("drivers", f"effects.{i}.column").say(" goes with ")
+                       .fact("drivers", f"effects.{i}.double", "times2").say(" the ").name("drivers", "target")
+                       .say(" (95% range ").fact("drivers", f"effects.{i}.low", "times2").say(" to ")
+                       .fact("drivers", f"effects.{i}.high", "times2").say(")").say(", at the same "
+                       + _readable(D["main"]) if D.get("main") else "").say(".").done())
+    for i in _shown_effects(D)[:MAX_EFFECTS]:
+        e = D["effects"][i]
+        out.append(_effect_line(R, i, "finding" if e["clear"] else "held"))
+    fmt = _effect_format(D)
+    for i, e in enumerate(D["effects"]):
+        if e["kind"] == "number" and e["clear"]:
+            out.append(Statement(R, "finding").say("At " + _held_equal(D) + ", going from ")
+                       .fact("drivers", f"effects.{i}.from", "val").say(" to ").fact("drivers", f"effects.{i}.to", "val")
+                       .say(" ").name("drivers", f"effects.{i}.column").say(" (a typical low and high value) goes with ")
+                       .fact("drivers", f"effects.{i}.fair", fmt).say(" in ").name("drivers", "target").say(" (95% range ")
+                       .fact("drivers", f"effects.{i}.low", fmt).say(" to ").fact("drivers", f"effects.{i}.high", fmt)
+                       .say(").").done())
     return out
 
 
@@ -233,20 +500,30 @@ def _model(R) -> list[dict]:
                "to get one.")
         return [Statement(R).say(why).done()]
     fmt = _unit_format(R, m["target"])
-    out = [Statement(R, "model").fact("model", "headline", "text").done(),
-           Statement(R).say("Chosen: ").fact("model", "chosen", "text").say(", trained on ")
-           .fact("model", "trained_on_rows", "count").say(" rows and tested once on ")
-           .fact("model", "held_out_rows", "count").say(" rows it never saw.").done()]
+    out = _prediction_line(R)
+    chosen = m["chosen"]
+    plain = PLAIN_MODELS.get(chosen.replace(", on the log of the target", ""), chosen)
+    split = m.get("split") or {}
+    out.append(Statement(R).say("The model: " + plain + (", fitted on the log scale" if "log of the target" in chosen else "")
+                            + "; trained on ").fact("model", "trained_on_rows", "count").say(" rows and tested once on ")
+               .fact("model", "held_out_rows", "count").say(" rows it never saw"
+                    + (" (copies of the same row were kept on one side)" if "near-copies" in str(split.get("method")) else "")
+                    + ".").done())
     t = m["test"]
     if m["task"] == "regression":
         st = Statement(R).say("Average miss: ").fact("model", "test.mae.value", fmt)
         if t["mae"].get("ci") and t["mae"]["ci"][0] is not None:
             st.say(" (likely between ").fact("model", "test.mae.ci.0", fmt).say(" and ").fact("model", "test.mae.ci.1", fmt).say(")")
-        st.say("; guessing the average would miss by ").fact("model", "baseline_test.mae", fmt).say(".")
+        if m.get("rule") and "mae" in m["rule"]["test"]:
+            st.say("; the simple rule: ").fact("model", "rule.test.mae", fmt)
+        st.say("; guessing the average: ").fact("model", "baseline_test.mae", fmt).say(".")
         out.append(st.done())
-        if "pct" in t:
-            out.append(Statement(R).say("Typical miss as a share of the value: ").fact("model", "test.pct.value", "pct")
-                       .say(" (half the predictions are closer than this).").done())
+        if "r2" in t:
+            st = Statement(R).say("Share of the ups and downs it explains on unseen rows (R squared): ") \
+                .fact("model", "test.r2.value", "pct")
+            if m.get("rule") and "r2" in m["rule"]["test"]:
+                st.say("; the simple rule: ").fact("model", "rule.test.r2", "pct")
+            out.append(st.say(".").done())
     elif "auc" in t:
         st = Statement(R).say("Ranking skill (how often it rates a real 'yes' above a real 'no'; a coin toss scores "
                               "one half, perfect is one): ").fact("model", "test.auc.value", "num")
@@ -257,7 +534,7 @@ def _model(R) -> list[dict]:
     if drivers:
         st = Statement(R, "drivers").say("What the predictions lean on: ")
         for k, i in enumerate(drivers[:6]):
-            st.say(", " if k else "").fact("model", f"importance.{i}.column", "text").say(" ")\
+            st.say(", " if k else "").name("model", f"importance.{i}.column").say(" ")\
                 .fact("model", f"importance.{i}.share", "pct")
         out.append(st.say(". This is what the model relies on, not proof that changing it would change the outcome.").done())
     for k in range(len(m["notes"])):
@@ -285,6 +562,64 @@ def _trust(R) -> list[dict]:
     return out
 
 
+def _links(R) -> list[dict]:
+    """The exploration's links: plain two-column comparisons, before anything is held equal."""
+    e = R.get("exploration")
+    if not e:
+        return []
+    out = [Statement(R).fact("exploration", "tests", "count").say(" two-column comparisons were run; ")
+           .count("exploration", "findings", "reported").say(" were clear enough to report (each one survives the "
+           "false discovery rate and checks for a few extreme rows, a third column explaining it away, and groups "
+           "that reverse it)." + (" They compare two columns at a time; the fair comparisons above hold the rest "
+                                  "equal and come first." if R.get("drivers") else "")).done()]
+    leaks = _leaks(R)
+    found = [i for i, f in enumerate(e["findings"]) if f["reported"]]
+    found = sorted(found, key=lambda i: (bool(set(e["findings"][i]["columns"]) & leaks),
+                                         not e["findings"][i]["about_goal"]))[:MAX_FINDINGS]
+    for i in found:
+        st = Statement(R, "finding").fact("exploration", f"findings.{i}.headline", "text").say(". ")\
+            .fact("exploration", f"findings.{i}.summary", "text")
+        for col in sorted(set(e["findings"][i]["columns"]) & leaks):
+            st.say(" Note: ").fact("exploration", f"findings.{i}.columns.{e['findings'][i]['columns'].index(col)}", "text")\
+                .say(" gives the answer away (it is worked out from the outcome, or recorded after it), so the model "
+                     "leaves it out and this link is no surprise.")
+        for k in range(len(e["findings"][i]["notes"])):
+            st.say(" Note: ").fact("exploration", f"findings.{i}.notes.{k}", "text")
+        out.append(st.done())
+    held = [i for i, f in enumerate(e["findings"]) if not f["reported"] and f["about_goal"]][:MAX_HELD]
+    for i in held:
+        out.append(Statement(R, "held").say("Held back: ").fact("exploration", f"findings.{i}.headline", "text")
+                   .say(". Why: ").fact("exploration", f"findings.{i}.why_not", "text").done())
+    return out
+
+
+def _done(R) -> list[dict]:
+    c = R.get("cleaning")
+    if not c:
+        return []
+    out = [Statement(R).fact("cleaning", "counts.changes", "count").say(" values were changed to a clean form "
+           "(every change is listed in changes.csv, with the value before and after).").done()
+           if c["counts"]["changes"] else Statement(R).say("No values needed changing.").done()]
+    for i, s in enumerate(c["steps"]):
+        if s.get("step") == "duplicates" and s.get("done") and s.get("removed_rows"):
+            out.append(Statement(R).length("cleaning", f"steps.{i}.removed_rows")
+                       .say(" repeated rows were removed (each one is kept in cleaning.json).").done())
+        elif s.get("step") == "personal" and s.get("columns"):
+            out.append(Statement(R).say("Personal information was hidden: ").fact("cleaning", f"steps.{i}.why", "text")
+                       .say(".").done())
+    if c["counts"]["proposals"]:
+        out.append(Statement(R).fact("cleaning", "counts.applied", "count").say(" of ")
+                   .fact("cleaning", "counts.proposals", "count")
+                   .say(" suggested fixes that need a person's judgement were applied, with a yes.").done())
+    if c["counts"]["flags"]:
+        out.append(Statement(R).fact("cleaning", "counts.flags", "count")
+                   .say(" unusual values were flagged in the cleaned files and left as they are.").done())
+    for i, q in enumerate(c["open_questions"][:MAX_QUESTIONS]):
+        out.append(Statement(R, "open").say("Left at its default, not confirmed: ")
+                   .fact("cleaning", f"open_questions.{i}.question", "text").done())
+    return out
+
+
 def _limits(R) -> list[dict]:
     out = []
     goal = (R.get("exploration") or {}).get("goal") or {}
@@ -293,15 +628,18 @@ def _limits(R) -> list[dict]:
                                     "speak of cause. Nothing else in this report can.").done())
     else:
         out.append(Statement(R).say("These are links in the data, not proof of cause: something not recorded may "
-                                    "drive both sides. Only a randomised experiment can show cause.").done())
+                                    "be behind both sides. Only a randomised experiment can show cause.").done())
     if goal.get("not_randomised"):
         out.append(Statement(R, "caution").fact("exploration", "goal.not_randomised", "text").say(".").done())
+    if (R["intake"]["person"].get("population") or "") != "all":
+        out.append(Statement(R).say("The rows may be a sample rather than everything there is: numbers about groups "
+                                    "describe these rows, and may not hold for all.").done())
     if R.get("cleaning") and R["cleaning"]["open_questions"]:
         out.append(Statement(R).fact("cleaning", "counts.not_confirmed", "count")
                    .say(" questions were left at their suggestion without a person's answer; answering them may "
                         "change the results.").done())
     nxt = {"drift": "collect newer rows and train again", "groups": "look closer at the groups named above, or add "
-           "what makes them different", "rows": "more rows", "guessing": "columns that may drive the outcome",
+           "what makes them different", "rows": "more rows", "guessing": "columns that may be behind the outcome",
            "chances": "do not read the model's percentages as real chances", "grows": "judge the biggest values with "
            "extra care", "impossible": "put a floor under predictions that can't go below zero"}
     todo = [nxt[c["id"]] for c in (R.get("review") or {}).get("checks", []) if c["level"] in ("caution", "problem")
@@ -311,28 +649,44 @@ def _limits(R) -> list[dict]:
     return out
 
 
+SECTIONS = [("The answer", _answer), ("Is the data fit to use", _data), ("What matters most", _what_matters),
+            ("Fair comparisons", _fair), ("Can it be predicted", _model), ("Can you trust it", _trust),
+            ("Limits and next steps", _limits), ("Other links in the data", _links), ("What was done to it", _done)]
+DETAILS = {"Other links in the data", "What was done to it"}       # folded away in the page, kept in full
+
+
 def build_report(records: dict) -> Report:
-    """records: intake, cleaning, exploration (optional), features (optional), model (optional), review (optional)."""
+    """records: intake, cleaning, and when they ran: screen, exploration, features, drivers, model, review."""
     R = records
     name = R["intake"]["file"]["name"]
-    sections = [("The answer", _answer(R)), ("The data", _data(R)), ("What was done to it", _done(R)),
-                ("What goes with what", _findings(R)), ("The model", _model(R)), ("Can you trust it", _trust(R)),
-                ("Limits and next steps", _limits(R))]
-    return Report(title=f"Analysis of {name}", sections=[{"title": t, "items": items} for t, items in sections if items],
+    target = (R.get("drivers") or {}).get("target") or (R.get("model") or {}).get("target")
+    title = f"What matters for {_readable(target)}" if target else f"Analysis of {name}"
+    sections = [(t, fn(R)) for t, fn in SECTIONS]
+    return Report(title=title, sections=[{"title": t, "items": items} for t, items in sections if items],
                   records=R, verdict=(R.get("review") or {}).get("verdict"))
 
 
-def records_of(cleaned, explored=None, featured=None, modelled=None, reviewed=None, model_missing=None) -> dict:
+def records_of(cleaned, explored=None, featured=None, modelled=None, reviewed=None, model_missing=None,
+               drivers=None) -> dict:
     from .clean_output import cleaning_record
     from .explore_output import exploration_record
     from .features_output import summary as features_summary
     from .model import model_record
     from .review import summary as review_summary
     R = {"intake": json.loads(json.dumps(cleaned.intake, default=str)), "cleaning": cleaning_record(cleaned)}
+    screened = getattr(getattr(featured, "cleaned", None), "screen", None) or \
+        getattr(getattr(explored, "cleaned", None), "screen", None)
+    if screened:
+        R["screen"] = json.loads(json.dumps(screened, default=str))
     if explored is not None:
         R["exploration"] = exploration_record(explored)
     if featured is not None:
         R["features"] = features_summary(featured)
+        if drivers is None and featured.target is not None:
+            from .drivers import drivers_featured
+            drivers = drivers_featured(featured)
+    if drivers is not None and drivers.record:
+        R["drivers"] = json.loads(json.dumps(drivers.record, default=float))
     if modelled is not None:
         R["model"] = model_record(modelled)
     if reviewed is not None:
@@ -364,7 +718,12 @@ def report(path, answers: dict | None = None) -> Report:
 # ---------------------------------------------------------------- writing it out
 
 MARK = {"problem": "PROBLEM", "caution": "CAUTION", "don't use yet": "DON'T USE YET", "use with care": "USE WITH CARE",
-        "ready to use": "READY TO USE", "held": "HELD BACK", "open": "OPEN"}
+        "ready to use": "READY TO USE", "held": "NOT CLEAR", "open": "OPEN"}
+
+
+def _cap(text: str) -> str:
+    """A sentence that starts with a column name still starts with a capital letter, on the page."""
+    return text[:1].upper() + text[1:] if text else text
 
 
 def to_markdown(rep: Report) -> str:
@@ -373,37 +732,55 @@ def to_markdown(rep: Report) -> str:
         lines += [f"## {s['title']}", ""]
         for it in s["items"]:
             tag = MARK.get(it["kind"])
-            lines.append(f"- {'**' + tag + '** ' if tag and it['kind'] not in ('held', 'open') else ''}{it['text']}")
+            pad = "  " if it["kind"] == "detail" else ""
+            lines.append(f"{pad}- {'**' + tag + '** ' if tag and it['kind'] != 'open' else ''}{_cap(it['text'])}")
         lines.append("")
     lines.append("_Every number above comes from the analysis records saved next to this report. Made on this computer._")
     return "\n".join(lines) + "\n"
 
 
 CSS = """
-:root{--ink:#1f2433;--muted:#5b6275;--line:#e3e6ee;--good:#047857;--good-bg:#ecfdf5;--warn:#b45309;--warn-bg:#fffbeb;
---bad:#b91c1c;--bad-bg:#fef2f2;--accent:#4f46e5;--bg:#ffffff}
-@media (prefers-color-scheme:dark){:root{--ink:#e7e9f0;--muted:#a3a9b8;--line:#2c3140;--good:#34d399;--good-bg:#0f2a21;
---warn:#fbbf24;--warn-bg:#2a2110;--bad:#f87171;--bad-bg:#2c1515;--accent:#818cf8;--bg:#14161d}}
+:root{--ink:#1d2230;--muted:#5d6577;--line:#e2e5ec;--soft:#f5f6f9;--good:#047857;--good-bg:#ecfdf5;--warn:#a85a07;
+--warn-bg:#fff8eb;--bad:#b91c1c;--bad-bg:#fef2f2;--accent:#3653c9;--accent-soft:#c9d3f5;--bg:#ffffff}
+@media (prefers-color-scheme:dark){:root{--ink:#e7e9f0;--muted:#a3a9b8;--line:#2c3140;--soft:#1b1e27;--good:#34d399;
+--good-bg:#0f2a21;--warn:#fbbf24;--warn-bg:#2a2110;--bad:#f87171;--bad-bg:#2c1515;--accent:#8ea2f0;--accent-soft:#2f3a66;
+--bg:#14161d}}
+*{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
-main{max-width:820px;margin:0 auto;padding:32px 20px 60px}
-h1{font-size:28px;margin:0 0 6px}h2{font-size:19px;margin:34px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--line)}
-.sub{color:var(--muted);margin:0 0 20px}
-ul{list-style:none;padding:0;margin:0}li{padding:9px 12px;border-radius:8px;margin:4px 0}
-li.finding,li.model{background:rgba(79,70,229,.06)}li.caution,li.use-with-care{background:var(--warn-bg)}
+main{max-width:860px;margin:0 auto;padding:32px 20px 60px}
+h1{font-size:30px;line-height:1.2;margin:0 0 6px}
+h2{font-size:20px;margin:40px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.sub{color:var(--muted);margin:0 0 18px}
+ul{list-style:none;padding:0;margin:0}li{padding:8px 12px;border-radius:8px;margin:4px 0}
+li.detail{padding:2px 12px 2px 28px;margin:0;color:var(--muted);font-size:15px}
+li.finding,li.model{background:var(--soft)}li.caution,li.use-with-care{background:var(--warn-bg)}
 li.problem,li.don-t-use-yet{background:var(--bad-bg)}li.ready-to-use{background:var(--good-bg)}
-li.held,li.passed,li.open{color:var(--muted)}
+li.held,li.passed,li.open,li.note{color:var(--muted)}
+.answer li{font-size:17px}.answer li.goal{font-weight:600;background:none;padding-left:0}
 .tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.4px;padding:1px 8px;border-radius:99px;margin-right:6px;vertical-align:1px}
 .tag.caution,.tag.use-with-care{background:var(--warn);color:var(--bg)}.tag.problem,.tag.don-t-use-yet{background:var(--bad);color:var(--bg)}
-.tag.ready-to-use{background:var(--good);color:var(--bg)}
+.tag.ready-to-use{background:var(--good);color:var(--bg)}.tag.held{background:var(--line);color:var(--muted)}
 .verdict{display:inline-block;font-weight:700;padding:6px 14px;border-radius:99px;margin:4px 0 8px}
 .verdict.good{background:var(--good-bg);color:var(--good)}.verdict.warn{background:var(--warn-bg);color:var(--warn)}
 .verdict.bad{background:var(--bad-bg);color:var(--bad)}
-.bars{margin:6px 0 4px}.bar{display:grid;grid-template-columns:160px 1fr 48px;gap:10px;align-items:center;font-size:14px;margin:4px 0}
-.bar span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.track{height:10px;border-radius:99px;background:var(--line)}
-.fill{height:100%;border-radius:99px;background:var(--accent)}
+figure{margin:16px 0 8px;padding:14px 16px;border:1px solid var(--line);border-radius:10px}
+figcaption{font-size:14px;color:var(--muted);margin-bottom:8px}
+.bar{display:grid;grid-template-columns:minmax(0,190px) 1fr 76px;gap:10px;align-items:center;font-size:14px;margin:3px 0}
+.bar span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bar span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.track{height:10px;border-radius:99px;background:var(--line)}.fill{height:100%;border-radius:99px;background:var(--accent)}
+.fill.muted{background:var(--accent-soft)}.gap{text-align:center;color:var(--muted);font-size:13px}
+svg{display:block;width:100%;height:auto}svg text{font:12px system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--ink)}
+svg .m{fill:var(--muted)}svg .grid{stroke:var(--line)}svg .zero{stroke:var(--muted)}
+svg .ci{stroke:var(--accent);stroke-width:3;stroke-linecap:round}svg .ci.no{stroke:var(--accent-soft)}
+svg .dot{fill:var(--accent)}svg .dot.no{fill:var(--accent-soft)}svg .raw{fill:var(--bg);stroke:var(--muted);stroke-width:1.5}
+svg .link{stroke:var(--muted);stroke-dasharray:2 3}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--muted);margin:2px 0 6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+details{margin-top:36px;border-top:1px solid var(--line);padding-top:10px}summary{cursor:pointer;font-weight:600;font-size:18px}
+div>details{margin-top:12px;border:0;padding:0}div>details>summary{font-size:15px;color:var(--accent)}
 footer{margin-top:40px;color:var(--muted);font-size:13px}
-@media print{body{font-size:12pt}li{break-inside:avoid}main{padding:0}}
-@media (max-width:600px){.bar{grid-template-columns:100px 1fr 44px}}
+@media print{body{font-size:12pt}li,figure{break-inside:avoid}main{padding:0}details{display:block}}
+@media (max-width:600px){.bar{grid-template-columns:110px 1fr 64px}h1{font-size:24px}}
 """
 
 
@@ -411,39 +788,163 @@ def _slug(kind):
     return re.sub(r"[^a-z]+", "-", kind.lower()).strip("-")
 
 
-def _drivers_html(R) -> str:
-    m = R.get("model") or {}
-    rows = [x for x in m.get("importance", []) if x.get("clear")][:8]
+def _e(v) -> str:
+    return html.escape(str(v))
+
+
+def _bars(rows, caption, muted_from=None) -> str:
+    """rows: (label, value, shown). One shared scale from zero."""
     if not rows:
         return ""
-    top = max(x["share"] for x in rows) or 1
-    bars = "".join(f'<div class="bar"><span title="{html.escape(x["column"])}">{html.escape(x["column"])}</span>'
-                   f'<div class="track"><div class="fill" style="width:{100 * x["share"] / top:.1f}%"></div></div>'
-                   f'<span>{100 * x["share"]:.0f}%</span></div>' for x in rows)
-    return f'<div class="bars" aria-label="What the predictions lean on">{bars}</div>'
+    top = max(v for _, v, _ in rows if v is not None) or 1
+    out = []
+    for i, (label, v, shown) in enumerate(rows):
+        if label is None:
+            out.append('<div class="gap">…</div>')
+            continue
+        cls = " muted" if muted_from is not None and i >= muted_from else ""
+        out.append(f'<div class="bar"><span title="{_e(label)}">{_e(label)}</span><div class="track">'
+                   f'<div class="fill{cls}" style="width:{max(0.5, 100 * v / top):.1f}%"></div></div><span>{_e(shown)}</span></div>')
+    return f'<figure><figcaption>{_e(caption)}</figcaption>{"".join(out)}</figure>'
+
+
+def _explained_html(R) -> str:
+    D = R.get("drivers") or {}
+    rows = [(_readable(e["column"]), e["share"], FORMATS["pct"](e["share"])) for e in D.get("explained", [])[:8]]
+    return _bars(rows, f"How much of the ups and downs in {_readable(D.get('target', ''))} each column explains on its own")
+
+
+def _groups_html(R) -> str:
+    D = R.get("drivers") or {}
+    g = D.get("groups")
+    if not g:
+        return ""
+    if g["by"] == "fair":
+        rows = [(_readable(r["group"]) + (" (compared with)" if r.get("reference") else ""), r["fair"], r["low"],
+                 r["high"], None, r.get("reference") or r["low"] > 0 or r["high"] < 0) for r in g["rows"]]
+        if len(rows) > 24:
+            rows = rows[:14] + rows[-8:]
+        return _dots(rows, FORMATS[_effect_format(D)], f"{_readable(D['target'])} by {_readable(g['column'])}, "
+                     f"compared with {_readable(g['reference'])} at {_held_for_groups(D)}",
+                     '<div class="legend"><span><i style="background:var(--accent)"></i>With its 95% range</span>'
+                     '<span><i style="background:var(--accent-soft)"></i>Range crosses zero: not clear</span></div>')
+    key = "rate" if g["by"] == "rate" else "typical"
+    fmt = FORMATS["money" if D.get("unit") == "INR" else "num"] if key == "rate" else FORMATS[_value_format(D)]
+    rows = g["rows"]
+    pick = rows if len(rows) <= 24 else rows[:14] + [None] + rows[-8:]
+    out = [(None, None, None) if r is None else (_readable(r["group"]), r[key], fmt(r[key])) for r in pick]
+    what = (f"{_readable(D['target'])} per {_readable(g['rate_basis'])}" if key == "rate"
+            else f"typical {_readable(D['target'])}")
+    return _bars(out, f"Median {what} by {_readable(g['column'])} (groups with at least 30 rows)")
+
+
+def _dots(rows, fmt, caption, legend) -> str:
+    """rows: (label, fair, low, high, raw or None, clear). A dot and its 95% range per row, the raw gap hollow."""
+    if not rows:
+        return ""
+    vals = [v for r in rows for v in (r[1], r[2], r[3], r[4] if r[4] is not None else 0)] + [0]
+    lo, hi = min(vals), max(vals)
+    span = (hi - lo) or 1
+    lo, hi = lo - 0.06 * span, hi + 0.06 * span
+    W, left, right, row = 680, 230, 70, 34
+    H = 28 + row * len(rows)
+    x = lambda v: left + (v - lo) / (hi - lo) * (W - left - right)
+    parts = [f'<line class="zero" x1="{x(0):.1f}" x2="{x(0):.1f}" y1="14" y2="{H - 4}"/>',
+             f'<text class="m" x="{x(0):.1f}" y="11" text-anchor="middle">0</text>']
+    for k, (label, fair, low, high, raw, clear) in enumerate(rows):
+        y = 30 + k * row
+        no = "" if clear else " no"
+        parts.append(f'<text x="{left - 10}" y="{y + 4}" text-anchor="end">{_e(label)}</text>')
+        if raw is not None:
+            parts.append(f'<line class="link" x1="{x(fair):.1f}" x2="{x(raw):.1f}" y1="{y}" y2="{y}"/>')
+            parts.append(f'<circle class="raw" cx="{x(raw):.1f}" cy="{y}" r="5"/>')
+        parts.append(f'<line class="ci{no}" x1="{x(low):.1f}" x2="{x(high):.1f}" y1="{y}" y2="{y}"/>')
+        parts.append(f'<circle class="dot{no}" cx="{x(fair):.1f}" cy="{y}" r="5.5"/>')
+        parts.append(f'<text class="m" x="{W - right + 8}" y="{y + 4}">{_e(fmt(fair))}</text>')
+    return (f'<figure><figcaption>{_e(caption)}</figcaption>{legend}'
+            f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="{_e(caption)}">{"".join(parts)}</svg></figure>')
+
+
+def _legend(held) -> str:
+    return ('<div class="legend"><span><i style="background:var(--accent)"></i>At ' + _e(held)
+            + ', with its 95% range</span><span><i style="border:1.5px solid var(--muted)"></i>Simple comparison'
+            '</span><span><i style="background:var(--accent-soft)"></i>Range crosses zero: not clear</span></div>')
+
+
+def _fair_html(R) -> str:
+    D = R.get("drivers") or {}
+    idx = _shown_effects(D)[:MAX_EFFECTS] if D else []
+    rows = [(f"{_readable(e['column'])}: {e['level']}", e["fair"], e["low"], e["high"], e["raw"], e["clear"])
+            for e in (D["effects"][i] for i in idx)]
+    return _dots(rows, FORMATS[_effect_format(D)] if D else str, "Each kind against the most common kind of its column",
+                 _legend(_held_equal(D)) if D else "")
+
+
+def _model_html(R) -> str:
+    m = R.get("model")
+    if not m:
+        return ""
+    t, rule, base = m["test"], (m.get("rule") or {}).get("test", {}), m["baseline_test"]
+    if "pct" in t:
+        key, f, cap = "pct", FORMATS["pct"], "Typical miss on rows never seen (smaller is better)"
+        rows = [("The model", t["pct"]["value"]), ("The best simple rule", rule.get("pct")), ("Guessing the typical value", base.get("pct"))]
+    elif "mae" in t:
+        f = FORMATS[_unit_format(R, m["target"])]
+        cap = "Average miss on rows never seen (smaller is better)"
+        rows = [("The model", t["mae"]["value"]), ("The best simple rule", rule.get("mae")), ("Guessing the average", base.get("mae"))]
+    else:
+        f, cap = FORMATS["pct"], "Right answers on rows never seen, balanced across the answers (bigger is better)"
+        rows = [("The model", t["balanced_accuracy"]["value"]), ("The best simple rule", rule.get("balanced_accuracy")),
+                ("Guessing the most common answer", base.get("balanced_accuracy"))]
+    rows = [(a, v, f(v)) for a, v in rows if v is not None]
+    return _bars(rows, cap, muted_from=1)
+
+
+CHARTS = {"What matters most": lambda R: _explained_html(R) + _groups_html(R), "Fair comparisons": _fair_html,
+          "Can it be predicted": _model_html}
+
+
+def _items_html(items) -> str:
+    out = []
+    for it in items:
+        k = _slug(it["kind"])
+        tag = MARK.get(it["kind"])
+        badge = f'<span class="tag {k}">{tag}</span>' if tag and it["kind"] not in ("open",) else ""
+        out.append(f'<li class="{k}">{badge}{_e(_cap(it["text"]))}</li>')
+    return "<ul>" + "".join(out) + "</ul>"
 
 
 def to_html(rep: Report) -> str:
     R = rep.records
-    parts = [f"<h1>{html.escape(rep.title)}</h1>",
-             '<p class="sub">Made by the local analyst from the file and the answers given. Every number comes from '
-             "the analysis records saved alongside.</p>"]
+    parts = [f"<h1>{_e(rep.title)}</h1>",
+             f'<p class="sub">{_e(R["intake"]["file"]["name"])} · made by the local analyst from the file and the answers '
+             "given. Every number comes from the analysis records saved alongside.</p>"]
     if rep.verdict:
-        parts.append(f'<div class="verdict {VERDICT_TONE.get(rep.verdict, "warn")}">{html.escape(rep.verdict.capitalize())}</div>')
+        parts.append(f'<div class="verdict {VERDICT_TONE.get(rep.verdict, "warn")}">{_e(rep.verdict.capitalize())}</div>')
     for s in rep.sections:
-        parts.append(f"<h2>{html.escape(s['title'])}</h2><ul>")
-        for it in s["items"]:
-            k = _slug(it["kind"])
-            tag = MARK.get(it["kind"])
-            badge = f'<span class="tag {k}">{tag}</span>' if tag and it["kind"] not in ("held", "open") else ""
-            parts.append(f'<li class="{k}">{badge}{html.escape(it["text"])}</li>')
-        parts.append("</ul>")
-        if s["title"] == "The model":
-            parts.append(_drivers_html(R))
+        body = _items_html(s["items"])
+        chart = CHARTS.get(s["title"], lambda R: "")(R)
+        if s["title"] in DETAILS:
+            parts.append(f"<details><summary>{_e(s['title'])}</summary>{body}</details>")
+            continue
+        cls = ' class="answer"' if s["title"] == "The answer" else ""
+        intro, rest = (s["items"][:1], s["items"][1:]) if chart and s["title"] != "Can it be predicted" else ([], s["items"])
+        if s["title"] == "Fair comparisons" and chart:
+            each = [i for i in s["items"][1:] if i["text"].startswith("At ")]
+            rest = [i for i in s["items"][1:] if i not in each]
+            parts.append(f"<h2>{_e(s['title'])}</h2><div>{_items_html(s['items'][:1])}{chart}{_items_html(rest)}"
+                         f"<details><summary>Each comparison in words</summary>{_items_html(each)}</details></div>")
+            continue
+        if s["title"] == "Can it be predicted":
+            first = [it for it in s["items"] if it["kind"] == "model"][:1]
+            parts.append(f"<h2>{_e(s['title'])}</h2><div{cls}>{_items_html(first)}{chart}{_items_html([i for i in s['items'] if i not in first])}</div>")
+            continue
+        parts.append(f"<h2>{_e(s['title'])}</h2><div{cls}>{_items_html(intro) if intro else ''}{chart}"
+                     f"{_items_html([i for i in rest if not (chart and i['kind'] == 'detail')])}</div>")
     parts.append("<footer>Made on this computer; nothing was sent anywhere.</footer>")
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-            f"<title>{html.escape(rep.title)}</title><style>{CSS}</style></head><body><main>"
+            f"<title>{_e(rep.title)}</title><style>{CSS}</style></head><body><main>"
             + "".join(parts) + "</main></body></html>")
 
 
@@ -461,6 +962,16 @@ def save_report(rep: Report, folder) -> list[Path]:
 CAUSE = re.compile(r"\b(caus(e|ed|es|ing)|leads? to|results? in|because of|due to|drives?|driven)\b", re.I)
 
 
+def _expected(rep, src) -> str:
+    if src.get("length"):
+        return f"{len(resolve(rep.records, src['part'], src['path'])):,}"
+    if "count_of" in src:
+        key, value = src["count_of"]
+        return f"{sum(1 for x in resolve(rep.records, src['part'], src['path']) if x.get(key) == value):,}"
+    v = resolve(rep.records, src["part"], src["path"])
+    return _readable(v) if src["format"] == "name" else FORMATS[src["format"]](v)
+
+
 def untraced(rep: Report) -> list[str]:
     """Statements with a digit that no source accounts for, or a source whose shown text the record doesn't give."""
     bad = []
@@ -468,16 +979,12 @@ def untraced(rep: Report) -> list[str]:
         for it in s["items"]:
             text = it["text"]
             for src in sorted(it["sources"], key=lambda x: -len(x["shown"])):     # '30' before '3'
-                if src.get("length"):
-                    expect = f"{len(resolve(rep.records, src['part'], src['path'])):,}"
-                elif "count_of" in src:
-                    key, value = src["count_of"]
-                    expect = f"{sum(1 for x in resolve(rep.records, src['part'], src['path']) if x.get(key) == value):,}"
-                else:
-                    expect = FORMATS[src["format"]](resolve(rep.records, src["part"], src["path"]))
+                expect = _expected(rep, src)
                 if expect != src["shown"] or expect not in text:
                     bad.append(f"{s['title']}: {src} does not match the record")
                 text = text.replace(src["shown"], " ", 1)
+            # numbers the report itself fixes (a 95% range, within 20%, a 30-row floor) are part of the wording
+            text = re.sub(r"(95% range|within 20%|under 30 rows|R squared)", " ", text)
             if re.search(r"\d", text):
                 bad.append(f"{s['title']}: a number with no source in: {it['text'][:120]}")
     return bad

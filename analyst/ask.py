@@ -187,7 +187,9 @@ def interview(res, cols, info, ask) -> Answers:
 
     # 3. The column to predict, when the goal needs one or the table strongly suggests one.
     suggestions = [d["column"] for d in info.target_candidates] + [d["column"] for d in info.target_guesses]
-    if out.analysis_type in ("predictive", "prescriptive") or info.target_candidates:
+    # Always asked: which outcome matters is the first thing an analyst settles, whatever the goal's wording
+    # ('what goes with the price' needs the price as much as 'predict the price' does). 'none' stays an answer.
+    if True:
         reasons = {d["column"]: ("strong", d["reasons"][0]) for d in info.target_candidates}
         reasons.update({d["column"]: ("weak", d["reasons"][0]) for d in info.target_guesses})
         listed = "; ".join(f"{c} ({reasons[c][0]}: {reasons[c][1]})" for c in suggestions) or "no suggestions"
@@ -196,7 +198,8 @@ def interview(res, cols, info, ask) -> Answers:
             "target", f"Which column should be predicted or explained? Suggestions: {listed}.",
             "no tool picks the target reliably; two strong candidates were found" if "ambiguous_target" in flags
             else "no tool picks the target reliably; please confirm",
-            options=options, default=suggestions[0] if suggestions else "none"))
+            options=options, default=suggestions[0] if suggestions and (info.target_candidates or out.analysis_type in
+                                                                        ("predictive", "prescriptive")) else "none"))
         if out.target == "none":
             out.target = None
 

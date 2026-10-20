@@ -1,0 +1,443 @@
+"""What drives the outcome, the way an analyst answers it. Training rows only, so the held-out rows stay unseen.
+
+    d = drivers_featured(featured)            # after Part 4; d.record is what the report reads
+
+1. Explained: how much of the outcome's ups and downs each column explains on its own, measured on rows the
+   column's summary did not see (5 folds), so a column with ten thousand names can't look good by memorising.
+   Then the main group and the size together, and every column together.
+2. By group: the typical outcome in each group of the column that explains most (with at least MIN_ROWS rows).
+   When the outcome is an amount that grows with a size column, also the typical rate (price per sqft): the
+   only fair way to compare groups whose things differ in size.
+3. Fair comparisons: one regression of the outcome on every usable column at once, with the main group as its
+   own level, so each category is compared with its most common kind among rows of the same group and size.
+   Next to it, the raw gap a simple comparison shows. A raw gap that the fair one mostly removes is flagged:
+   it came from the group and size, not from the column itself. 95% ranges allow for rows of one group being
+   alike (clustered by the main group).
+The outcome is used on the log scale when it is a positive amount spread over orders of magnitude (effects in
+%), as 1/0 for a yes/no answer (effects in percentage points), and as it is otherwise (effects in its units).
+These are links in the data, not proof of cause.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+import pandas as pd
+
+from . import explore_relations as rel
+
+FOLDS = 5
+SEED = 20261021
+BINS = 20                 # a number's own explanation: its 20 quantile bins
+MIN_ROWS = 30             # a group needs this many rows to be shown
+MAX_FIXED = 300           # the main group as its own level, up to this many kinds (rarer ones pooled)
+MAX_KINDS = 15            # categories compared kind by kind
+MIN_KIND = 0.005          # kinds rarer than this are pooled into 'other'
+RATE_CORR = 0.4
+SKEW = 10
+MISLEADING = 0.5          # the fair gap is less than half the raw one, or the other way round
+REDUNDANT = 0.9           # a column another one gives for this share of rows repeats it: not compared on its own
+IN_STEP = (0.8, 1.25)     # the outcome grows in step with size (doubling one about doubles the other): a rate is fair
+
+
+@dataclass
+class Drivers:
+    record: dict | None
+    notes: list[str] = field(default_factory=list)
+
+
+def _transform(y_raw):
+    """(numbers the regression uses, scale) where scale is 'log', 'yes/no' or 'units'; None if unusable."""
+    x = rel.numbers(y_raw)
+    if np.isnan(x).all():
+        lab = rel.labels(y_raw)
+        kinds = sorted(lab.dropna().unique())
+        if len(kinds) != 2:
+            return None, None, None
+        yes = next((k for k in kinds if str(k).lower() in ("yes", "true", "1", "y")), kinds[1])
+        return lab.map(lambda v: None if v is None else float(v == yes)).to_numpy(dtype=float, na_value=np.nan), "yes/no", yes
+    present = x[~np.isnan(x)]
+    if set(np.unique(present)) <= {0.0, 1.0}:
+        return x, "yes/no", 1
+    if present.min() > 0 and np.quantile(present, 0.99) >= SKEW * np.quantile(present, 0.01):
+        return np.log(x), "log", None          # a positive amount over orders of magnitude: compared in %
+    return x, "units", None
+
+
+def _oof_r2(y, keyfn) -> float:
+    """Out-of-fold R squared of 'each row gets the mean of its key among the other folds'."""
+    ok = ~np.isnan(y)
+    idx = np.flatnonzero(ok)
+    if len(idx) < 50:
+        return 0.0
+    keys = keyfn(idx)
+    rng = np.random.default_rng(SEED)
+    fold = rng.integers(0, FOLDS, size=len(idx))
+    pred = np.empty(len(idx))
+    yy = y[idx]
+    for k in range(FOLDS):
+        tr, te = fold != k, fold == k
+        means = pd.Series(yy[tr]).groupby(pd.Series(keys[tr], dtype=object)).mean()
+        overall = yy[tr].mean()
+        pred[te] = pd.Series(keys[te], dtype=object).map(means).fillna(overall).to_numpy(dtype=float)
+    sst = ((yy - yy.mean()) ** 2).sum()
+    return float(max(0.0, 1 - ((yy - pred) ** 2).sum() / sst)) if sst else 0.0
+
+
+def _num_key(v):
+    x = rel.numbers(v)
+    ok = ~np.isnan(x)
+    if ok.sum() < 50:
+        return None
+    edges = np.unique(np.quantile(x[ok], np.linspace(0, 1, BINS + 1)))
+    b = np.where(ok, np.clip(np.searchsorted(edges, x, side="right") - 1, 0, max(len(edges) - 2, 0)), -1)
+    return b.astype(object)
+
+
+def _cluster_se(X, e, groups):
+    """Cluster-robust standard errors (or HC1 without groups)."""
+    n, k = X.shape
+    bread = np.linalg.pinv(X.T @ X)
+    if groups is None:
+        u = X * e[:, None]
+        meat = u.T @ u * n / max(n - k, 1)
+    else:
+        codes, inv = np.unique(groups, return_inverse=True)
+        sums = np.zeros((len(codes), k))
+        np.add.at(sums, inv, X * e[:, None])
+        g = len(codes)
+        meat = sums.T @ sums * (g / max(g - 1, 1)) * ((n - 1) / max(n - k, 1))
+    cov = bread @ meat @ bread
+    return np.sqrt(np.clip(np.diag(cov), 0, None))
+
+
+def _levels(lab: pd.Series, limit: int):
+    counts = lab.value_counts()
+    keep = [k for k, c in counts.items() if c / max(len(lab), 1) >= MIN_KIND][:limit]
+    return keep, counts
+
+
+def _shown(v, scale, unit):
+    if scale == "log":
+        return (math.exp(v) - 1) * 100
+    if scale == "yes/no":
+        return v * 100
+    return v
+
+
+def _raw_gap(y_raw_num, lab, level, ref, scale):
+    a, b = y_raw_num[(lab == level).to_numpy()], y_raw_num[(lab == ref).to_numpy()]
+    a, b = a[~np.isnan(a)], b[~np.isnan(b)]
+    if len(a) < MIN_ROWS or len(b) < MIN_ROWS:
+        return None
+    if scale == "log":
+        return (np.median(a) / np.median(b) - 1) * 100
+    if scale == "yes/no":
+        return (a.mean() - b.mean()) * 100
+    return float(np.median(a) - np.median(b))
+
+
+def _count_like(s: pd.Series) -> np.ndarray | None:
+    """A category whose kinds are numbers ('1', '2', '> 10'): a count, compared as a number. None otherwise."""
+    lab = rel.labels(s).dropna().astype(str).str.strip()
+    if lab.empty:
+        return None
+    parsed = pd.to_numeric(lab.str.replace(r"^[><]=?\s*", "", regex=True), errors="coerce")
+    if parsed.notna().mean() < 0.95:
+        return None
+    full = rel.labels(s).astype(object).map(lambda v: None if v is None else str(v).strip())
+    return pd.to_numeric(full.str.replace(r"^[><]=?\s*", "", regex=True), errors="coerce").to_numpy(dtype=float)
+
+
+def _said_by(a: pd.Series, b: pd.Series) -> float:
+    """Share of rows where b is what a's kind usually goes with: 1.0 means a tells b exactly."""
+    d = pd.DataFrame({"a": np.asarray(a, dtype=object), "b": np.asarray(b, dtype=object)})
+    d = d[d["b"].notna()]
+    d["a"] = d["a"].where(d["a"].notna(), "(empty)")      # an empty 'a' says nothing about 'b': its own kind
+    d = d.astype(str)
+    if len(d) < 30:
+        return 0.0
+    return float(d.groupby(["a", "b"]).size().groupby(level=0).max().sum() / len(d))
+
+
+def _redundant(frame, used, plan, count_vals, main_first) -> list[dict]:
+    """Columns another column already says (adult_male from who, embark_town from embarked, class from pclass).
+    The one with more kinds stays (it says more); on a tie the earlier one."""
+    labs = {}
+    for c in used:
+        how = plan[c].get("how")
+        if how in ("onehot", "level", "frequency", "yesno"):
+            labs[c] = rel.labels(frame[c])
+        elif how in ("number", "count"):
+            x = count_vals[c] if how == "count" else rel.numbers(frame[c])
+            if pd.Series(x).nunique() <= MAX_KINDS:
+                labs[c] = pd.Series(x).map(lambda v: None if v != v else str(v))
+    order = sorted(labs, key=lambda c: (c != main_first, -labs[c].nunique(),
+                                         plan[c].get("how") in ("number", "count"), used.index(c)))
+    out, gone = [], set()
+    for i, a in enumerate(order):
+        if a in gone:
+            continue
+        for b in order[i + 1:]:
+            if b in gone:
+                continue
+            share = _said_by(labs[a], labs[b])
+            if share >= REDUNDANT:
+                out.append({"column": b, "said_by": a, "share": round(share, 4)})
+                gone.add(b)
+    return out
+
+
+def drivers_featured(f) -> Drivers:
+    from .explore import meanings
+    if f.target is None:
+        return Drivers(None, ["No outcome was chosen, so nothing was explained."])
+    frame = f.cleaned.frame.reset_index(drop=True).iloc[np.asarray(f.train)].reset_index(drop=True)
+    means = meanings(f.cleaned)
+    units = f.cleaned.units or {}
+    target = f.target_name
+    y, scale, yes = _transform(frame[target])
+    if y is None:
+        return Drivers(None, [f"{target} has more than two answers, so it is described by its groups only."])
+    y_raw = rel.numbers(frame[target]) if scale != "yes/no" else y
+    plan = {p["column"]: p for p in f.plan}
+    used = [c for c, p in plan.items() if p.get("use") == "feature"]
+    split_parts = {c["column"]: [k for k in f.table.columns if k.startswith(c["name"] + "__") or k == c["name"]]
+                   for c in f.recipe["columns"] if c["how"] == "split"}
+    table = f.table.iloc[np.asarray(f.train)].reset_index(drop=True)
+    count_vals = {}
+    for c in used:
+        if plan[c].get("how") in ("onehot", "level", "frequency"):
+            v = _count_like(frame[c])
+            if v is not None:
+                count_vals[c] = v
+                plan[c] = {**plan[c], "how": "count"}
+    combined = None                                  # two definitions of one size (screen.py): one column, either one
+    for a, b in (getattr(f.cleaned, "screen", None) or {}).get("pairs", []):
+        if a in frame.columns and b in frame.columns and a in used and b in used:
+            name = f"{a} or {b}"
+            frame[name] = rel.numbers(frame[a])
+            frame.loc[np.isnan(frame[name].to_numpy(dtype=float)), name] = rel.numbers(frame[b])[np.isnan(frame[name].to_numpy(dtype=float))]
+            frame[f"{name} (which)"] = np.where(frame[a].notna(), a, b)
+            means = {**means, name: "measure"}
+            plan[name] = {"column": name, "use": "feature", "how": "number"}
+            used = [c for c in used if c not in (a, b, name)] + [name]
+            combined = {"column": name, "from": [a, b]}
+            break
+
+    geo_first = next((c for c in used if means.get(c) == "geo"), None)
+    redundant = _redundant(frame, used, plan, count_vals, geo_first)
+    used = [c for c in used if c not in {r["column"] for r in redundant}]
+
+    # 1. each column alone, on rows its summary didn't see
+    explained = []
+    for c in used:
+        how = plan[c].get("how")
+        if how in ("onehot", "level", "frequency", "yesno"):
+            lab = rel.labels(frame[c]).fillna("(empty)").to_numpy(dtype=object)
+            r2 = _oof_r2(y, lambda idx, lab=lab: lab[idx])
+        elif how in ("number", "count"):
+            key = _num_key(frame[c]) if how == "number" else _num_key(pd.Series(count_vals[c]))
+            if key is None:
+                continue
+            r2 = _oof_r2(y, lambda idx, key=key: key[idx])
+        elif how == "split" and split_parts.get(c):
+            parts = [p for p in split_parts[c] if not p.endswith("__missing")]
+            keys = [_num_key(table[p]) for p in parts]
+            keys = [k for k in keys if k is not None]
+            if not keys:
+                continue
+            combo = np.array(["|".join(map(str, t)) for t in zip(*keys)], dtype=object)
+            r2 = _oof_r2(y, lambda idx, combo=combo: combo[idx])
+        else:
+            continue
+        explained.append({"column": c, "share": round(r2, 4), "how": how})
+    explained.sort(key=lambda d: -d["share"])
+
+    cats = [d for d in explained if d["how"] in ("onehot", "level", "frequency")
+            and rel.labels(frame[d["column"]]).nunique() >= 3]
+    main = cats[0]["column"] if cats else None
+    places = [d for d in cats if means.get(d["column"]) == "geo"]
+    if places and cats and places[0]["share"] >= 0.5 * cats[0]["share"]:
+        main = places[0]["column"]                 # a place is how people group things, when it explains as much
+    sizes = [d for d in explained if d["how"] == "number" and means.get(d["column"]) == "measure"]
+    size = None
+    if scale == "log":
+        for d in sizes:
+            s = rel.numbers(frame[d["column"]])
+            ok = (s > 0) & ~np.isnan(y)
+            if ok.sum() >= 50 and np.corrcoef(np.log(s[ok]), y[ok])[0, 1] >= RATE_CORR:
+                size = d["column"]
+                break
+
+    # 2. by group
+    groups = None
+    if main:
+        lab = rel.labels(frame[main])
+        d = pd.DataFrame({"g": lab, "y": y_raw})
+        rate_basis = size
+        if size:
+            s = rel.numbers(frame[size])
+            if combined and size == combined["column"]:     # a rate on one definition only, the more common one
+                which = frame[f"{size} (which)"]
+                rate_basis = which.value_counts().index[0]
+                s = np.where(which == rate_basis, s, np.nan)
+            d["rate"] = np.where(s > 0, y_raw / np.where(s > 0, s, 1), np.nan)
+            d["size"] = s
+        g = d.dropna(subset=["g", "y"]).groupby("g")
+        tab = pd.DataFrame({"rows": g.size(), "typical": g["y"].mean() if scale == "yes/no" else g["y"].median()})
+        if size:
+            tab["rate_rows"] = g["rate"].count()
+        if size:
+            tab["rate"] = g["rate"].median()
+            tab["typical_size"] = g["size"].median()
+        small = int(((tab["rate_rows"] if size else tab["rows"]) < MIN_ROWS).sum())
+        tab = tab[(tab["rate_rows"] if size else tab["rows"]) >= MIN_ROWS].sort_values("rate" if size else "typical",
+                                                                                      ascending=False)
+        if len(tab) >= 2:
+            key = "rate" if size else "typical"
+            hi, lo = tab.iloc[0], tab.iloc[-1]
+            groups = {"column": main, "size": size, "rate_basis": rate_basis, "by": key, "small_groups_left_out": small,
+                      "overall_rate": float(d["rate"].median()) if size else None,
+                      "overall_typical": float(d["y"].mean() if scale == "yes/no" else d["y"].median()),
+                      "rows": [{"group": str(k), "rows": int(r["rows"]), "typical": float(r["typical"]),
+                                **({"rate": float(r["rate"]), "typical_size": float(r["typical_size"]),
+                                    "rate_rows": int(r["rate_rows"])} if size else {})}
+                               for k, r in tab.iterrows()],
+                      "highest": str(tab.index[0]), "lowest": str(tab.index[-1]),
+                      "ratio": float(hi[key] / lo[key]) if lo[key] else None}
+
+    # 3. fair comparisons: one regression with everything usable
+    cols, names, info = [np.ones(len(frame))], ["(intercept)"], []
+    ok_rows = ~np.isnan(y)
+    if main:
+        lab = rel.labels(frame[main]).fillna("(empty)")
+        keep, _ = _levels(lab, MAX_FIXED)
+        lab = lab.where(lab.isin(keep), "(other)")
+        for k in sorted(set(lab)):
+            if k != lab.value_counts().index[0]:
+                cols.append((lab == k).to_numpy(dtype=float)); names.append(f"{main}={k}")
+    size_col = None
+    for c in used:
+        if c == main:
+            continue
+        how = plan[c].get("how")
+        if how in ("number", "count"):
+            x = rel.numbers(frame[c]) if how == "number" else count_vals[c]
+            if np.isnan(x).all():
+                continue
+            med = np.nanmedian(x)
+            logged = bool(np.nanmin(x) > 0 and (scale == "log" or np.nanquantile(x, 0.99) >= SKEW * med))
+            v = np.log(np.where(np.isnan(x), med, x)) if logged else np.where(np.isnan(x), med, x)
+            cols.append(v); names.append(c)
+            q25, q75 = np.nanquantile(x, 0.25), np.nanquantile(x, 0.75)
+            info.append({"column": c, "kind": "number", "logged": logged, "index": len(names) - 1,
+                         "count": how == "count", "q25": float(q25), "q75": float(q75)})
+            if c == size:
+                size_col = info[-1]
+            if np.isnan(x).mean() >= 0.05:
+                cols.append(np.isnan(x).astype(float)); names.append(f"{c} (empty)")
+            if combined and c == combined["column"]:      # which definition a row's size uses
+                cols.append((frame[f"{c} (which)"] == combined["from"][1]).to_numpy(dtype=float))
+                names.append(f"{c} (uses {combined['from'][1]})")
+        elif how in ("onehot", "yesno"):
+            lab = rel.labels(frame[c]).fillna("not given")
+            keep, counts = _levels(lab, MAX_KINDS)
+            lab = lab.where(lab.isin(keep), "other")
+            given = lab[~lab.isin(["not given", "other"])].value_counts()
+            ref = given.index[0] if len(given) else lab.value_counts().index[0]
+            for k in sorted(set(lab)):
+                if k == ref:
+                    continue
+                cols.append((lab == k).to_numpy(dtype=float)); names.append(f"{c}={k}")
+                info.append({"column": c, "kind": "category", "level": k, "reference": ref, "index": len(names) - 1,
+                             "rows": int((lab == k).sum())})
+        elif how == "split":
+            for p in split_parts.get(c, []):
+                v = table[p].to_numpy(dtype=float)
+                if np.nanstd(v) > 0:
+                    cols.append(np.nan_to_num(v)); names.append(p)
+    X = np.column_stack(cols)[ok_rows]
+    yy = y[ok_rows]
+    beta, *_ = np.linalg.lstsq(X, yy, rcond=None)
+    e = yy - X @ beta
+    r2_all = float(1 - (e ** 2).sum() / ((yy - yy.mean()) ** 2).sum())
+    clusters = rel.labels(frame[main]).fillna("(empty)").to_numpy(dtype=object)[ok_rows] if main else None
+    if clusters is not None and len(set(clusters)) < 20:
+        clusters = None
+    se = _cluster_se(X, e, None if clusters is None else clusters.astype(str))
+
+    # the main group and the size together (the simplest honest summary)
+    together = None
+    if main and size_col:
+        idx = [0] + [i for i, n in enumerate(names) if n.startswith(main + "=")] + [size_col["index"]]
+        Xs = X[:, idx]
+        b2, *_ = np.linalg.lstsq(Xs, yy, rcond=None)
+        e2 = yy - Xs @ b2
+        together = float(1 - (e2 ** 2).sum() / ((yy - yy.mean()) ** 2).sum())
+
+    # the group table: a rate per unit of size only when the outcome grows in step with size; otherwise each
+    # group compared with the most common one at the same size, everything else held equal too
+    elasticity = float(beta[size_col["index"]]) if size_col and size_col["logged"] and scale == "log" else None
+    if main and groups is not None and groups["by"] == "rate" and not (elasticity and IN_STEP[0] <= elasticity <= IN_STEP[1]):
+        groups = None
+    if main and groups is None or (groups is not None and groups["by"] == "typical" and len(info) > 0):
+        lab = rel.labels(frame[main]).fillna("(empty)")
+        ref = lab.value_counts().index[0]
+        rows = []
+        for i, n in enumerate(names):
+            if n.startswith(main + "="):
+                k = n[len(main) + 1:]
+                rows.append({"group": k, "rows": int((lab == k).sum()), "fair": round(_shown(beta[i], scale, None), 2),
+                             "low": round(_shown(beta[i] - 1.96 * se[i], scale, None), 2),
+                             "high": round(_shown(beta[i] + 1.96 * se[i], scale, None), 2),
+                             "typical": float(np.nanmedian(y_raw[(lab == k).to_numpy()])) if scale != "yes/no"
+                             else float(np.nanmean(y_raw[(lab == k).to_numpy()]))})
+        rows.append({"group": str(ref), "rows": int((lab == ref).sum()), "fair": 0.0, "low": 0.0, "high": 0.0,
+                     "typical": float(np.nanmedian(y_raw[(lab == ref).to_numpy()])) if scale != "yes/no"
+                     else float(np.nanmean(y_raw[(lab == ref).to_numpy()])), "reference": True})
+        rows = [r for r in rows if r["group"] != "(other)" and r["rows"] >= MIN_ROWS]
+        rows.sort(key=lambda r: -r["fair"])
+        if len(rows) >= 2:
+            groups = {"column": main, "by": "fair", "reference": str(ref), "size": size, "rows": rows,
+                      "highest": rows[0]["group"], "lowest": rows[-1]["group"],
+                      "small_groups_left_out": int((lab.value_counts() < MIN_ROWS).sum())}
+    unit = units.get(target)
+    effects = []
+    for it in info:
+        b, s = beta[it["index"]], se[it["index"]]
+        lo, hi = b - 1.96 * s, b + 1.96 * s
+        if it["kind"] == "category":
+            lab = rel.labels(frame[it["column"]]).fillna("not given")
+            raw = _raw_gap(y_raw, lab, it["level"], it["reference"], scale)
+            fair = _shown(b, scale, unit)
+            misleading = bool(raw is not None and abs(raw) >= 5 and (abs(fair) < MISLEADING * abs(raw)
+                              or np.sign(raw) != np.sign(fair)))
+            effects.append({"column": it["column"], "kind": "category", "level": str(it["level"]),
+                            "reference": str(it["reference"]), "rows": it["rows"],
+                            "fair": round(fair, 2), "low": round(_shown(lo, scale, unit), 2),
+                            "high": round(_shown(hi, scale, unit), 2), "raw": None if raw is None else round(float(raw), 2),
+                            "clear": bool(lo > 0 or hi < 0), "misleading": misleading})
+        elif it is not size_col and it["kind"] == "number" and it["q75"] > it["q25"] and \
+                (not it["logged"] or it["q25"] > 0):
+            step = (math.log(it["q75"]) - math.log(it["q25"])) if it["logged"] else it["q75"] - it["q25"]
+            effects.append({"column": it["column"], "kind": "number", "from": round(it["q25"], 4), "to": round(it["q75"], 4),
+                            "fair": round(_shown(b * step, scale, unit), 2), "low": round(_shown(lo * step, scale, unit), 2),
+                            "high": round(_shown(hi * step, scale, unit), 2), "clear": bool(lo > 0 or hi < 0)})
+        elif it is size_col and it["logged"] and scale == "log":
+            effects.append({"column": it["column"], "kind": "size", "elasticity": round(float(b), 3),
+                            "double": round(2 ** float(b), 3), "low": round(2 ** float(lo), 3), "high": round(2 ** float(hi), 3),
+                            "clear": bool(lo > 0 or hi < 0)})
+    effects.sort(key=lambda d: (d["kind"] != "size", not d["clear"], -abs(d.get("fair", 0))))
+    rec = {"target": target, "scale": scale, "yes": None if yes is None else str(yes), "unit": unit,
+           "rows": int(ok_rows.sum()), "explained": explained, "main": main, "size": size,
+           "together": None if together is None else round(together, 4), "all_together": round(r2_all, 4),
+           "groups": groups, "effects": effects, "combined": combined, "redundant": redundant,
+           "elasticity": None if elasticity is None else round(elasticity, 3),
+           "clustered_by": main if clusters is not None else None}
+    return Drivers(rec)
+
+
+def drivers_record(d: Drivers | None) -> dict | None:
+    return None if d is None else d.record

@@ -1707,8 +1707,9 @@ function features() {
     let parts = Object.entries(e.features);
     if (p.how === "onehot") parts = parts.filter(([, v]) => v === 1);
     if (p.how === "frequency") parts = parts.filter(([k]) => k.endsWith("__freq"));
+    if (p.how === "level") parts = parts.filter(([k]) => k.endsWith("__level"));
     parts = parts.filter(([k, v]) => !k.endsWith("__missing") || v === 1).slice(0, 5);
-    const label = (k) => k.endsWith("__freq") ? "how common:" : k.endsWith("__missing") ? "was it empty?"
+    const label = (k) => k.endsWith("__freq") ? "how common:" : k.endsWith("__level") ? "typical outcome:" : k.endsWith("__missing") ? "was it empty?"
       : (k !== base && k.startsWith(base) ? k.slice(base.length) : k).replace(/^_+/, "").replace(/__/g, " · ").replace(/_/g, " ") || "value";
     const yesno = (k) => p.how === "onehot" || /__missing$/.test(k) || (x.stats[k] && x.stats[k].yesno && p.how === "split");
     const val = (k, v) => k.endsWith("__freq") ? `${pct(v)} of rows` : yesno(k) ? (v === 1 ? "yes" : "no") : fmt(v);
@@ -1954,6 +1955,22 @@ function reviewPage() {
 const RP_KIND = { finding: "accent", model: "accent", drivers: "accent", caution: "warn", problem: "bad",
   "use with care": "warn", "don't use yet": "bad", "ready to use": "good", held: "muted", passed: "muted", open: "muted" };
 
+// The saved report itself (charts and all), shown in place; it grows to its own height.
+function reportFrame(html) {
+  const frame = el("iframe", { class: "rp-frame", title: "The report", sandbox: "allow-same-origin" });
+  frame.srcdoc = html;
+  frame.style.cssText = "width:100%;border:0;min-height:600px;display:block";
+  frame.addEventListener("load", () => {
+    try {
+      const doc = frame.contentDocument;
+      const fit = () => { frame.style.height = doc.documentElement.scrollHeight + 20 + "px"; };
+      fit();
+      new ResizeObserver(fit).observe(doc.body);          // opening a folded section makes it taller
+    } catch (e) { /* keep the minimum height */ }
+  });
+  return frame;
+}
+
 function reportPage() {
   const d = S.data, r = d.report;
   const head = pageHead("Report", "Everything above in one document, in the order an analyst's report has. Every number comes from the steps before.");
@@ -1968,13 +1985,13 @@ function reportPage() {
   return el("div", { class: "stack" }, head,
     el("div", { class: "card rp-doc" },
       el("div", { class: "rp-top" },
-        el("div", {}, el("h2", { class: "rp-title", text: r.title }),
+        el("div", {}, r.html ? null : el("h2", { class: "rp-title", text: r.title }),
           r.verdict ? el("span", { class: `rv-badge ${tone}`, text: cap(r.verdict) }) : null),
         el("div", { class: "rp-actions" },
           html ? el("a", { class: "btn small", href: html.url + "&token=" + encodeURIComponent(window.TOKEN), target: "_blank", rel: "noopener" }, icon("download", 14), "report.html") : null,
           md ? el("a", { class: "btn secondary small", href: md.url + "&token=" + encodeURIComponent(window.TOKEN) }, icon("download", 14), "report.md") : null,
           !html ? el("button", { class: "btn", text: "Save the report", onclick: () => analyze(true) }) : null)),
-      r.sections.map((sec) => el("section", { class: "rp-sec" }, el("h3", { text: sec.title }),
+      r.html ? reportFrame(r.html) : r.sections.map((sec) => el("section", { class: "rp-sec" }, el("h3", { text: sec.title }),
         el("ul", {}, sec.items.map((it) => el("li", { class: `rp-item ${RP_KIND[it.kind] || ""}` },
           ["caution", "problem"].includes(it.kind) ? el("span", { class: `rv-badge ${RP_KIND[it.kind]}`, text: cap(it.kind) }) : null,
           el("span", { text: it.text })))))),

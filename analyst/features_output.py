@@ -31,7 +31,7 @@ def summary(featured) -> dict:
 
 
 def _source(feature: str, recipe: dict) -> str | None:
-    for c in recipe["columns"]:
+    for c in sorted(recipe["columns"], key=lambda c: -len(c["name"])):     # the longest matching name owns it
         if feature == c["name"] or feature.startswith(c["name"] + "_"):
             return c["column"]
     return None

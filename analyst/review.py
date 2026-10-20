@@ -153,15 +153,8 @@ def _matrix(m):
 
 def _feature_groups(f, skip=()):
     """Owner column -> positions of its features in the table."""
-    names = list(f.table.columns)
-    out = {}
-    for c in f.recipe["columns"]:
-        if c["column"] in skip:
-            continue
-        idx = [j for j, n in enumerate(names) if n == c["name"] or n.startswith(c["name"] + "_")]
-        if idx:
-            out[c["column"]] = idx
-    return out
+    from .features import feature_owners
+    return feature_owners(list(f.table.columns), f.recipe, skip)
 
 
 def drift(m, _):
@@ -172,7 +165,7 @@ def drift(m, _):
     title = "Unseen rows look like the training rows"
     if not idx:
         return _check("drift", title, "pass", "Nothing to compare: the only columns describe time itself.")
-    X = _matrix(m)[:, idx]
+    X = (f.replay if getattr(f, "replay", None) is not None else f.table).to_numpy(dtype=float)[:, idx]
     rows = np.concatenate([f.train, f.test])
     unseen = np.concatenate([np.zeros(len(f.train)), np.ones(len(f.test))])
     rng = np.random.default_rng(SEED)
@@ -225,7 +218,7 @@ def column_shifts(f, columns) -> list[dict]:
     kinds = {c["column"]: c["step"]["kind"] for c in f.recipe["columns"]}
     found = []
     for col in columns:
-        if kinds.get(col) in ("onehot", "frequency", "yesno"):
+        if kinds.get(col) in ("onehot", "frequency", "level", "yesno"):
             lab = rel.labels(frame[col])
             a, b = lab.iloc[f.train].dropna(), lab.iloc[f.test].dropna()
             if len(a) < GROUP_ROWS or len(b) < GROUP_ROWS:
@@ -289,7 +282,7 @@ def _category_columns(m):
     """Each category column's labels on every row of the cleaned table."""
     frame = m.featured.cleaned.frame.reset_index(drop=True)
     for c in m.featured.recipe["columns"]:
-        if c["step"]["kind"] in ("onehot", "frequency", "yesno"):
+        if c["step"]["kind"] in ("onehot", "frequency", "level", "yesno"):
             yield c["column"], rel.labels(frame[c["column"]]).to_numpy(dtype=object)
 
 
