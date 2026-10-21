@@ -497,7 +497,8 @@ function openFile(f) {
   ANIMATE.view = null;
   Object.assign(S, { file: f, sheet: "", answers: {}, data: null, view: "overview", colFilter: "all", colSearch: "", onlyChanged: false,
                      pending: new Set(), lastChange: null, qIndex: 0, cleanTab: "table", kindFilter: null, tableMode: "diff",
-                     showAllRows: false, findTab: null, findSel: null });
+                     showAllRows: false, findTab: null, findSel: null, progress: null, sent: null });
+  clearInterval(watchProgress.timer);
   $("landing").hidden = true; $("workspace").hidden = false; $("appbarFile").hidden = false;
   document.body.classList.add("in-file");
   $("barName").textContent = f.name; $("barName").title = f.path; $("barMeta").textContent = "Reading…";
@@ -515,12 +516,99 @@ async function analyze(save, explore, feats, modelling, reviewing, reporting) {
   busy(true, save ? "Writing the files…" : reporting ? "Writing the report…" : reviewing ? "Checking the model…" : modelling ? "Training and testing models…" : feats ? "Turning the columns into features…" : explore ? "Looking for what goes with what…"
     : S.data ? "Updating with your answers…" : `Reading ${S.file.name}…`);
   try {
-    S.data = await api("/api/analyze", { path: S.file.path, sheet: S.sheet, answers: S.answers, save, explore, features: feats, model: modelling, review: reviewing, report: reporting });
+    const sent = JSON.parse(JSON.stringify(S.answers));
+    S.data = await api("/api/analyze", { path: S.file.path, sheet: S.sheet, answers: sent, save, explore, features: feats, model: modelling, review: reviewing, report: reporting });
     if (!S.sheet && S.data.file.sheet) S.sheet = S.data.file.sheet;
+    S.sent = sent;
+    S.progress = S.data.progress || null;
     await loadFeedback();
     render();
+    watchProgress();
   } catch (err) { showError(err); }
   finally { busy(false); }
+}
+
+// ---- The background job: after a file opens, the server makes findings, features, model, review and report in
+// order. The page asks how far it got every two seconds and fills each page in as it is ready, so a click
+// shows the result instead of starting a wait.
+const VIEW_STEP = { findings: "explored", features: "featured", model: "modelled", review: "reviewed", report: "report" };
+const STEP_PART = { explored: "explore", featured: "features", modelled: "model", reviewed: "review", report: "report" };
+
+function watchProgress() {
+  clearInterval(watchProgress.timer);
+  if (!S.progress || S.progress.finished || !S.progress.background) return;
+  const file = S.file.path, sent = S.sent;
+  watchProgress.timer = setInterval(async () => {
+    if (!S.file || S.file.path !== file || S.sent !== sent) { clearInterval(watchProgress.timer); return; }
+    let p;
+    try { p = await api("/api/progress", { path: file, sheet: S.sheet, answers: sent }); } catch (e) { return; }
+    if (!p.known) { clearInterval(watchProgress.timer); return; }
+    const before = S.progress;
+    S.progress = p;
+    const fresh = p.steps.some((x) => x.state === "done" && !(S.data && S.data[STEP_PART[x.step]]));
+    if (fresh && before) {
+      try {
+        const d = await api("/api/analyze", { path: file, sheet: S.sheet, answers: sent });
+        if (!S.file || S.file.path !== file || S.sent !== sent) return;
+        const was = S.data;
+        if (was && was.saved && !d.saved) d.saved = was.saved;
+        S.data = d;
+        S.progress = d.progress;
+        const step = VIEW_STEP[S.view];
+        if (step && !(was && was[STEP_PART[step]]) && d[STEP_PART[step]]) render();   // the page was waiting for it
+        else refreshNav();
+      } catch (e) { /* the next tick tries again */ }
+    } else if (VIEW_STEP[S.view] && !(S.data && S.data[STEP_PART[VIEW_STEP[S.view]]])) render();   // its step list moves on
+    else refreshNav();
+    if (p.finished) clearInterval(watchProgress.timer);
+  }, 2000);
+}
+
+// A page asked for its part when no background job is making it: fetch it without covering the screen, so
+// the other pages stay usable meanwhile; the page fills in by itself when the answer comes.
+const STEP_FLAGS = { explored: { explore: true }, featured: { features: true }, modelled: { features: true, model: true },
+  reviewed: { explore: true, features: true, model: true, review: true }, report: { report: true } };
+
+async function loadPart(step) {
+  S.loading = S.loading || {};
+  if (S.loading[step] || !S.file) return;
+  S.loading[step] = true;
+  const file = S.file.path, sent = S.sent;
+  refreshNav();
+  try {
+    const d = await api("/api/analyze", { path: file, sheet: S.sheet, answers: sent || {}, ...STEP_FLAGS[step] });
+    if (!S.file || S.file.path !== file || S.sent !== sent) return;      // another file or new answers since
+    const was = S.data;
+    if (was && was.saved && !d.saved) d.saved = was.saved;
+    S.data = d;
+    S.progress = d.progress || S.progress;
+    const want = VIEW_STEP[S.view];
+    if (want && d[STEP_PART[want]] && !(was && was[STEP_PART[want]])) render(); else refreshNav();
+  } catch (err) { showError(err); }
+  finally { S.loading[step] = false; refreshNav(); }
+}
+
+function stepState(step) {
+  if (S.loading && S.loading[step]) return "running";
+  const p = S.progress;
+  const st = p && p.steps.find((x) => x.step === step);
+  return st ? st.state : null;
+}
+
+// A page whose part the background job is still making: say so, with how far it got, instead of a new run.
+function waiting(step, text) {
+  if (!["waiting", "running"].includes(stepState(step))) return null;
+  ANIMATE.view = null;
+  return el("div", { class: "card empty-note bg-wait" }, el("p", { text }), progressList(step),
+    el("p", { class: "muted small", text: "You can look at other pages meanwhile: this one fills in by itself when it is ready." }));
+}
+
+function progressList(focus) {
+  const words = { done: "ready", running: "working on it…", waiting: "next", skipped: "not needed", stopped: "stopped", error: "failed", idle: "not started" };
+  return el("ol", { class: "bg-steps" }, S.progress.steps.map((x) =>
+    el("li", { class: `bg-${x.state}` + (x.step === focus ? " focus" : "") },
+      el("span", { class: "bg-dot" }), el("span", { class: "bg-name", text: x.name }),
+      el("span", { class: "muted small", text: words[x.state] + (x.state === "done" && x.seconds != null ? ` · ${x.seconds} s` : "") }))));
 }
 
 function setAnswer(id, value) {
@@ -532,6 +620,16 @@ function setAnswer(id, value) {
 }
 
 function render() {
+  refreshNav();
+  const views = { overview, columns, questions, cleaning, findings, features, model: modelPage, review: reviewPage, report: reportPage, download, feedback };
+  ANIMATE.on = ANIMATE.view !== S.view;
+  ANIMATE.view = S.view;
+  fill($("view"), views[S.view]());
+  hideTip();
+}
+
+// The sidebar: what each step holds, and which ones the background job is still making.
+function refreshNav() {
   const d = S.data;
   const answered0 = d.questions.filter((x) => x.id in S.answers || x.confirmed).length;
   const done = { overview: true, columns: true, questions: answered0 === d.questions.length,
@@ -557,11 +655,14 @@ function render() {
   $("stepModel").textContent = d.model && !d.model.error ? (d.model.task === "regression" ? `miss ${fmtNum(d.model.test.mae.value, d.model.unit)}` : `${pct(d.model.test.balanced_accuracy.value)} right`) : "Learn to predict";
   $("stepReview").textContent = d.review && !d.review.error ? cap(d.review.verdict) : "Can you trust it?";
   $("stepReport").textContent = d.report ? "Ready to read" : "One document";
-  const views = { overview, columns, questions, cleaning, findings, features, model: modelPage, review: reviewPage, report: reportPage, download, feedback };
-  ANIMATE.on = ANIMATE.view !== S.view;
-  ANIMATE.view = S.view;
-  fill($("view"), views[S.view]());
-  hideTip();
+  const ids = { explored: "stepFindings", featured: "stepFeatures", modelled: "stepModel", reviewed: "stepReview", report: "stepReport" };
+  for (const [step, id] of Object.entries(ids)) {
+    const st = stepState(step), b = $(id).closest(".step");
+    if (b) b.classList.toggle("working", st === "running");
+    if (d[STEP_PART[step]]) continue;
+    if (st === "running") $(id).textContent = "Working on it…";
+    else if (st === "waiting") $(id).textContent = "In the queue";
+  }
 }
 
 function go(view) { S.view = view; render(); window.scrollTo({ top: 0 }); }
@@ -820,6 +921,45 @@ function attentionItems(d, attn) {
   return items;
 }
 
+// Start here: the two answers that decide the whole analysis, asked first. Until they are given, everything
+// after cleaning would be worked out for a guess and then thrown away.
+function startCard(d) {
+  const qGoal = d.questions.find((x) => x.id === "goal"), qTarget = d.questions.find((x) => x.id === "target");
+  if (!qTarget) return null;
+  const given = (x) => !x || x.confirmed || (x.id in S.answers && !S.pending.has(x.id));
+  if (given(qGoal) && given(qTarget) && !S.editStart) return null;
+  const goal = el("input", { type: "text", class: "big-input", id: "startGoal",
+    value: S.answers.goal ?? (qGoal && qGoal.answer) ?? "", placeholder: "e.g. What decides the price of a flat?" });
+  const current = S.answers.target ?? qTarget.answer ?? "none";
+  // Amounts first (prices, sales), then other numbers, then the rest: what people usually want explained.
+  const meaningOf = {};
+  d.columns.forEach((c) => { (Array.isArray(c.source) ? c.source : [c.source]).forEach((src) => { meaningOf[src] = c.meaning; }); });
+  const rank = (o) => o === "none" ? 9 : meaningOf[o] === "currency" ? 0 : ["measure", "count"].includes(meaningOf[o]) ? 1 : 2;
+  const opts = [...qTarget.options].sort((a, b) => rank(a) - rank(b));
+  const target = el("select", { class: "big-input", id: "startTarget" },
+    opts.map((o) => el("option", { value: o, selected: String(o) === String(current),
+      text: o === "none" ? "None: just describe the file" : o + (meaningOf[o] === "currency" ? " (an amount of money)" : "") })));
+  const suggested = (d.table.targets || []).join(", ");
+  const ideasRow = ideas(d).slice(0, 3);
+  return el("div", { class: "card start-card" },
+    el("div", { class: "card-head" }, el("div", {},
+      el("h3", { text: "Start here: two answers decide the analysis" }),
+      el("span", { class: "muted small", text: "What you want to find out, and which column it is about. Everything after that runs by itself in the background, so the other pages are ready when you get to them." }))),
+    el("div", { class: "start-body" },
+    el("label", { class: "start-field" }, el("span", { text: "What do you want to find out?" }), goal),
+    ideasRow.length ? el("div", { class: "quick" }, el("span", { class: "muted small", text: "Or pick one:" }),
+      ideasRow.map((a) => el("button", { class: "chipbtn", text: a, onclick: () => { goal.value = a; } }))) : null,
+    el("label", { class: "start-field" }, el("span", { text: "Which column matters most to you?" }), target),
+    suggested ? el("span", { class: "muted small", text: "The data suggests: " + suggested }) : null,
+    el("div", { class: "start-actions" },
+      el("button", { class: "btn", text: "Start the analysis", onclick: () => {
+        S.editStart = false;
+        setAnswer("goal", goal.value.trim());
+        setAnswer("target", target.value);
+        applyAnswers(["goal", "target"]);
+      } }))));
+}
+
 function overview() {
   const d = S.data, t = d.table, f = d.file, h = d.health, cols = columnsWithMasks(), r = roles(cols);
   const grainShort = (t.grain || "").startsWith("one row per") ? t.grain.replace("one row per", "").trim() : null;
@@ -845,6 +985,9 @@ function overview() {
   return el("div", { class: "stack" },
     pageHead("Overview", `${kindTitle} · ${formatName(f)}${f.size ? ", " + sizeText(f.size) : ""}${t.key && t.key.length ? " · told apart by " + t.key.join(" + ") : ""}`,
       ...[sheet, next].filter(Boolean)),
+    startCard(d),
+    S.progress && S.progress.background && !S.progress.finished && !startCard(d) ? el("div", { class: "card bg-wait" },
+      el("p", { text: "Working in the background: the other pages fill in as each step is ready." }), progressList(null)) : null,
 
     el("div", { class: "kpi-grid" },
       kpi("Rows", n(t.rows), t.duplicates ? `${n(t.duplicates)} exact repeats` : "no repeated rows", "table", "accent",
@@ -1618,7 +1761,8 @@ function findings() {
   const d = S.data, x = d.explore;
   if (!x) {
     ANIMATE.view = null;                                 // the findings, once here, are a first view
-    if (!S.exploring) { S.exploring = true; analyze(false, true).finally(() => { S.exploring = false; }); }
+    { const w = waiting("explored", "Looking for what goes with what… already running in the background."); if (w) return w; }
+    loadPart("explored"); { const w = waiting("explored", "Looking for what goes with what… You can open other pages meanwhile."); if (w) return w; }
     return el("div", { class: "card empty-note", text: "Looking for what goes with what…" });
   }
   const g = x.goal, type = GOAL_TYPES[g.type] ? GOAL_TYPES[g.type][0] : g.type;
@@ -1692,7 +1836,8 @@ function features() {
   const d = S.data, x = d.features;
   if (!x) {
     ANIMATE.view = null;
-    if (!S.featuring) { S.featuring = true; analyze(false, false, true).finally(() => { S.featuring = false; }); }
+    { const w = waiting("featured", "Turning the columns into features… already running in the background."); if (w) return w; }
+    loadPart("featured"); { const w = waiting("featured", "Turning the columns into features… You can open other pages meanwhile."); if (w) return w; }
     return el("div", { class: "card empty-note", text: "Turning the columns into features…" });
   }
   const used = x.plan.filter((p) => p.use === "feature"), out = x.plan.filter((p) => p.use === "left out");
@@ -1784,7 +1929,8 @@ function modelPage() {
   }
   if (!m) {
     ANIMATE.view = null;
-    if (!S.modelling) { S.modelling = true; analyze(false, false, true, true).finally(() => { S.modelling = false; }); }
+    { const w = waiting("modelled", "Training and testing models… already running in the background."); if (w) return w; }
+    loadPart("modelled"); { const w = waiting("modelled", "Training and testing models… You can open other pages meanwhile."); if (w) return w; }
     return el("div", { class: "card empty-note", text: "Training and testing models… this can take a few minutes on a big file." });
   }
   if (m.error) return el("div", { class: "stack" }, pageHead("Model", ""), el("div", { class: "alert warn", text: m.error }));
@@ -1920,7 +2066,8 @@ function reviewPage() {
   }
   if (!r) {
     ANIMATE.view = null;
-    if (!S.reviewing) { S.reviewing = true; analyze(false, false, true, true, true).finally(() => { S.reviewing = false; }); }
+    { const w = waiting("reviewed", "Checking the model… already running in the background."); if (w) return w; }
+    loadPart("reviewed"); { const w = waiting("reviewed", "Checking the model… You can open other pages meanwhile."); if (w) return w; }
     return el("div", { class: "card empty-note", text: "Checking the model… on a big file this includes training it first." });
   }
   if (r.error) return el("div", { class: "stack" }, head, el("div", { class: "alert warn", text: r.error }));
@@ -1976,7 +2123,8 @@ function reportPage() {
   const head = pageHead("Report", "Everything above in one document, in the order an analyst's report has. Every number comes from the steps before.");
   if (!r) {
     ANIMATE.view = null;
-    if (!S.reporting) { S.reporting = true; analyze(false, true, true, true, true, true).finally(() => { S.reporting = false; }); }
+    { const w = waiting("report", "Writing the report… already running in the background."); if (w) return el("div", { class: "stack" }, head, w); }
+    loadPart("report"); { const w = waiting("report", "Writing the report… You can open other pages meanwhile."); if (w) return el("div", { class: "stack" }, head, w); }
     return el("div", { class: "card empty-note", text: "Writing the report… on a big file this includes every step before it." });
   }
   const link = (name) => d.saved && d.saved.files.find((x) => x.name === name);

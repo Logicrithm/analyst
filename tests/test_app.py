@@ -106,12 +106,14 @@ def test_files_checked_are_logged_and_outside_files_copied_once(tmp_path):
     outside.write_bytes((FILES / "c04_categories.csv").read_bytes())
     d1 = server.analyze(str(outside), None, {})
     d2 = server.analyze(str(outside), None, {})                     # the same again: served from the cache
-    d3 = server.analyze(str(outside), None, {"goal": "Why?"})       # a new answer: analysed again
+    d3 = server.analyze(str(outside), None, {"goal": "Why?"})       # a new goal: the cleaning is reused
+    d4 = server.analyze(str(outside), None, {"pii": "keep"})        # a cleaning answer: cleaned again
     copies = list((tmp_path / "checked" / "files").iterdir())
     assert len(copies) == 1 and copies[0].read_bytes() == outside.read_bytes()
-    assert d1["checked"]["copy"] == d2["checked"]["copy"] == d3["checked"]["copy"] == str(copies[0])
+    assert d1["checked"]["copy"] == d2["checked"]["copy"] == d3["checked"]["copy"] == d4["checked"]["copy"] == str(copies[0])
+    assert d3["person"]["goal"] == "Why?" and d3["progress"]["reused_cleaning"]
     log = (tmp_path / "checked" / "log.jsonl").read_text(encoding="utf-8").splitlines()
-    assert len(log) == 2 and json.loads(log[0])["sha256"] == d1["file"]["sha256"]   # one line per real analysis
+    assert len(log) == 2 and json.loads(log[0])["sha256"] == d1["file"]["sha256"]   # one line per real cleaning
     inside = server.analyze(str(FILES / "c01_money_formats.csv"), None, {})       # inside the project: no copy
     assert inside["checked"] == {"copy": None, "kept_in_project": True}
 
@@ -250,3 +252,36 @@ def test_token_downloads_and_the_page(running):
 
 def test_it_listens_only_on_this_computer():
     assert '("127.0.0.1", port)' in (ROOT / "app" / "server.py").read_text(encoding="utf-8")
+
+
+def test_the_background_job_makes_every_step_once_and_says_how_far_it_got():
+    import time
+    path = str(ROOT / "testdata" / "review" / "files" / "r09_few_rows.csv")
+    answers = {"goal": "Predict y", "target": "y", "analysis_type": "predictive", "pii": "keep"}
+    old = server.BACKGROUND_WAIT
+    server.BACKGROUND_WAIT = 0
+    try:
+        d = server.analyze(path, None, answers, background=True)       # returns at once, before any analysis
+        assert "report" not in d and [s["step"] for s in d["progress"]["steps"]] == server.STEPS
+        for _ in range(600):
+            p = server.progress(path, None, answers)
+            if p["finished"]:
+                break
+            time.sleep(0.2)
+        assert p["known"] and p["finished"] and not p["errors"]
+        assert all(s["state"] in ("done", "skipped") for s in p["steps"])
+        state = server.CACHE[server._key(path, None, answers)]
+        made = {k: id(state[k]) for k in ("explored", "featured", "modelled", "reviewed", "report")}
+        d = server.analyze(path, None, answers, reporting=True)       # a click after: nothing made again
+        assert {k: id(state[k]) for k in made} == made
+        assert d["report"]["html"] and d["model"] and d["explore"] and d["review"]
+    finally:
+        server.BACKGROUND_WAIT = old
+
+
+def test_a_new_outcome_reuses_the_cleaning_but_not_the_analysis():
+    path = str(ROOT / "testdata" / "review" / "files" / "r09_few_rows.csv")
+    a = server.analyze(path, None, {"goal": "Predict y", "target": "y", "pii": "keep"}, features=True)
+    b = server.analyze(path, None, {"goal": "Predict y", "target": "none", "pii": "keep"}, features=True)
+    assert b["progress"]["reused_cleaning"] and b["features"]["target"] is None and a["features"]["target"] == "y"
+    assert server.progress(path, None, {"goal": "never asked"}) == {"known": False}
