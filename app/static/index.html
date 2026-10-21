@@ -82,22 +82,24 @@
 <!-- Workspace: one file -->
 <section id="workspace" class="workspace" hidden>
   <nav class="steps" id="steps" aria-label="Steps">
-    <div class="nav-group">Understand</div>
+    <div class="nav-group">Your file</div>
     <button class="step" data-view="overview"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lbl">Overview<small>What's in the file</small></span></button>
-    <button class="step" data-view="columns"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 4h4v16H4zM10 4h4v16h-4zM16 4h4v16h-4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lbl">Columns<small id="stepColumns">Each column explained</small></span></button>
-    <div class="nav-group">Clean</div>
-    <button class="step" data-view="questions"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 5h16v11H8l-4 4V5zM9.5 9a2.5 2.5 0 015 .5c0 1.5-2.5 1.8-2.5 3M12 14.5h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lbl">Your answers<small id="stepQuestions">A few quick questions</small></span></button>
+    <div class="nav-group">Results</div>
+    <button class="step step-hero" data-view="insights"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3l2.4 5.6L20 9.3l-4.3 3.9 1.2 5.8L12 16.1 7.1 19l1.2-5.8L4 9.3l5.6-.7L12 3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lbl">Insights<small id="stepInsights">The answer, in plain words</small></span></button>
+    <button class="step" data-view="report"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9l-6-6zM14 3v6h6M8 13h8M8 17h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lbl">Report<small id="stepReport">One document</small></span></button>
+    <div class="nav-group">Check the cleaning</div>
+    <button class="step" data-view="columns"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 4h4v16H4zM10 4h4v16h-4zM16 4h4v16h-4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lbl">Your columns<small id="stepColumns">Each column explained</small></span></button>
+    <button class="step" data-view="questions"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 5h16v11H8l-4 4V5zM9.5 9a2.5 2.5 0 015 .5c0 1.5-2.5 1.8-2.5 3M12 14.5h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lbl">Questions<small id="stepQuestions">A few quick questions</small></span></button>
     <button class="step" data-view="cleaning"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6.3 6.3l2.5 2.5M15.2 15.2l2.5 2.5M6.3 17.7l2.5-2.5M15.2 8.8l2.5-2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lbl">Cleaning<small id="stepCleaning">What was fixed</small></span></button>
-    <div class="nav-group">Discover</div>
+    <div class="nav-group">Share</div>
+    <button class="step" data-view="download"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 4v12m0 0l-4-4m4 4l4-4M4 20h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lbl">Download<small>Get the files</small></span></button>
+    <button class="step" data-view="feedback"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 5h16v11H8l-4 4V5zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lbl">Your feedback<small id="stepFeedback">Notes you saved</small></span></button>
+    <details class="nav-adv" id="advanced"><summary>Advanced <small>for data people</small></summary>
     <button class="step" data-view="findings"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8M15 7h6v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lbl">Findings<small id="stepFindings">What goes with what</small></span></button>
-    <div class="nav-group">Predict</div>
     <button class="step" data-view="features"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lbl">Features<small id="stepFeatures">Ready for a model</small></span></button>
     <button class="step" data-view="model"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6h12v12H6zM10 10h4v4h-4zM9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lbl">Model<small id="stepModel">Learn to predict</small></span></button>
     <button class="step" data-view="review"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 9.5C8 19.3 5 15.5 5 11V6l7-3zM9 12l2 2 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lbl">Review<small id="stepReview">Can you trust it?</small></span></button>
-    <div class="nav-group">Share</div>
-    <button class="step" data-view="report"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9l-6-6zM14 3v6h6M8 13h8M8 17h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lbl">Report<small id="stepReport">One document</small></span></button>
-    <button class="step" data-view="download"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 4v12m0 0l-4-4m4 4l4-4M4 20h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lbl">Download<small>Get the files</small></span></button>
-    <button class="step" data-view="feedback"><span class="ic"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 5h16v11H8l-4 4V5zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lbl">Your feedback<small id="stepFeedback">Notes you saved</small></span></button>
+    </details>
     <div class="nav-progress"><div class="np-top"><span>Progress</span><span id="progText"></span></div><div class="np-bar"><span id="progBar"></span></div><div class="np-lock"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 017 0v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Runs on this computer only</div></div>
   </nav>
   <main class="content">
@@ -139,5 +141,6 @@
 
 <script>window.TOKEN = "{{TOKEN}}";</script>
 <script src="/static/app.js"></script>
+<script src="/static/insights.js"></script>
 </body>
 </html>

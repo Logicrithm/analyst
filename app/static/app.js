@@ -308,7 +308,8 @@ function grow(node) {
 const ANIMATE = { on: true, view: null };
 
 // Horizontal bars: the label, a bar from one baseline, the value at its tip. items: {label, value, n, note}
-function hbars(items, { unit = "", max = null, highlight = null, sort = true, limit = 10, onPick = null } = {}) {
+function hbars(items, { unit = "", max = null, highlight = null, sort = true, limit = 10, onPick = null, format = null } = {}) {
+  const show = format || ((v) => `${fmt(v)}${unit}`);
   const list = (sort ? items.slice().sort((a, b) => b.value - a.value) : items).slice(0, limit);
   const top = max ?? (Math.max(...list.map((x) => x.value), 0) || 1);
   const box = el("div", { class: "hb" }, list.map((x, i) => {
@@ -316,8 +317,8 @@ function hbars(items, { unit = "", max = null, highlight = null, sort = true, li
     const row = el("div", { class: "hb-row" + (hot ? " lead" : "") + (x.n !== undefined && x.n < 30 ? " small" : "") },
       el("span", { class: "hb-lab", text: x.label, title: x.label }),
       el("span", { class: "hb-track" }, el("span", { class: "hb-bar", style: `--w:${Math.max(0.8, 100 * x.value / top).toFixed(2)}%` }),
-        el("span", { class: "hb-val", text: `${fmt(x.value)}${unit}` })));
-    return hover(row, () => [x.label, [[`${fmt(x.value)}${unit}`, x.valueLabel || ""],
+        el("span", { class: "hb-val", text: show(x.value) })));
+    return hover(row, () => [x.label, [[show(x.value), x.valueLabel || ""],
       ...(x.n !== undefined ? [[n(x.n), x.n === 1 ? "row" : "rows"]] : []), ...(x.n !== undefined && x.n < 30 ? [["small group", "numbers are rough"]] : []),
       ...(x.extra || [])]], onPick ? () => onPick(x) : null);
   }));
@@ -500,7 +501,7 @@ function openFile(f) {
   ANIMATE.view = null;
   Object.assign(S, { file: f, sheet: "", answers: {}, data: null, view: "overview", colFilter: "all", colSearch: "", onlyChanged: false,
                      pending: new Set(), lastChange: null, qIndex: 0, cleanTab: "table", kindFilter: null, tableMode: "diff",
-                     showAllRows: false, findTab: null, findSel: null, progress: null, sent: null });
+                     showAllRows: false, findTab: null, findSel: null, progress: null, sent: null, ins: null, loading: {} });
   clearInterval(watchProgress.timer);
   $("landing").hidden = true; $("workspace").hidden = false; $("appbarFile").hidden = false;
   document.body.classList.add("in-file");
@@ -534,8 +535,8 @@ async function analyze(save, explore, feats, modelling, reviewing, reporting) {
 // ---- The background job: after a file opens, the server makes findings, features, model, review and report in
 // order. The page asks how far it got every two seconds and fills each page in as it is ready, so a click
 // shows the result instead of starting a wait.
-const VIEW_STEP = { findings: "explored", features: "featured", model: "modelled", review: "reviewed", report: "report" };
-const STEP_PART = { explored: "explore", featured: "features", modelled: "model", reviewed: "review", report: "report" };
+const VIEW_STEP = { insights: "insights", findings: "explored", features: "featured", model: "modelled", review: "reviewed", report: "report" };
+const STEP_PART = { insights: "insights", explored: "explore", featured: "features", modelled: "model", reviewed: "review", report: "report" };
 
 function watchProgress() {
   clearInterval(watchProgress.timer);
@@ -569,7 +570,7 @@ function watchProgress() {
 
 // A page asked for its part when no background job is making it: fetch it without covering the screen, so
 // the other pages stay usable meanwhile; the page fills in by itself when the answer comes.
-const STEP_FLAGS = { explored: { explore: true }, featured: { features: true }, modelled: { features: true, model: true },
+const STEP_FLAGS = { insights: { insights: true }, explored: { explore: true }, featured: { features: true }, modelled: { features: true, model: true },
   reviewed: { explore: true, features: true, model: true, review: true }, report: { report: true } };
 
 async function loadPart(step) {
@@ -624,7 +625,7 @@ function setAnswer(id, value) {
 
 function render() {
   refreshNav();
-  const views = { overview, columns, questions, cleaning, findings, features, model: modelPage, review: reviewPage, report: reportPage, download, feedback };
+  const views = { overview, insights: insightsPage, columns, questions, cleaning, findings, features, model: modelPage, review: reviewPage, report: reportPage, download, feedback };
   ANIMATE.on = ANIMATE.view !== S.view;
   ANIMATE.view = S.view;
   fill($("view"), views[S.view]());
@@ -636,13 +637,14 @@ function refreshNav() {
   const d = S.data;
   const answered0 = d.questions.filter((x) => x.id in S.answers || x.confirmed).length;
   const done = { overview: true, columns: true, questions: answered0 === d.questions.length,
-    cleaning: !d.decisions.some((x) => !(x.id in S.answers)), findings: !!d.explore, features: !!d.features,
+    cleaning: !d.decisions.some((x) => !(x.id in S.answers)), insights: !!(d.insights && d.insights.kind !== "none"), findings: !!d.explore, features: !!d.features,
     model: !!(d.model && !d.model.error), review: !!(d.review && !d.review.error), report: !!d.report, download: !!d.saved };
   document.querySelectorAll(".step").forEach((b) => {
     b.classList.toggle("on", b.dataset.view === S.view);
     b.classList.toggle("done", !!done[b.dataset.view]);
   });
-  const total = Object.keys(done).length, count = Object.values(done).filter(Boolean).length;
+  const simple = Object.keys(done).filter((k) => !["findings", "features", "model", "review"].includes(k));
+  const total = simple.length, count = simple.filter((k) => done[k]).length;
   $("progText").textContent = `${count} of ${total}`;
   $("progBar").style.width = `${(100 * count / total).toFixed(1)}%`;
   $("barMeta").textContent = `${n(d.table.rows)} rows · ${d.columns.length} columns`;
@@ -658,7 +660,11 @@ function refreshNav() {
   $("stepModel").textContent = d.model && !d.model.error ? (d.model.task === "regression" ? `miss ${fmtNum(d.model.test.mae.value, d.model.unit)}` : `${pct(d.model.test.balanced_accuracy.value)} right`) : "Learn to predict";
   $("stepReview").textContent = d.review && !d.review.error ? cap(d.review.verdict) : "Can you trust it?";
   $("stepReport").textContent = d.report ? "Ready to read" : "One document";
-  const ids = { explored: "stepFindings", featured: "stepFeatures", modelled: "stepModel", reviewed: "stepReview", report: "stepReport" };
+  const ins = d.insights;
+  $("stepInsights").textContent = ins ? (ins.kind === "sales" ? `${plural(ins.sales.findings.length, "finding", "findings")} to explore` : ins.kind === "drivers" ? `What moves ${words(ins.drivers.target)}` : "Choose a column first") : "The answer, in plain words";
+  const adv = $("advanced");
+  if (adv && ["findings", "features", "model", "review"].includes(S.view)) adv.open = true;
+  const ids = { insights: "stepInsights", explored: "stepFindings", featured: "stepFeatures", modelled: "stepModel", reviewed: "stepReview", report: "stepReport" };
   for (const [step, id] of Object.entries(ids)) {
     const st = stepState(step), b = $(id).closest(".step");
     if (b) b.classList.toggle("working", st === "running");
@@ -671,22 +677,24 @@ function refreshNav() {
 function go(view) { S.view = view; render(); window.scrollTo({ top: 0 }); }
 
 // The steps in order: [view, group, the next step's button label]. The sidebar's icons are reused in page heads.
-const ORDER = [["overview", "Understand", "See the columns"], ["columns", "Understand", "Answer questions"],
-  ["questions", "Clean", "See the cleaning"], ["cleaning", "Clean", "See the findings"], ["findings", "Discover", "Make features"],
-  ["features", "Predict", "Train a model"], ["model", "Predict", "Review it"], ["review", "Predict", "Read the report"],
-  ["report", "Share", "Get the files"], ["download", "Share", null], ["feedback", "Share", null]];
+const ORDER = [["overview", "Your file", "See the insights"], ["insights", "Results", "Read the report"],
+  ["columns", "Your file", "Answer questions"], ["questions", "Check the cleaning", "See the cleaning"], ["cleaning", "Check the cleaning", "See the insights"],
+  ["findings", "Advanced", "Make features"], ["features", "Advanced", "Train a model"], ["model", "Advanced", "Review it"],
+  ["review", "Advanced", "Read the report"], ["report", "Results", "Get the files"], ["download", "Share", null], ["feedback", "Share", null]];
+const NEXT_VIEW = { overview: "insights", insights: "report", columns: "questions", questions: "cleaning", cleaning: "insights",
+  findings: "features", features: "model", model: "review", review: "report", report: "download" };
 
 function pageHead(title, sub, ...right) {
   const at = ORDER.findIndex(([v]) => v === S.view);
   const step = at >= 0 ? ORDER[at] : null;
   const btn = document.querySelector(`.step[data-view="${S.view}"] .ic svg`);
-  const next = step && step[2] && ORDER[at + 1] ? el("button", { class: "btn btn-next", onclick: () => go(ORDER[at + 1][0]) },
+  const next = step && step[2] && NEXT_VIEW[S.view] ? el("button", { class: "btn btn-next", onclick: () => go(NEXT_VIEW[S.view]) },
     step[2], icon("chevron", 14)) : null;
   const side = right.length ? right : next ? [next] : [];
   return el("div", { class: "page-head" },
     el("div", { class: "ph-main" },
       btn ? el("span", { class: "ph-ic" }, btn.cloneNode(true)) : null,
-      el("div", {}, step ? el("div", { class: "ph-eyebrow", text: `Step ${at + 1} · ${step[1]}` }) : null,
+      el("div", {}, step ? el("div", { class: "ph-eyebrow", text: step[1] }) : null,
         el("h2", { text: title }), sub ? el("p", { text: sub }) : null)),
     side.length ? el("div", { style: "display:flex;gap:10px;align-items:center" }, side) : null);
 }
@@ -933,10 +941,14 @@ function startCard(d) {
   if (given(qGoal) && given(qTarget) && !S.editStart) return null;
   const goal = el("input", { type: "text", class: "big-input", id: "startGoal",
     value: S.answers.goal ?? (qGoal && qGoal.answer) ?? "", placeholder: "e.g. What decides the price of a flat?" });
-  const current = S.answers.target ?? qTarget.answer ?? "none";
   // Amounts first (prices, sales), then other numbers, then the rest: what people usually want explained.
   const meaningOf = {};
   d.columns.forEach((c) => { (Array.isArray(c.source) ? c.source : [c.source]).forEach((src) => { meaningOf[src] = c.meaning; }); });
+  // Not answered yet: a money column is the usual thing to explain, over a label whose name only sounds like
+  // an outcome ('Status' in a list of flats). The data's own suggestions stay listed under the box.
+  const money = qTarget.options.find((o) => meaningOf[o] === "currency");
+  const current = S.answers.target ?? (qTarget.confirmed ? qTarget.answer : null)
+    ?? (money && meaningOf[qTarget.answer] !== "currency" ? money : qTarget.answer) ?? "none";
   const rank = (o) => o === "none" ? 9 : meaningOf[o] === "currency" ? 0 : ["measure", "count"].includes(meaningOf[o]) ? 1 : 2;
   const opts = [...qTarget.options].sort((a, b) => rank(a) - rank(b));
   const target = el("select", { class: "big-input", id: "startTarget" },
@@ -959,6 +971,7 @@ function startCard(d) {
         S.editStart = false;
         setAnswer("goal", goal.value.trim());
         setAnswer("target", target.value);
+        S.view = "insights";
         applyAnswers(["goal", "target"]);
       } }))));
 }
@@ -980,7 +993,7 @@ function overview() {
   const sheet = f.sheets && f.sheets.length > 1 ? el("label", { class: "sheet-pick" }, "Sheet",
     el("select", { onchange: (e) => { S.sheet = e.target.value; S.answers = {}; S.pending.clear(); S.lastChange = null; analyze(false); } },
       f.sheets.map((s) => el("option", { value: s, selected: s === f.sheet, text: s })))) : null;
-  const next = el("button", { class: "btn btn-next", onclick: () => go("questions") }, "Answer questions", icon("chevron", 14));
+  const next = el("button", { class: "btn btn-next", onclick: () => go("insights") }, "See the insights", icon("chevron", 14));
   const main = r.measures[0];
   const tr = d.trend;
   const peak = tr ? tr.values.indexOf(Math.max(...tr.values)) : -1;
@@ -1168,7 +1181,8 @@ function orderedQuestions(qs) {
 const isAnswered = (x) => x.id in S.answers || x.confirmed;
 
 function questions() {
-  const d = S.data, qs = orderedQuestions(d.questions);
+  const d = S.data, all = orderedQuestions(d.questions), qs = all.filter((x) => !ADVANCED_Q.includes(x.id));
+  const more = all.filter((x) => ADVANCED_Q.includes(x.id));
   const answered = qs.filter(isAnswered).length, waiting = S.pending.size;
   if (S.qIndex === undefined || S.qIndex >= qs.length) S.qIndex = 0;
   const mode = S.qMode || "one";
@@ -1179,9 +1193,12 @@ function questions() {
     el("button", { class: "btn secondary", text: "Save answers to a file", onclick: saveAnswersFile }),
     el("button", { class: "btn" + (waiting ? " pulse" : ""), id: "applyBtn", text: "Apply my answers", onclick: () => applyAnswers([...S.pending]) }));
   return el("div", {},
-    pageHead("Your answers", "Only what the data can't tell me. A suggestion is already picked — change what's wrong, then Apply.", seg),
+    pageHead("Questions", "Only what the data can't tell me. A suggestion is already picked: change what's wrong, then press Apply.", seg),
     S.lastChange && S.lastChange.view === "questions" ? changeCard(S.lastChange) : null,
     mode === "one" ? wizard(qs) : el("div", { class: "stack" }, qs.map((x) => el("div", { class: "card" }, questionBlock(x, true)))),
+    more.length ? el("details", { class: "card prose-card", style: "margin-top:14px" },
+      el("summary", { text: `${plural(more.length, "more question", "more questions")} for data people (the suggestions are usually right)` }),
+      el("div", { class: "stack pad" }, more.map((x) => questionBlock(x, true)))) : null,
     el("div", { class: "qprogress muted small", text: `${answered} of ${qs.length} confirmed by you` }),
     actions);
 }
@@ -1248,7 +1265,8 @@ function questionBlock(x, compact) {
       el("span", { style: "display:flex;gap:6px;align-items:center" }, mark,
         flagBtn({ kind: "question", id: x.id, label: `the question “${plainQuestion(x)}”` }, { question: x.question, suggested: x.answer, answer: S.answers[x.id] ?? null }))),
     el("div", { class: "qt", text: plainQuestion(x) }),
-    el("div", { class: "qw", text: x.id === "analysis_type" ? "My suggestion comes from the words in your goal." : cap(x.why) }),
+    el("div", { class: "qw", text: plainWhy(x) }),
+    questionExamples(x),
     control);
 }
 
@@ -1328,7 +1346,57 @@ function changeCard(ch) {
         : "Nothing changed: your answers matched what was already done." }));
 }
 
-const plainQuestion = (x) => x.id === "analysis_type" ? "What kind of answer are you looking for?" : x.question;
+// Questions in everyday words. The engine's wording stays in the saved record; this is only what the page shows.
+function plainQuestion(x) {
+  const m = String(x.question || "");
+  if (x.id === "analysis_type") return "What kind of answer are you looking for?";
+  if (x.id === "goal") return "What do you want to find out?";
+  if (x.id === "target") return "Which column matters most to you?";
+  if (x.id === "population") return "Is this every record there is, or only part of them?";
+  if (x.id === "sheet") return "Which sheet should be analysed?";
+  if (x.id === "grain") return "What does one row stand for?";
+  if (x.id === "duplicates") {
+    const k = m.match(/^(\d+) rows/);
+    const but = m.match(/except (?:the row number )?'([^']+)'/);
+    return !k ? m : but ? `${n(+k[1])} rows repeat another row exactly, apart from “${but[1]}”. Remove the repeats?`
+      : `${n(+k[1])} rows are exact copies of another row. Remove the copies?`;
+  }
+  if (x.id.startsWith("missing:")) {
+    const v = m.match(/\[(.*)\]/), col = x.id.slice(8);
+    return v ? `In “${col}”, does ${v[1].replace(/'/g, "“").replace(/“(?=[,\]]|$)/g, "”")} mean “no value”?` : m;
+  }
+  return m;
+}
+// Why the question is asked, in everyday words.
+function plainWhy(x) {
+  if (x.id === "analysis_type") return "My suggestion comes from the words in your goal.";
+  if (x.id === "population") return "If it's only part, the results describe that part; they may not hold for everyone.";
+  if (x.id === "duplicates") return /except/.test(x.question || "") ? "Every column matches except the row number, so these are most likely the same record saved twice. Look at the examples below."
+    : "There's no ID column, so two identical rows could be two real, identical records, or one row saved twice. Look at the examples below.";
+  if (x.id === "grain") return "Usually you can leave this as it is.";
+  if (x.id === "target") return "Insights explain this column: what moves it up and down.";
+  if (x.id.startsWith("missing:")) return "Some files write “?” or “-” where nothing was known. Saying yes treats those as empty instead of as real values.";
+  return cap(x.why);
+}
+const ADVANCED_Q = ["analysis_type", "grain"];
+// Real rows from the file for the questions that need them.
+function questionExamples(x) {
+  const d = S.data;
+  if (x.id === "duplicates" && d.duplicate_examples && d.duplicate_examples.length) {
+    const cols = Object.keys(d.duplicate_examples[0].values).slice(0, 6);
+    return el("div", { class: "q-examples" }, el("div", { class: "muted small", text: "From your file: the same row, more than once (point at a cell to read it all)" }),
+      el("div", { class: "tablewrap" }, el("table", {},
+        el("thead", {}, el("tr", {}, el("th", { text: "Rows in the file" }), cols.map((c) => el("th", { text: c })))),
+        el("tbody", {}, d.duplicate_examples.map((g) => el("tr", {},
+          el("td", { text: g.rows.join(", ") + (g.copies > g.rows.length ? " …" : "") }), cols.map((c) => el("td", { text: g.values[c] ?? "", title: g.values[c] ?? "" }))))))));
+  }
+  if (x.examples && x.examples.length) {
+    return el("div", { class: "q-examples" }, el("div", { class: "muted small", text: "From your file" }),
+      el("ul", { class: "q-ex" }, x.examples.slice(0, 4).map((e) => el("li", {}, e.row ? el("span", { class: "muted", text: `row ${e.row}: ` }) : null,
+        el("b", { text: shown(e.before) }), e.after !== undefined ? ` → ${shown(e.after)}` : ""))));
+  }
+  return null;
+}
 
 function saveAnswersFile() {
   const blob = new Blob([JSON.stringify(S.answers, null, 2)], { type: "application/json" });
@@ -1421,8 +1489,10 @@ function decisionTitle(x) {
   if (x.id.startsWith("typos:")) return [`Fix ${plural(k, "likely misspelling", "likely misspellings")}`, `Rare spellings in ${col} that look like slips of common ones`];
   if (x.id.startsWith("impossible")) return [`Empty ${plural(k, "value that can't be right", "values that can't be right")}`, `In ${col}: if you say yes, these are left empty in the cleaned file`];
   if (x.id.startsWith("entity")) {
-    const [a] = (x.id.split(":")[1] || "").split("->");
-    return [`Correct ${plural(k, "value that disagrees", "values that disagree")} with the rest`, `Every other row with the same ${q(a)} has a different ${col}`];
+    const e = (x.examples || [])[0], key = e && e.key ? e.key : (x.id.split(":")[1] || "").split("->")[0];
+    return [`${cap(words(x.column || ""))}: ${plural(k, "value doesn't match", "values don't match")} the other rows`,
+      e && e.key_value ? `Row ${n(e.row)} says ${q(e.before)}, but the other rows for ${words(key)} ${q(e.key_value)} say ${q(e.after)}. Most likely a typing slip.`
+        : `Other rows with the same ${words(key)} say something different in ${col}.`];
   }
   return [x.question, ""];
 }
@@ -1456,13 +1526,47 @@ function decisionCard(x) {
   return card;
 }
 
+// Several one-value spelling fixes in the same column ('12 Covered,' '20 Covered,' ...) are one decision.
+function groupedDecisions(list) {
+  const out = [], by = {};
+  for (const x of list) {
+    const m = x.id.match(/^typo:([^:]+):/);
+    if (!m) { out.push([x]); continue; }
+    if (!by[m[1]]) { by[m[1]] = []; out.push(by[m[1]]); }
+    by[m[1]].push(x);
+  }
+  return out;
+}
+function decisionGroupCard(xs) {
+  const col = xs[0].column || xs[0].id.split(":")[1], rows = xs.reduce((a, x) => a + (x.count || 1), 0);
+  const ans = xs.map((x) => S.answers[x.id]), cur = ans.every((a) => a === "yes") ? "yes" : ans.every((a) => a === "no") ? "no" : null;
+  const card = el("div", { class: "dcard" + (cur ? ` decided ${cur}` : "") });
+  const yes = el("button", { class: "yes" + (cur === "yes" ? " on" : "") }, icon("check", 14), `Yes, fix all ${xs.length}`);
+  const no = el("button", { class: "no" + (cur === "no" ? " on" : "") }, icon("x", 14), "No, leave them");
+  const set = (v) => { xs.forEach((x) => setAnswer(x.id, v)); yes.classList.toggle("on", v === "yes"); no.classList.toggle("on", v === "no"); card.className = `dcard decided ${v}`; };
+  yes.onclick = () => set("yes"); no.onclick = () => set("no");
+  const ex = xs.flatMap((x) => (x.examples || []).slice(0, 1));
+  fill(card,
+    el("div", { class: "dc-head" }, el("span", { class: "dc-icon" }, icon("check", 16)),
+      el("div", { class: "dc-titles" }, el("div", { class: "dc-title", text: `${cap(words(col))}: ${xs.length} values look like slips of a common value` }),
+        el("div", { class: "dc-sub", text: "Each is rare and differs from a common value by a letter or a stray character. One answer covers them all." })),
+      el("span", { class: "badge", text: plural(rows, "row", "rows") })),
+    el("div", { class: "dc-ba" },
+      el("div", { class: "dc-ba-head" }, el("span", { text: "Row" }), el("span", { text: "Now" }), el("span"), el("span", { text: "After the fix" })),
+      ex.slice(0, 8).map((e) => { const [b, a] = diffParts(String(e.before), String(e.after));
+        return el("div", { class: "dc-ba-row" }, el("span", { class: "muted small", text: n(e.row) }), marked(b, "before"), el("span", { class: "dc-arrow", text: "→" }), marked(a, "after")); }),
+      ex.length > 8 ? el("div", { class: "muted small dc-more", text: `…and ${n(ex.length - 8)} more` }) : null),
+    el("div", { class: "yesno" }, yes, no));
+  return card;
+}
+
 function decisionsCard(d) {
   if (!d.decisions.length) return null;
   const pending = d.decisions.filter((x) => !(x.id in S.answers));
   return el("div", { class: "card" },
     el("div", { class: "card-head" }, el("h3", { text: "Needs your decision" }),
       el("span", { class: "muted small", text: "Nothing here changes unless you say yes" })),
-    el("div", { class: "dlist" }, d.decisions.map(decisionCard)),
+    el("div", { class: "dlist" }, groupedDecisions(d.decisions).map((g) => g.length === 1 ? decisionCard(g[0]) : decisionGroupCard(g))),
     el("div", { class: "card-foot" },
       pending.length ? el("span", { class: "muted small", text: `${pending.length} not decided yet — left as they are` }) : null,
       el("button", { class: "btn", text: "Apply my decisions", onclick: () => applyAnswers([...S.pending]) })));
