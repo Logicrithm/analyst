@@ -2027,6 +2027,26 @@ function features() {
 
 // ================================================================ 7. model (Part 5)
 
+// The model's numbers said with an example from this data, so 'R squared' and 'MAE' are never left bare.
+function plainModel(m, money) {
+  const reg = m.task === "regression";
+  const lines = [];
+  if (reg) {
+    const mid = m.sample && m.sample.actual.length ? m.sample.actual.slice().sort((a, b) => a - b)[Math.floor(m.sample.actual.length / 2)] : null;
+    const miss = m.test.mae.value;
+    lines.push(["Typical miss " + money(miss), mid != null ? `For a row whose real ${words(m.target)} is ${money(mid)}, the prediction is usually somewhere between ${money(Math.max(0, mid - miss))} and ${money(mid + miss)}. (Technical name: mean absolute error.)`
+      : `On average the prediction is this far from the real value. (Technical name: mean absolute error.)`]);
+    lines.push([`Explains ${pct(Math.max(0, m.test.r2.value))}`, `Of all the differences in ${words(m.target)} from one row to another, the model predicts this share. 0% means no better than always guessing the average (${money(m.baseline.mae)} miss); 100% would be perfect. (Technical name: R squared.)`]);
+    const w20 = m.test.within20 == null ? null : typeof m.test.within20 === "number" ? m.test.within20 : m.test.within20.value;
+    if (w20 != null) lines.push([`${pct(w20)} within 20%`, `This share of predictions landed within 20% of the real value.`]);
+  } else {
+    lines.push([`${pct(m.test.balanced_accuracy.value)} right`, `Counted fairly across the answers, so a rare answer counts as much as a common one. Guessing would score ${pct(m.baseline.balanced_accuracy)}. (Technical name: balanced accuracy.)`]);
+  }
+  return el("div", { class: "card plain-model" }, el("div", { class: "card-head" }, el("h3", { text: "What these numbers mean" }),
+    el("span", { class: "muted small", text: "Measured on rows the model never saw" })),
+    el("ul", { class: "pm-list" }, lines.map(([k, t]) => el("li", {}, el("b", { text: k }), el("span", { text: t })))));
+}
+
 function modelPage() {
   const d = S.data, m = d.model;
   if (d.features && !d.features.target) {
@@ -2063,7 +2083,7 @@ function modelPage() {
       { unit: "%", max: 100, sort: false });
   }
   const best = m.candidates.filter((c) => !c.name.startsWith("baseline"));
-  const cvItems = m.candidates.map((c) => ({ label: c.name, value: Math.abs(c.score), raw: c.name,
+  const cvItems = m.candidates.map((c) => ({ label: c.name.startsWith("baseline") ? "guess the average (no model)" : c.name, value: Math.abs(c.score), raw: c.name,
     extra: [[`${c.seconds}s`, "to test"]] }));
   return el("div", { class: "stack" },
     pageHead("Model", "A model learns your outcome from the features. It was chosen using the training rows only, then tested once on rows it had never seen."),
@@ -2076,6 +2096,7 @@ function modelPage() {
       el("div", { class: "fhero-nums" },
         el("div", {}, el("div", { class: "fhero-num", text: reg ? money(m.test.mae.value) : pct(m.test.balanced_accuracy.value) }),
           el("div", { class: "fhero-cap", text: reg ? "typical miss" : "right" })))),
+    plainModel(m, money),
     m.leak ? el("div", { class: "alert bad" }, el("b", { text: "Too good to be true. " }), cap(m.leak) + ". Check the Features step for a column that gives the answer away.") : null,
     !m.beats ? el("div", { class: "alert warn" }, el("b", { text: "Not clearly better than guessing. " }),
       "No model beat the simple guess in every test. The columns may not hold what drives this outcome — that is a finding too.") : null,
@@ -2094,7 +2115,7 @@ function modelPage() {
     el("div", { class: "card" },
       el("div", { class: "card-head" }, el("h3", { text: "The models compared" }),
         el("span", { class: "muted small", text: reg ? "Typical miss in testing on training rows — lower is better" : "Score in testing on training rows — higher is better" })),
-      el("div", { class: "pad" }, hbars(cvItems, { unit: reg ? "" : "", sort: false, highlight: (x) => x.raw === m.chosen }),
+      el("div", { class: "pad" }, hbars(cvItems, { sort: false, highlight: (x) => x.raw === m.chosen, format: (v) => reg ? `misses by ${money(v)}` : `${pct(v)} right` }),
         el("p", { class: "muted small", style: "margin-top:10px", text: `Each was tested 5 times on the training rows only (${best.length} models and the simple guess). The best, highlighted, was then trained on all training rows and tested once on the unseen rows.` }))),
     m.twins && m.twins.without ? el("div", { class: "alert warn" }, el("b", { text: "Some unseen rows were not really unseen. " }),
       m.notes.find((t) => t.includes("identical twin"))) : null,
