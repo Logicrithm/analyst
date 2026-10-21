@@ -14,6 +14,7 @@ decisions that need a yes, and the cleaned table.
 """
 from __future__ import annotations
 
+import copy
 import datetime as dt
 import json
 import math
@@ -23,6 +24,7 @@ import shutil
 import uuid
 import sys
 import threading
+import time
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -48,7 +50,7 @@ from analyst.review import review_modelled, save_review  # noqa: E402
 from analyst.report import build_report, records_of, save_report  # noqa: E402
 from analyst.features_output import summary as feature_summary  # noqa: E402
 from analyst.explore_profile import profile_table  # noqa: E402
-from analyst.intake import _plain, build_record_and_table, save_record  # noqa: E402
+from analyst.intake import _plain, _understand, build_record_and_table, save_record  # noqa: E402
 
 STATIC = Path(__file__).parent / "static"
 OUTPUT = ROOT / "output"
@@ -58,7 +60,6 @@ FEEDBACK = OUTPUT / "feedback" / "feedback.jsonl"
 NL = chr(10)                            # one JSON object per line
 LOG = True                              # off with --no-log (a developer's preview must not fill the owner's log)
 TOKEN = secrets.token_urlsafe(18)
-WORK = threading.Lock()                 # one analysis at a time: they are CPU-heavy
 PREVIEW_ROWS = 100
 MAX_CHANGES = 3000
 DATA_SUFFIXES = {".csv", ".txt", ".tsv", ".xlsx", ".xls", ".json", ".jsonl", ".parquet", ".gz"}
@@ -183,7 +184,7 @@ def _change_groups(cleaned, types: dict) -> list[dict]:
 
 def _base(path: str, sheet: str | None, answers: dict) -> dict:
     """Parts 1 and 2 and everything the page shows about them. Slow on a big file, so cached by analyze()."""
-    record, res = build_record_and_table(path, sheet=sheet or None, ask=from_answers(answers))
+    record, res = build_record_and_table(path, sheet=sheet or None, ask=from_answers(answers), understand=understood)
     cleaned = clean_record(record, res=res)              # nothing judged is applied yet
     questions, unclear = cleaning_questions(cleaned)
     asked = []
@@ -261,9 +262,6 @@ def _base(path: str, sheet: str | None, answers: dict) -> dict:
                    "personal_handling": pii.get("handling")},
         "warnings": [{"flag": w["flag"], "where": ("column:" + to_clean.get(w["where"][7:], w["where"][7:]))
                       if w["where"].startswith("column:") else w["where"]} for w in record["warnings"]],
-        "person": {k: record["person"][k] for k in ("goal", "analysis_type", "causal_warning", "target",
-                                                     "population", "pii")},
-        "questions": [{**q, "effect": effect_of(q["id"])} for q in record["person"]["asked"]],
         "columns": columns,
         "fixes": {"groups": _change_groups(cleaned, types), "total": len(cleaned.changes)},
         "decisions": asked,
@@ -275,10 +273,20 @@ def _base(path: str, sheet: str | None, answers: dict) -> dict:
         "preview": _preview(frame), "changed": changed,
         "original": _preview(res.frame, 50),
     }
-    target = to_clean.get(record["person"].get("target"), record["person"].get("target"))
-    out["trend"] = _trend(frame, out["table"]["time_column"], means, cleaned.units, target)
+    out.update(_person_parts(record, cleaned, out))
     out["checked"] = log_checked(record, len(frame), len(frame.columns))
     return {"record": record, "cleaned": cleaned, "out": out}
+
+
+def _person_parts(record, cleaned, out) -> dict:
+    """What the page shows that depends on the goal, the outcome and the other answers that don't change the
+    cleaning: worked out again in a moment when only those answers change."""
+    to_clean = {src: col for col, src in cleaned.names.items() if isinstance(src, str)}
+    target = to_clean.get(record["person"].get("target"), record["person"].get("target"))
+    return {"person": {k: record["person"][k] for k in ("goal", "analysis_type", "causal_warning", "target",
+                                                        "population", "pii")},
+            "questions": [{**q, "effect": effect_of(q["id"])} for q in record["person"]["asked"]],
+            "trend": _trend(cleaned.frame, out["table"]["time_column"], meanings(cleaned), cleaned.units, target)}
 
 
 TREND_MEANINGS = ("currency", "measure", "count")     # the main amount first, then a measurement, then a count
@@ -316,70 +324,222 @@ def _trend(frame, time_col, means, units, target=None) -> dict | None:
             "labels": [str(x) for x in med.index], "values": [float(v) for v in med.values], "rows": [int(v) for v in size.values]}
 
 
-# The same file (unchanged on disk), sheet and answers give the same result: keep the last few, so moving
-# between steps (Findings, Features, Model) never reads and cleans the file again.
+# ---------------------------------------------------------------- remembering work, and doing it ahead
+
+# Reading a big file takes seconds: each file (unchanged on disk) is read and sized up once.
+UNDERSTOOD: dict = {}
+# Cleaning depends only on the cleaning answers: changing the goal, the outcome or "is this a sample?" reuses it.
+CLEANED: dict = {}
+# Everything after cleaning depends on every answer: one state per file, sheet and set of answers.
 CACHE: dict = {}
 CACHE_SIZE = 3
+CACHE_LOCK = threading.RLock()
+BASE_LOCK = threading.Lock()            # one file is read and cleaned at a time: it is CPU-heavy
+LATER = {"goal", "analysis_type", "target", "grain", "population", "last_period", "leakage"}   # don't change cleaning
+STEPS = ["explored", "featured", "modelled", "reviewed", "report"]
+STEP_WORDS = {"explored": "Findings", "featured": "Features", "modelled": "Model", "reviewed": "Review",
+              "report": "Report"}
+LATEST: dict = {}                       # file -> the answers last asked about: older background work stops
+BACKGROUND_WAIT = 1.0                   # seconds: answers applied one after another start one background job
+
+
+def _file_key(path, sheet):
+    st = Path(path).stat()
+    return (str(Path(path).resolve()), st.st_mtime_ns, st.st_size, sheet or "")
 
 
 def _key(path, sheet, answers):
-    st = Path(path).stat()
-    return (str(Path(path).resolve()), st.st_mtime_ns, st.st_size, sheet or "", json.dumps(answers, sort_keys=True))
+    return (*_file_key(path, sheet), json.dumps(answers, sort_keys=True))
+
+
+def _clean_key(path, sheet, answers):
+    return _key(path, sheet, {k: v for k, v in answers.items() if k.split(":")[0] not in LATER})
+
+
+def _remember(store, key, value, size=CACHE_SIZE):
+    with CACHE_LOCK:
+        store.pop(key, None)
+        store[key] = value                                 # most recent last
+        while len(store) > size:
+            store.pop(next(iter(store)))
+    return value
+
+
+def understood(path, sheet=None):
+    """intake's _understand, once per file: the Studio reads a file again only when it changed on disk."""
+    k = _file_key(path, sheet)
+    with CACHE_LOCK:
+        hit = UNDERSTOOD.get(k)
+    return hit if hit is not None else _remember(UNDERSTOOD, k, _understand(Path(path), sheet), size=2)
+
+
+def _state_for(path, sheet, answers) -> dict:
+    key = _key(path, sheet, answers)
+    with CACHE_LOCK:
+        state = CACHE.get(key)
+    if state is not None:
+        return _remember(CACHE, key, state)
+    with BASE_LOCK:
+        with CACHE_LOCK:
+            state = CACHE.get(key)
+        if state is not None:
+            return state
+        ck = _clean_key(path, sheet, answers)
+        with CACHE_LOCK:
+            base = CLEANED.get(ck)
+        if base is None:
+            base = _remember(CLEANED, ck, _base(path, sheet, answers), size=2)
+            record, cleaned, out = base["record"], base["cleaned"], dict(base["out"])
+            reused = False
+        else:                                              # same cleaning, other goal or outcome: no new cleaning
+            record, _ = build_record_and_table(path, sheet=sheet or None, ask=from_answers(answers),
+                                               understand=understood)
+            cleaned = copy.copy(base["cleaned"])
+            cleaned.intake = record
+            cleaned._screened = None                       # the screen depends on the outcome: made again
+            out = dict(base["out"])
+            out.update(_person_parts(record, cleaned, out))
+            reused = True
+        state = {"key": key, "record": record, "cleaned": cleaned, "out": out, "reused_cleaning": reused,
+                 "locks": {s: threading.Lock() for s in STEPS}, "done": set(), "errors": {},
+                 "progress": {s: "idle" for s in STEPS}, "seconds": {}, "background": False}
+        return _remember(CACHE, key, state)
+
+
+def _has_target(state) -> bool:
+    return bool(state["record"]["person"].get("target"))
+
+
+def ensure(state, step) -> None:
+    """Make one step (and what it needs) once. The background job and a click on the page share the work:
+    whoever comes second waits for the first and then uses its result."""
+    needs = {"modelled": ["featured"], "reviewed": ["explored", "modelled"], "report": ["explored", "featured", "modelled", "reviewed"]}
+    for before in needs.get(step, []):
+        ensure(state, before)
+    if step in state["done"]:
+        return
+    with state["locks"][step]:
+        if step in state["done"]:
+            return
+        state["progress"][step] = "running"
+        start = time.time()
+        try:
+            if step == "explored":
+                state["explored"] = explore_cleaned(state["cleaned"])
+                state["explore_page"] = explore_page(state["explored"])
+            elif step == "featured":
+                state["featured"] = features_cleaned(state["cleaned"])
+                state["features_page"] = features_page(state["featured"])
+            elif step == "modelled":
+                if state["featured"].target is None:
+                    state["progress"][step] = "skipped"
+                else:
+                    try:
+                        state["modelled"] = model_featured(state["featured"])
+                        state["model_page"] = model_page(state["modelled"])
+                    except ValueError as exc:                # too few rows, no outcome: said on the page
+                        state["model_page"] = {"error": str(exc)}
+            elif step == "reviewed":
+                if state.get("modelled") is None:
+                    state["progress"][step] = "skipped"
+                else:
+                    state["reviewed"] = review_modelled(state["modelled"], state.get("explored"))
+                    state["review_page"] = review_page(state["reviewed"])
+            elif step == "report":
+                missing = (state.get("model_page") or {}).get("error")
+                state["report"] = build_report(records_of(state["cleaned"], state.get("explored"), state.get("featured"),
+                                                          state.get("modelled"), state.get("reviewed"),
+                                                          f"No model: {missing}" if missing else None))
+                state["report_page"] = report_page(state["report"])
+            if state["progress"][step] == "running":
+                state["progress"][step] = "done"
+        except Exception as exc:
+            state["progress"][step] = "error"
+            state["errors"][step] = f"{type(exc).__name__}: {exc}"
+            raise
+        finally:
+            state["seconds"][step] = round(time.time() - start, 1)
+            state["done"].add(step)
+
+
+def _background(state) -> None:
+    """Every step, in order, while the person reads the overview. Stops when the answers change (a newer
+    job takes over) or the file is closed."""
+    time.sleep(BACKGROUND_WAIT)
+    for step in STEPS:
+        if LATEST.get(state["key"][0]) != state["key"]:
+            for s in STEPS:
+                if state["progress"][s] == "waiting":
+                    state["progress"][s] = "stopped"
+            return
+        try:
+            ensure(state, step)
+        except Exception:                                  # kept in state["errors"]; the page shows it
+            traceback.print_exc()
+
+
+def progress_of(state) -> dict:
+    steps = [{"step": s, "name": STEP_WORDS[s], "state": state["progress"][s], "seconds": state["seconds"].get(s)}
+             for s in STEPS]
+    return {"steps": steps, "background": state["background"],
+            "finished": all(x["state"] not in ("waiting", "running") for x in steps),
+            "errors": state["errors"], "reused_cleaning": state["reused_cleaning"]}
+
+
+def progress(path, sheet, answers) -> dict:
+    with CACHE_LOCK:
+        state = CACHE.get(_key(path, sheet, answers))
+    return {"known": False} if state is None else {"known": True, **progress_of(state)}
 
 
 def analyze(path: str, sheet: str | None, answers: dict, save: bool = False, explore: bool = False,
-            features: bool = False, modelling: bool = False, reviewing: bool = False, reporting: bool = False) -> dict:
+            features: bool = False, modelling: bool = False, reviewing: bool = False, reporting: bool = False,
+            background: bool = False) -> dict:
+    """What the page shows. Parts already made (by an earlier click or the background job) come along; the
+    asked-for parts are made now if they aren't ready. background=True starts the job that makes the rest."""
     if reporting or save:                                  # the report needs every part that can run
         explore = features = True
         reviewing = reviewing or reporting
     modelling = modelling or reviewing
-    key = _key(path, sheet, answers)
-    state = CACHE.pop(key, None) or _base(path, sheet, answers)
-    CACHE[key] = state                                     # most recent last
-    while len(CACHE) > CACHE_SIZE:
-        CACHE.pop(next(iter(CACHE)))
+    state = _state_for(path, sheet, answers)
+    LATEST[state["key"][0]] = state["key"]
+    if background and not state["background"] and "target" in answers:
+        # Only once the person has said which column matters: before that, the work would be for a guess.
+        state["background"] = True
+        for s in STEPS:
+            if state["progress"][s] == "idle":
+                state["progress"][s] = "waiting"
+        threading.Thread(target=_background, args=(state,), daemon=True).start()
+    if explore or reviewing or save:                       # the review compares drivers with findings
+        ensure(state, "explored")
+    if features or modelling or save:
+        ensure(state, "featured")
+    if (modelling or save) and state["featured"].target is not None:
+        ensure(state, "modelled")
+    if (reviewing or save) and state.get("modelled") is not None:
+        ensure(state, "reviewed")
+    if reporting or save:
+        ensure(state, "report")
+
     record, cleaned = state["record"], state["cleaned"]
     out = dict(state["out"])
-    if (explore or reviewing or save) and "explored" not in state:     # the review compares drivers with findings
-        state["explored"] = explore_cleaned(cleaned)
-    explored = state.get("explored") if explore or save else None
-    if explored is not None:
-        out["explore"] = state.setdefault("explore_page", explore_page(explored))
-    if (features or modelling or save) and "featured" not in state:
-        state["featured"] = features_cleaned(cleaned)
-    featured = state.get("featured") if features or modelling or save else None
-    if featured is not None:
-        out["features"] = state.setdefault("features_page", features_page(featured))
-    modelled = None
-    if featured is not None and (modelling or save) and featured.target is not None:
-        if "model_page" not in state:
-            try:
-                state["modelled"] = model_featured(featured)
-                state["model_page"] = model_page(state["modelled"])
-            except ValueError as exc:                      # too few rows, no outcome: said on the page
-                state["model_page"] = {"error": str(exc)}
-        modelled = state.get("modelled")
+    ready = lambda s: s in state["done"]
+    if ready("explored") and "explore_page" in state:
+        out["explore"] = state["explore_page"]
+    if ready("featured") and "features_page" in state:
+        out["features"] = state["features_page"]
+    if ready("modelled") and "model_page" in state:
         out["model"] = state["model_page"]
-    reviewed = None
-    if (reviewing or save) and state.get("modelled") is not None:
-        if "reviewed" not in state:
-            state["reviewed"] = review_modelled(state["modelled"], state.get("explored"))
-            state["review_page"] = review_page(state["reviewed"])
-        reviewed = state["reviewed"]
+    if ready("reviewed") and "review_page" in state:
         out["review"] = state["review_page"]
     elif reviewing:
         out["review"] = {"error": (out.get("model") or {}).get("error") or "Choose what to predict first (the outcome, in 'Your answers')."}
-    rep = None
-    if reporting or save:
-        if "report" not in state:
-            missing = (out.get("model") or {}).get("error")
-            state["report"] = build_report(records_of(cleaned, state.get("explored"), state.get("featured"),
-                                                      state.get("modelled"), state.get("reviewed"),
-                                                      f"No model: {missing}" if missing else None))
-            state["report_page"] = report_page(state["report"])
-        rep = state["report"]
+    if ready("report") and "report_page" in state:
         out["report"] = state["report_page"]
+    out["progress"] = progress_of(state)
     if save:
+        explored, featured = state.get("explored"), state.get("featured")
+        modelled, reviewed, rep = state.get("modelled"), state.get("reviewed"), state.get("report")
         intake_path = save_record(record)
         folder = save_cleaning(cleaned)
         names = ["table.csv", "table.parquet", "changes.csv", "cleaning.json", "intake.json"]
@@ -624,11 +784,12 @@ class Handler(BaseHTTPRequestHandler):
             if not path or not Path(path).is_file():
                 return self._json(400, {"error": f"There is no file at {path or '(empty path)'}"})
             if url.path == "/api/analyze":
-                with WORK:
-                    return self._json(200, analyze(path, data.get("sheet"), data.get("answers") or {},
-                                                   bool(data.get("save")), bool(data.get("explore")),
-                                                   bool(data.get("features")), bool(data.get("model")),
-                                                   bool(data.get("review")), bool(data.get("report"))))
+                return self._json(200, analyze(path, data.get("sheet"), data.get("answers") or {},
+                                               bool(data.get("save")), bool(data.get("explore")),
+                                               bool(data.get("features")), bool(data.get("model")),
+                                               bool(data.get("review")), bool(data.get("report")), background=True))
+            if url.path == "/api/progress":
+                return self._json(200, progress(path, data.get("sheet"), data.get("answers") or {}))
             return self._json(404, {"error": "unknown request"})
         except Exception as exc:                          # show the problem on the page, keep running
             return self._json(500, {"error": f"{type(exc).__name__}: {exc}", "trace": traceback.format_exc()[-2500:]})

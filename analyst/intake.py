@@ -136,15 +136,17 @@ def build_record(path, sheet: str | None = None, ask=None) -> dict:
     return build_record_and_table(path, sheet, ask)[0]
 
 
-def build_record_and_table(path, sheet: str | None = None, ask=None):
-    """The record and the reader's result it was made from, so a caller doesn't read the file twice."""
+def build_record_and_table(path, sheet: str | None = None, ask=None, understand=None):
+    """The record and the reader's result it was made from, so a caller doesn't read the file twice.
+    understand: how to read and size up the file (the Studio passes one that remembers files it has read)."""
     path = Path(path).resolve()
     ask = ask or from_answers({})
-    res, cols, info = _understand(path, sheet)
+    understand = understand or _understand
+    res, cols, info = understand(path, sheet)
     answers = interview(res, cols, info, ask)
     chosen = answers.followups.get("sheet")
     if chosen and chosen != res.table.get("sheet"):        # the person named another sheet: read that one
-        res, cols, info = _understand(path, chosen)
+        res, cols, info = understand(path, chosen)
         answers = interview(res, cols, info, _replay(answers, ask))
 
     t = res.table

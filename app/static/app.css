@@ -922,3 +922,23 @@ ul.attn li:last-child { border-bottom: none; }
 @media (max-width: 1100px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 1000px) { .ov-row, .ov-row.three { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 420px) { .kpi-val { font-size: 22px; } .type-legend { grid-template-columns: 1fr; } }
+
+/* The background job: a page waiting for its part, and the sidebar step being made now */
+.bg-wait { text-align: left; display: grid; gap: 12px; }
+.bg-wait > p:first-child { color: var(--ink); font-weight: 600; margin: 0; }
+.bg-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-width: 420px; }
+.bg-steps li { display: grid; grid-template-columns: 14px 1fr auto; align-items: center; gap: 10px; padding: 6px 10px;
+  border-radius: 8px; color: var(--muted); }
+.bg-steps li.focus { background: var(--accent-soft); color: var(--ink); }
+.bg-steps .bg-name { font-weight: 600; }
+.bg-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+.bg-done .bg-dot { background: var(--good); }
+.bg-running .bg-dot { background: var(--accent); animation: bg-pulse 1.1s ease-in-out infinite; }
+.bg-error .bg-dot { background: var(--warn); }
+.step.working small { color: var(--accent); }
+@keyframes bg-pulse { 50% { transform: scale(1.45); opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .bg-running .bg-dot { animation: none; } }
+.start-card { border: 1px solid var(--accent-line); }
+.start-body { display: grid; gap: 12px; padding: 4px 22px 20px; }
+.start-field { display: grid; gap: 6px; font-weight: 600; }
+.start-actions { display: flex; justify-content: flex-end; }
