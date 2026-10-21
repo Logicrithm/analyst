@@ -39,6 +39,8 @@ ROLE_WORDS = {
 SERVICE_WORDS = {"postage", "post", "carriage", "delivery", "shipping", "freight", "courier", "fee", "fees", "charge",
                  "charges", "commission", "discount", "adjustment", "adjust", "manual", "test", "voucher", "dotcom",
                  "amazonfee", "packing", "handling", "cruk", "samples", "sample", "bad", "debt"}
+SERVICE_ALWAYS = {"postage", "adjustment", "adjust", "voucher", "dotcom", "dotcomgiftshop", "amazonfee", "commission",
+                  "fee", "fees"}             # never in a product's name: 'Post Binders' and 'Carriage Clock' are products
 SERVICE_CODES = {"POST", "DOT", "M", "D", "S", "C2", "B", "CRUK", "ADJUST", "AMAZONFEE", "BANK CHARGES", "PADS"}
 CURRENCY_BY_COUNTRY = {"united kingdom": "£", "uk": "£", "england": "£", "india": "₹", "united states": "$", "usa": "$",
                        "us": "$", "germany": "€", "france": "€", "netherlands": "€", "spain": "€", "italy": "€",
@@ -91,27 +93,54 @@ def find_roles(frame: pd.DataFrame, means: dict, units: dict) -> dict:
                     if hit or (bonus and role == "price"):
                         scored[role].append((hit + bonus, c))
             elif role == "region":
-                if (hit or means.get(c) == "geo") and not numeric:
-                    scored[role].append((hit + (means.get(c) == "geo"), c))
+                levels = s.nunique(dropna=True)
+                if (hit or means.get(c) == "geo") and not numeric and levels >= 2:
+                    # one country for every line says nothing about where sales come from; a few dozen places
+                    # (states, countries) say the most, thousands of towns too little each
+                    fit = 1 if 3 <= levels <= 60 else 0.5 if levels <= 300 else 0
+                    scored[role].append((hit + (means.get(c) == "geo") + fit + min(levels, 60) / 1000, c))
             elif hit:
                 distinct = s.nunique(dropna=True)
                 if role == "order" and distinct >= 0.95 * n:
                     hit -= 0.5                         # one line per order: still an order number, but say so
                 scored[role].append((hit, c))
+    # Columns that name a person or a place are never the product, even when their name has 'name' in it.
+    others = ROLE_WORDS["customer"] | ROLE_WORDS["region"]
+    scored["product"] = [x for x in scored["product"] if not _words(x[1]) & others]
     used = set()
     for role in ["date", "amount", "quantity", "price", "order", "customer", "region", "product"]:
         options = sorted([x for x in scored[role] if x[1] not in used], key=lambda x: -x[0])
         if options and options[0][0] > 0:
             roles[role] = options[0][1]
             used.add(options[0][1])
-    # a product can have a code and a name: the name to show, the code to count by
-    names = [c for c in frame.columns if c not in used and _words(c) & {"description", "name", "title", "item"}
-             and frame[c].dtype == object]
-    if "product" in roles and names and roles["product"] not in names:
-        roles["product_name"] = names[0]
-    elif "product" in roles:
-        roles["product_name"] = roles["product"]
+    # a product can have a code and a name: the name to show, the code to count by. Only columns about the
+    # product: 'Customer Name' is a name, not the product's.
+    if "product" in roles:
+        family = [x[1] for x in scored["product"]]
+        code_words = {"id", "code", "sku", "stockcode", "no", "number", "productid", "itemid", "itemcode"}
+        name_words = {"description", "name", "title", "productname", "itemname"}
+        codes = [c for c in family if _words(c) & code_words]
+        names = [c for c in family if _words(c) & name_words and not _words(c) & code_words] + \
+            [c for c in frame.columns if c not in used and c not in family and frame[c].dtype == object
+             and _words(c) & {"description"} and not _words(c) & others]
+        if codes and roles["product"] not in codes:
+            used.discard(roles["product"])
+            roles["product"] = codes[0]
+            used.add(codes[0])
+        name = next((c for c in names if c != roles["product"]), None)
+        roles["product_name"] = name or roles["product"]
     return roles
+
+
+def _service_name(t: str) -> bool:
+    """'POSTAGE', 'Bank Charges', 'Adjust bad debt': a fee or an adjustment, not a product. At least half the
+    words must be such words: 'Trimflex Flexible Post Binders' is a binder."""
+    w = re.findall(r"[a-z]+", t)
+    if not w:
+        return False
+    if (set(w) & SERVICE_ALWAYS and len(w) <= 5) or t.startswith("next day carriage"):
+        return True
+    return len(w) <= 4 and sum(x in SERVICE_WORDS for x in w) * 2 >= len(w)
 
 
 def _money(v, cur):
@@ -170,11 +199,16 @@ def sales_review(cleaned) -> dict | None:
     money_col = roles.get("amount") or roles.get("price")
     if units.get(money_col) == "INR":
         cur = "₹"
-    elif "region" in df:
-        top = df.region.value_counts(normalize=True)
-        if len(top) and top.index[0].lower() in CURRENCY_BY_COUNTRY and top.iloc[0] >= 0.5:
-            cur = CURRENCY_BY_COUNTRY[top.index[0].lower()]
-            cur_why = f"assumed {cur}: most sales are in {top.index[0]}"
+    else:
+        # the main country, from whichever column names countries ('Country' even when 'State' is the region)
+        for c in [roles.get("region")] + [c for c in frame.columns if _words(c) & ROLE_WORDS["region"]]:
+            if c is None or frame[c].dtype != object:
+                continue
+            top = frame.loc[df.index, c].astype(str).str.strip().value_counts(normalize=True)
+            if len(top) and top.index[0].lower() in CURRENCY_BY_COUNTRY and top.iloc[0] >= 0.5:
+                cur = CURRENCY_BY_COUNTRY[top.index[0].lower()]
+                cur_why = f"assumed {cur}: most sales are in {top.index[0]}"
+                break
     R["currency"], R["currency_note"] = cur, cur_why
     money = lambda v: _money(v, cur)
 
@@ -187,7 +221,7 @@ def sales_review(cleaned) -> dict | None:
     name = df.get("product_name", pd.Series("", index=df.index)).fillna("").str.lower()
     code = df.get("product", pd.Series("", index=df.index)).fillna("").str.upper()
     service = code.isin(SERVICE_CODES) | code.str.startswith(("TEST", "GIFT_")) | \
-        name.map(lambda t: bool(set(re.findall(r"[a-z]+", t)) & SERVICE_WORDS) and len(t.split()) <= 4)
+        name.map(_service_name)
     if "order" in df:
         service |= df.order.fillna("").str.match(r"^[Aa]\d")            # adjustments (bad debt)
     funnel = [("rows", len(df))]
@@ -273,12 +307,15 @@ def sales_review(cleaned) -> dict | None:
 
     # --- the season
     if len(full) >= 12:
-        last12 = sales[sales.month.isin(full[-12:])]
-        bym = last12.groupby(last12.date.dt.month).value.sum().reindex(range(1, 13), fill_value=0)
-        roll = [(bym[[(s + k - 1) % 12 + 1 for k in range(3)]].sum(), s) for s in range(1, 13)]
-        best3, start = max(roll)
-        R["season"] = {"top3_share": float(best3 / bym.sum()), "top3": [pd.Timestamp(2000, (start + k - 1) % 12 + 1, 1).strftime("%B")
-                                                                       for k in range(3)],
+        # each calendar month's average over the full months there are: with four years, four Novembers
+        fm = m.loc[full, "sales"]
+        bym = fm.groupby([p.month for p in fm.index]).mean().reindex(range(1, 13), fill_value=0)
+        top = sorted(int(k) for k in bym.nlargest(3).index)
+        top = [11, 12, 1] if top == [1, 11, 12] else [12, 1, 2] if top == [1, 2, 12] else top   # across new year
+        best3 = bym[top].sum()
+        R["season"] = {"top3_share": float(best3 / bym.sum()), "years": round(len(full) / 12, 1),
+                       "together": all((b - a) % 12 == 1 for a, b in zip(top, top[1:])),
+                       "top3": [pd.Timestamp(2000, int(k), 1).strftime("%B") for k in top],
                        "peak": pd.Timestamp(2000, int(bym.idxmax()), 1).strftime("%B"), "peak_value": float(bym.max()),
                        "low": pd.Timestamp(2000, int(bym.idxmin()), 1).strftime("%B"), "low_value": float(bym.min())}
         R["season"]["peak_vs_low"] = float(bym.max() / bym.min()) if bym.min() else None
@@ -350,6 +387,31 @@ def sales_review(cleaned) -> dict | None:
         rv = sales.groupby("region").value.sum().sort_values(ascending=False)
         R["regions"] = {"n": int(len(rv)), "column": roles["region"],
                         "top": [{"name": k, "share": float(v / rv.sum()), "sales": float(v)} for k, v in rv.head(12).items()]}
+    # --- the other ways the sales split: category, segment, channel (a handful of kinds each)
+    groups = []
+    taken = set(roles.values())
+    first = {"category", "subcategory", "segment", "department", "brand", "channel", "type", "class", "family", "line"}
+    for c in sorted(frame.columns, key=lambda c: (not _words(c) & first, "category" not in _words(c),
+                                                  bool(_words(c) & ROLE_WORDS["region"]))):
+        if c in taken or means.get(c) in ("id", "date", "datetime", "personal") or len(groups) >= 5:
+            continue
+        col = frame.loc[sales.index, c]
+        if pd.api.types.is_numeric_dtype(col) and means.get(c) not in ("nominal", "ordinal", "boolean"):
+            continue
+        k = col.nunique(dropna=True)
+        if not 2 <= k <= 20 or col.isna().mean() > 0.2:
+            continue
+        g = sales.value.groupby(col.astype(str)).sum().sort_values(ascending=False)
+        rows = [{"name": str(name), "sales": float(v), "share": float(v / g.sum())} for name, v in g.items()]
+        if R["compare"]:
+            ga = A.value.groupby(frame.loc[A.index, c].astype(str)).sum()
+            gb = B.value.groupby(frame.loc[B.index, c].astype(str)).sum()
+            for r in rows:
+                a_, b_ = ga.get(r["name"], 0.0), gb.get(r["name"], 0.0)
+                r["change"] = float(b_ / a_ - 1) if a_ > 0 else None
+        groups.append({"column": str(c), "rows": rows})
+    if groups:
+        R["groups"] = groups
     if len(returns):
         rv_ = -returns.value if (returns.value < 0).all() else returns.value.abs()
         R["returns"] = {"value": float(rv_.sum()), "share": float(rv_.sum() / sales.value.sum()), "lines": int(len(returns))}
@@ -455,12 +517,15 @@ def _words_for(R, money):
                                 "for a month, shows whether customers notice. This is a test to run, not a proven gain."})
     se = R.get("season")
     if se:
-        F.append({"topic": "season", "title": f"{se['top3'][0]} to {se['top3'][2]} is {_pct(se['top3_share'])} of the year",
-                  "text": f"The busiest three months, {', '.join(se['top3'])}, bring {_pct(se['top3_share'])} of a year's sales. "
-                          f"{se['peak']} is the peak ({money(se['peak_value'])})"
-                          + (f", about {se['peak_vs_low']:.1f}× {se['low']}, the quietest month." if se.get("peak_vs_low") else ".")})
+        t3 = se["top3"]
+        span = f"{t3[0]} to {t3[2]}" if se.get("together", True) else f"{t3[0]}, {t3[1]} and {t3[2]}"
+        typical = f"in a typical year ({se['years']:g} years of data)" if se.get("years", 1) >= 1.9 else "in this year"
+        F.append({"topic": "season", "title": f"{span} bring {_pct(se['top3_share'])} of the year",
+                  "text": f"The three busiest months {typical} are {', '.join(t3[:2])} and {t3[2]}: together "
+                          f"{_pct(se['top3_share'])} of a year's sales. {se['peak']} is the peak ({money(se['peak_value'])} in an "
+                          "average year)" + (f", about {se['peak_vs_low']:.1f}× {se['low']}, the quietest month." if se.get("peak_vs_low") else ".")})
         if se["top3_share"] >= 0.32:
-            Act.append({"title": f"Plan stock and staff for {se['top3'][0]}–{se['top3'][2]}.",
+            Act.append({"title": f"Plan stock and staff for {span.replace(' to ', '–')}.",
                         "text": f"{_pct(se['top3_share'])} of the year's sales arrive in those three months. Order for them "
                                 f"at least a month ahead."})
     c = R.get("customers")
@@ -489,6 +554,27 @@ def _words_for(R, money):
         rest_ = ", ".join(f"{x['name']} ({_pct(x['share'], 1)})" for x in t[1:4])
         F.append({"topic": "places", "title": f"{t[0]['name']} is {_pct(t[0]['share'])} of sales",
                   "text": f"Sales came from {rg['n']} places. After {t[0]['name']}, the biggest are {rest_}."})
+    gs = R.get("groups")
+    if gs:
+        g0 = gs[0]
+        parts = ", ".join(f"{r['name']} {_pct(r['share'])}" for r in g0["rows"][:4])
+        s = f"By {g0['column'].replace('_', ' ')}: {parts}."
+        for g in gs[1:]:
+            s += f" By {g['column'].replace('_', ' ')}, {g['rows'][0]['name']} is biggest ({_pct(g['rows'][0]['share'])})."
+        moving = [(r["change"], g["column"], r["name"]) for g in gs for r in g["rows"]
+                  if r.get("change") is not None and r["share"] >= 0.05]
+        title = f"{g0['rows'][0]['name']} is the biggest {g0['column'].replace('_', ' ')} ({_pct(g0['rows'][0]['share'])})"
+        if moving and cmp_ and cmp_["kind"] == "year":
+            hi, lo = max(moving), min(moving)
+            if hi[0] - lo[0] >= 0.1:
+                s += (f" Comparing the last 12 months with the 12 before, {hi[2]} ({hi[1].replace('_', ' ')}) grew fastest "
+                      f"({_signed(hi[0])}) and {lo[2]} ({lo[1].replace('_', ' ')}) {'grew least' if lo[0] > 0 else 'fell most'} "
+                      f"({_signed(lo[0])}).")
+            if lo[0] < -0.05 and ch.get("sales", 0) > 0:
+                Act.append({"title": f"Find out why {lo[2]} fell while sales grew.",
+                            "text": f"{lo[2]} ({lo[1].replace('_', ' ')}) sold {_signed(lo[0])} against the year before, while total "
+                                    f"sales grew {_signed(ch['sales'])}. Check its prices, stock and the customers who stopped buying it."})
+        F.append({"topic": "groups", "title": title, "text": s})
     rt = R.get("returns")
     if rt:
         s = f"Cancelled and returned items were worth {money(rt['value'])}, {_pct(rt['share'], 1)} of sales."
@@ -514,7 +600,8 @@ def _answer(R, money, intake):
     goal = asked.lower()
     order = [("price", ("price", "cost", "rate", "expensive", "cheap")), ("season", ("season", "month", "when", "time")),
              ("customers", ("customer", "client", "buyer")), ("products", ("product", "item", "best", "sell")),
-             ("places", ("country", "city", "region", "where", "store")), ("returns", ("return", "cancel")),
+             ("places", ("country", "city", "region", "where", "store", "state")),
+             ("groups", ("category", "segment", "type", "channel", "mode", "kind")), ("returns", ("return", "cancel")),
              ("sales", ("sales", "revenue", "grow", "change", "trend"))]
     topics = {f["topic"]: f for f in R["findings"]}
     for topic, words in order:

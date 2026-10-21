@@ -3,7 +3,7 @@
 // For other data it shows what moves the column you chose. Everything is drawn here as SVG: no internet needed.
 
 const TOPIC = {
-  sales: ["Sales over time", "trend"], season: ["Busy months", "calendar"], price: ["Prices", "tag"],
+  sales: ["Sales over time", "trend"], groups: ["What sells", "layers"], season: ["Busy months", "calendar"], price: ["Prices", "tag"],
   customers: ["Customers", "people"], products: ["Products", "box"], places: ["Places", "pin"],
   returns: ["Returns & mistakes", "undo"], days: ["Days & hours", "clock"],
 };
@@ -11,7 +11,7 @@ const INS_ICONS = {
   tag: "M3 12V4h8l9 9-8 8-9-9zM7.5 7.5h.01", people: "M9 11a4 4 0 100-8 4 4 0 000 8zM2 21v-1a6 6 0 0112 0v1M16 3.5a4 4 0 010 7.5M22 21v-1a6 6 0 00-4-5.6",
   box: "M21 8l-9-5-9 5v8l9 5 9-5V8zM3 8l9 5 9-5M12 13v8", pin: "M12 21s-7-6.2-7-11.5a7 7 0 0114 0C19 14.8 12 21 12 21zM12 12a2.5 2.5 0 100-5 2.5 2.5 0 000 5z",
   undo: "M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3", clock: "M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3 2",
-  target: "M12 21a9 9 0 100-18 9 9 0 000 18zM12 16a4 4 0 100-8 4 4 0 000 8zM12 12h.01", scale: "M12 3v18M5 7h14M5 7l-3 7a3 3 0 006 0L5 7zM19 7l-3 7a3 3 0 006 0l-3-7z",
+  layers: "M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5", target: "M12 21a9 9 0 100-18 9 9 0 000 18zM12 16a4 4 0 100-8 4 4 0 000 8zM12 12h.01", scale: "M12 3v18M5 7h14M5 7l-3 7a3 3 0 006 0L5 7zM19 7l-3 7a3 3 0 006 0l-3-7z",
 };
 function insIcon(name, size = 16) {
   if (!INS_ICONS[name]) return icon(name, size);
@@ -134,6 +134,7 @@ function topicVisual(topic, R, cur) {
     if (topic === "places") return placesVisual(R);
     if (topic === "returns") return returnsVisual(R, cur);
     if (topic === "days") return daysVisual(R);
+    if (topic === "groups") return groupsVisual(R, cur);
   } catch (e) { console.error(e); }
   return null;
 }
@@ -266,6 +267,28 @@ function productsVisual(R, cur) {
       hbars(p.top.map((x) => ({ label: x.name, value: x.sales, extra: x.units != null ? [[n(x.units), "items sold"]] : [] })), { limit: 10, format: (v) => money(v, cur) })) : null);
 }
 
+// Each way the sales split (category, segment, ...): switch between them; growth beside each bar.
+function groupsVisual(R, cur) {
+  const gs = R.groups || [];
+  if (!gs.length) return null;
+  const st = insState();
+  if (!gs.some((g) => g.column === st.group)) st.group = gs[0].column;
+  const seg = el("div", { class: "seg" }), box = el("div", {});
+  const yearly = R.compare && R.compare.kind === "year";
+  const draw = () => {
+    seg.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.k === st.group));
+    const g = gs.find((x) => x.column === st.group);
+    fill(box, hbars(g.rows.map((r) => ({ label: r.name, value: r.share * 100, extra: [[money(r.sales, cur), "sales"],
+      ...(r.change != null ? [[signed(r.change), yearly ? "last 12 months vs the 12 before" : `${R.compare.b} vs ${R.compare.a}`]] : [])] })),
+      { limit: 20, sort: false, format: (v) => `${v.toFixed(1)}%` }),
+      g.rows.some((r) => r.change != null) ? el("div", { class: "ins-growth" }, el("span", { class: "muted small", text: yearly ? "Change, last 12 months vs the 12 before:" : "Change between the two halves (part of it is the season):" }),
+        g.rows.filter((r) => r.change != null).map((r) => el("span", { class: "gchip " + (r.change >= 0 ? "up" : "down") }, `${r.name} `, el("b", { text: signed(r.change, 0) })))) : null);
+  };
+  gs.forEach((g) => seg.append(el("button", { "data-k": g.column, text: cap(words(g.column)), onclick: () => { st.group = g.column; draw(); } })));
+  draw();
+  return el("div", {}, el("div", { class: "muted small", style: "margin-bottom:8px", text: "Share of sales. Point at a bar for the amount and its change." }), seg, box);
+}
+
 function placesVisual(R) {
   const g = R.regions;
   if (!g) return null;
@@ -371,12 +394,15 @@ function monthsCard(R, cur) {
       const g = el("g", { _svg: true, class: "mark" + (st.month === m.month ? " picked" : "") },
         el("rect", { _svg: true, x: L + i * bw, y: T, width: bw, height: H - T - Bm, fill: "transparent" }),
         el("path", { _svg: true, d: colPath(x, Y(v), w, h), class: cls }),
-        (M.length <= 18 || i % 2 === 0) ? el("text", { _svg: true, x: L + i * bw + bw / 2, y: H - 10, class: "tick", "text-anchor": "middle",
-          text: M.length > 13 ? m.label.replace(/ (\d\d)(\d\d)$/, " ’$2") : m.label.split(" ")[0] }) : null);
+        M.length <= 18 ? el("text", { _svg: true, x: L + i * bw + bw / 2, y: H - 10, class: "tick", "text-anchor": "middle",
+          text: M.length > 13 ? m.label.replace(/ (\d\d)(\d\d)$/, " ’$2") : m.label.split(" ")[0] })
+          : (m.month.endsWith("-01") || i === 0) ? el("text", { _svg: true, x: L + i * bw + 1, y: H - 10, class: "tick strong", "text-anchor": "start",
+            text: m.month.endsWith("-01") ? m.month.slice(0, 4) : m.label }) : null);
       svg.append(hover(g, () => [m.label + (m.partial ? " (part of the month)" : ""), [[fmtM(k, v), METRICS.find((x) => x[0] === k)[1].toLowerCase()],
         ...(avg && !m.partial ? [[signed(v / avg - 1, 0), "against a usual month"]] : []), ["Click", "for the month's detail"]]],
         () => { st.month = st.month === m.month ? null : m.month; draw(); }));
     });
+    if (M.length > 18) M.forEach((m, i) => { if (i && m.month.endsWith("-01")) svg.append(el("line", { _svg: true, x1: L + i * bw, x2: L + i * bw, y1: T, y2: H - Bm + 6, class: "grid" })); });
     if (avg) svg.append(el("line", { _svg: true, x1: L, x2: W - Rt, y1: Y(avg), y2: Y(avg), class: "avg-line" }),
       el("text", { _svg: true, x: L + 4, y: Y(avg) - 6, class: "tick strong", text: `usual month ${fmtM(k, avg)}` }));
     svg.append(el("line", { _svg: true, x1: L, x2: W - Rt, y1: Y(0), y2: Y(0), class: "axis-line" }));

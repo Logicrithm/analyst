@@ -82,3 +82,16 @@ def test_a_trend_over_many_timestamps_does_not_need_gigabytes():
     r = trend(frame, "t", "y", remove_season=False)                 # every pair would be 12 GB
     per_day = 0.5 * 24 * 60 / 37
     assert r["direction"] == "+" and abs(r["per_year"]["value"] / 365.25 - per_day) / per_day < 0.05
+
+
+def test_roles_never_take_a_customers_name_for_the_product_and_skip_a_one_country_column():
+    from analyst.sales import find_roles, _service_name
+    n = 60
+    frame = pd.DataFrame({"Order ID": [f"CA-{i}" for i in range(n)], "Order Date": ["01/02/2017"] * n,
+                          "Customer ID": [f"C{i % 9}" for i in range(n)], "Customer Name": [f"Name {i % 9}" for i in range(n)],
+                          "Country": ["United States"] * n, "State": [["Texas", "Ohio", "Utah", "Iowa"][i % 4] for i in range(n)],
+                          "Product ID": [f"P{i % 7}" for i in range(n)], "Product Name": [f"Thing {i % 7}" for i in range(n)],
+                          "Sales": np.arange(n, dtype=float) + 1})
+    r = find_roles(frame, {}, {})
+    assert (r["product"], r["product_name"], r["customer"], r["region"]) == ("Product ID", "Product Name", "Customer ID", "State")
+    assert not _service_name("trimflex flexible post binders") and _service_name("postage") and _service_name("bank charges")
