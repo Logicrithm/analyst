@@ -21,6 +21,23 @@ report is traced back to a saved record. Nothing leaves the computer.
 6. **Can you trust it** – ten checks on the model, with a verdict.
 7. **Limits and next steps**, then the details: every cleaning step and every two-column link tested.
 
+## Sales data
+
+When the table is a list of sales (a date, quantities or amounts, usually invoices, products, customers), the
+Studio's **Insights** page and the report become a sales review instead: sales month by month, busy months,
+whether prices changed for the same product, how much the top customers and products bring, where sales come
+from, returns and mistyped orders, and the days the shop is closed. Cancellations written as `C536379` are read
+as cancellations, not emptied. With one year of data it says growth can't be judged yet; with two it compares
+the same months.
+
+## Analyst Studio
+
+`python app/server.py`, then open the address it prints. Open a file, say what you want to find out and which
+column matters, and the **Insights** page answers first: click a finding on the left to see its chart, point at
+any bar for numbers, click a month for its detail. Cleaning and questions are under "Check the cleaning";
+findings, features, the model and its review are folded under **Advanced**. Everything after the first two
+answers runs in the background, so the other pages stay usable.
+
 ## Parts
 
 | Part | What it does | Code |
@@ -77,8 +94,8 @@ python -m venv .venv
 
 ## Known gaps
 
-- Trends over time (growth per year, which months are busiest, a sudden change) are only described, not yet
-  analysed the way a time series needs.
+- Outside sales data, trends over time are only described, not analysed the way a time series needs.
+- A workbook with the same table split over two sheets (one per year) is read one sheet at a time.
 - Free text is not read for meaning: a neighbourhood written inside a listing's title is not used yet.
 - The fair comparisons are a regression on the columns in the file: something not recorded can still be behind a
   link. They are links, not proof of cause.

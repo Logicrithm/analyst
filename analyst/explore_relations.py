@@ -244,6 +244,9 @@ def missing_with(col: pd.Series, group: pd.Series) -> dict | None:
 
 # ---------------------------------------------------------------- time
 
+THEIL_MAX = 3000                                        # points the trend slope is worked out from
+
+
 def _series(frame, time_col, value_col):
     """One value per point in time (the mean when several rows share it), in time order."""
     t = as_time(frame[time_col])
@@ -286,7 +289,10 @@ def trend(frame, time_col, value_col, remove_season: bool) -> dict | None:
         month = s.index.month.to_numpy()
         y = y - np.array([y[month == m].mean() for m in month]) + y.mean()
     days = np.asarray((s.index - s.index.min()).days, dtype=float)
-    slope, icpt, lo, hi = stats.theilslopes(y, days)
+    # Theil-Sen compares every pair of points: n² memory. Past a few thousand points (a file with a time on every
+    # line), every k-th point in time order gives the same slope without needing gigabytes.
+    step = max(1, int(np.ceil(len(y) / THEIL_MAX)))
+    slope, icpt, lo, hi = stats.theilslopes(y[::step], days[::step])
     tau, p = stats.kendalltau(days, y)
     resid_sd = float(np.std(y - (slope * days + icpt), ddof=1)) or 1.0
     span = float(days.max() - days.min())

@@ -77,11 +77,33 @@ def _target(storage, meaning, flags, present, said, name, rows) -> str:
     # Stored as text only because of a few odd values ('12x' among scores): read as numbers, as Part 1
     # would have stored it without them. Never for ids, free text, personal data or leading zeros.
     if present and meaning not in ("id", "text") and not str(meaning).startswith("pii_") \
-            and "leading_zeros" not in flags:
+            and "leading_zeros" not in flags and not _names_an_id(name):
         number = {v for v in present if (got := parse_number(v)) is not None and got[1] is None}
         if sum(1 for v in rows if v in number) / len(rows) >= CONVERT_SHARE:     # share of rows, not of spellings
-            return "number"
+            if not _coded(present - number, number):
+                return "number"
     return "string"
+
+
+ID_WORDS = {"invoice", "inv", "order", "bill", "receipt", "voucher", "sku", "code", "id", "ref", "reference",
+            "txn", "transaction", "ticket", "docket", "challan", "awb", "pnr", "serial"}
+
+
+def _names_an_id(name) -> bool:
+    """A column named like an identifier (InvoiceNo, Order ID, Bill no, StockCode) is never read as numbers:
+    its numbers name things, they don't measure them."""
+    words = set(re.findall(r"[a-z]+", re.sub(r"([a-z])([A-Z])", r"\1 \2", str(name)).lower()))
+    return bool(words & ID_WORDS)
+
+
+def _coded(others, numbers) -> bool:
+    """The values that aren't numbers are numbers with a letter in front or behind (C536379 among 536365,
+    A563185, 85123A): a code whose letter means something (a cancellation, an adjustment). Kept as text,
+    or every one of them would be emptied."""
+    if not others:
+        return False
+    shaped = [v for v in others if re.fullmatch(r"[A-Za-z]{1,3}-?\d{3,}|\d{3,}[A-Za-z]{1,3}", v.strip())]
+    return len(shaped) >= max(1, 0.5 * len(others))
 
 
 def _read_one(target, t, r, decimal, formats):

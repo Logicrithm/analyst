@@ -649,6 +649,86 @@ def _limits(R) -> list[dict]:
     return out
 
 
+# ---------------------------------------------------------------- sales data: the sales review leads
+
+def _sales_answer(R) -> list[dict]:
+    S = R["sales"]
+    out = []
+    if R["intake"]["person"].get("goal"):
+        out.append(Statement(R, "goal").say("Your question: ").fact("intake", "person.goal", "text").done())
+    if S.get("answer"):
+        out.append(Statement(R, "finding").fact("sales", "answer.title", "text").say(". ").fact("sales", "answer.text", "text").done())
+    for i, f in enumerate(S["findings"]):
+        if S.get("answer") and f["topic"] == S["answer"]["topic"]:
+            continue
+        out.append(Statement(R, "finding").fact("sales", f"findings.{i}.title", "text").say(".").done())
+        if len(out) >= 5:
+            break
+    return out
+
+
+def _sales_found(R) -> list[dict]:
+    return [Statement(R, "finding").fact("sales", f"findings.{i}.title", "text").say(". ")
+            .fact("sales", f"findings.{i}.text", "text").done() for i in range(len(R["sales"]["findings"]))]
+
+
+def _sales_actions(R) -> list[dict]:
+    acts = R["sales"]["actions"]
+    if not acts:
+        return [Statement(R).say("Nothing here calls for a change: the data shows no clear risk or opening.").done()]
+    return [Statement(R, "action").fact("sales", f"actions.{i}.title", "text").say(" ").fact("sales", f"actions.{i}.text", "text").done()
+            for i in range(len(acts))]
+
+
+def _sales_months(R) -> list[dict]:
+    S = R["sales"]
+    out = [Statement(R).say("Sales each month, from ").fact("sales", "period.first", "text").say(" to ")
+           .fact("sales", "period.last", "text").say(".").done()]
+    for k in range(len(S["period"]["partial"])):
+        out.append(Statement(R, "caution").fact("sales", f"period.partial.{k}", "text")
+                   .say(" is only partly covered by the data, so it is shown but not compared.").done())
+    for i, m in enumerate(S["monthly"]):
+        out.append(Statement(R, "detail").fact("sales", f"monthly.{i}.label", "text").say(": ")
+                   .fact("sales", f"monthly.{i}.sales_text", "text").say(" (part of the month)" if m["partial"] else "").done())
+    return out
+
+
+def _sales_data(R) -> list[dict]:
+    S = R["sales"]
+    roles = S["roles"]
+    out = [Statement(R).say("Columns used: the date from ").fact("sales", "roles.date", "text")
+           .say(", the amount from " + (" and ".join(f"{_readable(roles[k])}" for k in ("quantity", "price") if k in roles)
+                                       if "amount" not in roles else _readable(roles["amount"]))
+                + ". Change these in 'Your answers' if they are wrong.").done()]
+    f = S["funnel"]
+    out.append(Statement(R).fact("sales", "funnel.0.rows", "count").say(" lines in the table; what was set aside before "
+                                                                         "counting sales:").done())
+    for i in range(1, len(f)):
+        out.append(Statement(R, "detail").fact("sales", f"funnel.{i}.step", "text").say(": ")
+                   .fact("sales", f"funnel.{i - 1}.rows", "count").say(" → ").fact("sales", f"funnel.{i}.rows", "count")
+                   .say(" lines").done())
+    if S.get("currency_note"):
+        out.append(Statement(R, "caution").say("Currency ").fact("sales", "currency_note", "text").say(".").done())
+    return out + [x for x in _data(R) if x["kind"] in ("caution",) and "copies" in x["text"]]
+
+
+def _sales_limits(R) -> list[dict]:
+    S = R["sales"]
+    out = [Statement(R).say("The data shows what was sold, not why: reasons need someone who knows the business.").done()]
+    if "price" not in S.get("roles", {}) or "quantity" not in S.get("roles", {}):
+        out.append(Statement(R).say("Without both a quantity and a price, the price question can't be answered.").done())
+    out.append(Statement(R).say("There are no costs in the file, so this shows sales, not profit.").done())
+    return out
+
+
+SALES_SECTIONS = [("The answer", _sales_answer), ("What we found", _sales_found), ("What we recommend", _sales_actions),
+                  ("Sales month by month", _sales_months), ("Is the data fit to use", _sales_data),
+                  ("Limits and next steps", _sales_limits),
+                  ("What matters most", _what_matters), ("Fair comparisons", _fair), ("Can it be predicted", _model),
+                  ("Can you trust it", _trust), ("Other links in the data", _links), ("What was done to it", _done)]
+SALES_DETAILS = {"What matters most", "Fair comparisons", "Can it be predicted", "Can you trust it",
+                 "Other links in the data", "What was done to it"}
+
 SECTIONS = [("The answer", _answer), ("Is the data fit to use", _data), ("What matters most", _what_matters),
             ("Fair comparisons", _fair), ("Can it be predicted", _model), ("Can you trust it", _trust),
             ("Limits and next steps", _limits), ("Other links in the data", _links), ("What was done to it", _done)]
@@ -661,19 +741,31 @@ def build_report(records: dict) -> Report:
     name = R["intake"]["file"]["name"]
     target = (R.get("drivers") or {}).get("target") or (R.get("model") or {}).get("target")
     title = f"What matters for {_readable(target)}" if target else f"Analysis of {name}"
-    sections = [(t, fn(R)) for t, fn in SECTIONS]
+    if R.get("sales"):
+        title = "What your sales data says"
+        sections = [(t, fn(R)) for t, fn in SALES_SECTIONS]
+    else:
+        sections = [(t, fn(R)) for t, fn in SECTIONS]
     return Report(title=title, sections=[{"title": t, "items": items} for t, items in sections if items],
-                  records=R, verdict=(R.get("review") or {}).get("verdict"))
+                  records=R, verdict=None if R.get("sales") else (R.get("review") or {}).get("verdict"))
 
 
 def records_of(cleaned, explored=None, featured=None, modelled=None, reviewed=None, model_missing=None,
-               drivers=None) -> dict:
+               drivers=None, sales=None) -> dict:
     from .clean_output import cleaning_record
     from .explore_output import exploration_record
     from .features_output import summary as features_summary
     from .model import model_record
     from .review import summary as review_summary
     R = {"intake": json.loads(json.dumps(cleaned.intake, default=str)), "cleaning": cleaning_record(cleaned)}
+    if sales is None:
+        from .sales import sales_review
+        try:
+            sales = sales_review(cleaned)
+        except Exception:                                  # a sales review that fails must not stop the report
+            sales = None
+    if sales:
+        R["sales"] = json.loads(json.dumps(sales, default=str))
     screened = getattr(getattr(featured, "cleaned", None), "screen", None) or \
         getattr(getattr(explored, "cleaned", None), "screen", None)
     if screened:
@@ -753,7 +845,7 @@ h2{font-size:20px;margin:40px 0 12px;padding-bottom:6px;border-bottom:1px solid 
 .sub{color:var(--muted);margin:0 0 18px}
 ul{list-style:none;padding:0;margin:0}li{padding:8px 12px;border-radius:8px;margin:4px 0}
 li.detail{padding:2px 12px 2px 28px;margin:0;color:var(--muted);font-size:15px}
-li.finding,li.model{background:var(--soft)}li.caution,li.use-with-care{background:var(--warn-bg)}
+li.finding,li.model{background:var(--soft)}li.action{background:var(--warn-bg);border-left:3px solid var(--warn)}li.caution,li.use-with-care{background:var(--warn-bg)}
 li.problem,li.don-t-use-yet{background:var(--bad-bg)}li.ready-to-use{background:var(--good-bg)}
 li.held,li.passed,li.open,li.note{color:var(--muted)}
 .answer li{font-size:17px}.answer li.goal{font-weight:600;background:none;padding-left:0}
@@ -900,8 +992,57 @@ def _model_html(R) -> str:
     return _bars(rows, cap, muted_from=1)
 
 
+def _sales_month_html(R) -> str:
+    S = R.get("sales") or {}
+    months = S.get("monthly") or []
+    if len(months) < 2:
+        return ""
+    W, H, L, Rr, T, B = 680, 230, 64, 16, 16, 34
+    vals = [m["sales"] for m in months]
+    hi = max(vals) * 1.08
+    step = max(1, len(months) // 12)
+    x = lambda i: L + i * (W - L - Rr) / (len(months) - 1)
+    y = lambda v: T + (hi - v) / hi * (H - T - B)
+    p = []
+    for k in range(5):
+        v = hi * k / 4
+        p.append(f'<line class="grid" x1="{L}" x2="{W - Rr}" y1="{y(v):.1f}" y2="{y(v):.1f}"/>'
+                 f'<text class="m" x="{L - 8}" y="{y(v) + 4:.1f}" text-anchor="end">{_e(_compact(v))}</text>')
+    pts = [(x(i), y(m["sales"])) for i, m in enumerate(months)]
+    full = [pt for pt, m in zip(pts, months) if not m["partial"]]
+    p.append('<path class="ci" fill="none" d="M' + " L".join(f"{a:.1f},{b:.1f}" for a, b in full) + '"/>')
+    for (a, b), m in zip(pts, months):
+        p.append(f'<circle class="{"dot no" if m["partial"] else "dot"}" cx="{a:.1f}" cy="{b:.1f}" r="3.5"><title>{_e(m["label"])}: '
+                 f'{_e(m["sales_text"])}{" (part of the month)" if m["partial"] else ""}</title></circle>')
+    for i, m in enumerate(months):
+        if i % step == 0 or i == len(months) - 1:
+            p.append(f'<text class="m" x="{x(i):.1f}" y="{H - 10}" text-anchor="middle">{_e(m["label"][:3])} {_e(m["label"][-2:])}</text>')
+    return (f'<figure><figcaption>Sales each month (a pale dot is a month the data only partly covers)</figcaption>'
+            f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="Sales each month">{"".join(p)}</svg></figure>')
+
+
+def _compact(v) -> str:
+    return f"{v / 1e6:.1f}M" if v >= 1e6 else f"{v / 1e3:.0f}k" if v >= 1e3 else f"{v:.0f}"
+
+
+def _sales_found_html(R) -> str:
+    S = R.get("sales") or {}
+    out = ""
+    rg = S.get("regions")
+    if rg and rg["n"] > 1:
+        out += _bars([(r["name"], r["share"], FORMATS["pct1"](r["share"])) for r in rg["top"]], "Share of sales by "
+                     + _readable(rg["column"]))
+    pr = S.get("products")
+    if pr:
+        rows = "".join(f"<tr><td>{i + 1}</td><td>{_e(t['name'])}</td><td style='text-align:right'>{_e(_compact(t['sales']))}</td></tr>"
+                       for i, t in enumerate(pr["top"]))
+        out += (f'<figure><figcaption>The ten best-selling products</figcaption><table style="width:100%;border-collapse:collapse">'
+                f"{rows}</table></figure>")
+    return out
+
+
 CHARTS = {"What matters most": lambda R: _explained_html(R) + _groups_html(R), "Fair comparisons": _fair_html,
-          "Can it be predicted": _model_html}
+          "Can it be predicted": _model_html, "Sales month by month": _sales_month_html, "What we found": _sales_found_html}
 
 
 def _items_html(items) -> str:
@@ -924,8 +1065,8 @@ def to_html(rep: Report) -> str:
     for s in rep.sections:
         body = _items_html(s["items"])
         chart = CHARTS.get(s["title"], lambda R: "")(R)
-        if s["title"] in DETAILS:
-            parts.append(f"<details><summary>{_e(s['title'])}</summary>{body}</details>")
+        if s["title"] in (SALES_DETAILS if R.get("sales") else DETAILS):
+            parts.append(f"<details><summary>{_e(s['title'])}</summary>{chart}{body}</details>")
             continue
         cls = ' class="answer"' if s["title"] == "The answer" else ""
         intro, rest = (s["items"][:1], s["items"][1:]) if chart and s["title"] != "Can it be predicted" else ([], s["items"])
@@ -934,6 +1075,9 @@ def to_html(rep: Report) -> str:
             rest = [i for i in s["items"][1:] if i not in each]
             parts.append(f"<h2>{_e(s['title'])}</h2><div>{_items_html(s['items'][:1])}{chart}{_items_html(rest)}"
                          f"<details><summary>Each comparison in words</summary>{_items_html(each)}</details></div>")
+            continue
+        if s["title"] == "What we found":
+            parts.append(f"<h2>{_e(s['title'])}</h2><div>{body}{chart}</div>")
             continue
         if s["title"] == "Can it be predicted":
             first = [it for it in s["items"] if it["kind"] == "model"][:1]
