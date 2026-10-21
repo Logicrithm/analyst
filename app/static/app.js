@@ -164,8 +164,11 @@ async function api(path, body) {
 }
 
 // A clock in the busy box, so a long wait (a big file's model) visibly keeps going.
+// Busy: the first read of a file covers the page (there is nothing to show yet). After that it is a small note
+// in the corner and every page stays usable with the results it has, until the new ones arrive.
 function busy(on, text) {
   $("busy").hidden = !on;
+  $("busy").classList.toggle("toast", !!S.data);
   if (text) $("busyText").textContent = text;
   clearInterval(busy.timer);
   const clock = $("busyClock");
@@ -514,7 +517,7 @@ async function analyze(save, explore, feats, modelling, reviewing, reporting) {
   modelling = !!(modelling || reviewing || S.view === "model");
   feats = !!(feats || save || modelling || S.view === "features");
   busy(true, save ? "Writing the files…" : reporting ? "Writing the report…" : reviewing ? "Checking the model…" : modelling ? "Training and testing models…" : feats ? "Turning the columns into features…" : explore ? "Looking for what goes with what…"
-    : S.data ? "Updating with your answers…" : `Reading ${S.file.name}…`);
+    : S.data ? "Updating with your answers… you can keep using the pages meanwhile" : `Reading ${S.file.name}…`);
   try {
     const sent = JSON.parse(JSON.stringify(S.answers));
     S.data = await api("/api/analyze", { path: S.file.path, sheet: S.sheet, answers: sent, save, explore, features: feats, model: modelling, review: reviewing, report: reporting });
