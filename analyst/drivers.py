@@ -176,6 +176,10 @@ def _redundant(frame, used, plan, count_vals, main_first) -> list[dict]:
     order = sorted(labs, key=lambda c: (c != main_first, -labs[c].nunique(),
                                          plan[c].get("how") in ("number", "count"), used.index(c)))
     out, gone = [], set()
+    for c in order:                                    # one value in every row: it says nothing at all
+        if labs[c].nunique(dropna=True) <= 1:
+            out.append({"column": c, "said_by": None, "share": 1.0, "constant": True})
+            gone.add(c)
     for i, a in enumerate(order):
         if a in gone:
             continue
@@ -183,7 +187,13 @@ def _redundant(frame, used, plan, count_vals, main_first) -> list[dict]:
             if b in gone:
                 continue
             share = _said_by(labs[a], labs[b])
-            if share >= REDUNDANT:
+            # A column that is almost always one value is 'said' by anything: 'Over18' is Y in every row, so
+            # every other column 'predicts' it. Only a column that tells much more than b's own most common
+            # value counts as saying it.
+            base = labs[b].value_counts(normalize=True, dropna=True)
+            base = float(base.iloc[0]) if len(base) else 1.0
+            lift = (share - base) / (1 - base) if base < 1 else 0.0
+            if share >= REDUNDANT and lift >= 0.8:
                 out.append({"column": b, "said_by": a, "share": round(share, 4)})
                 gone.add(b)
     return out

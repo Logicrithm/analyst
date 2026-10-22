@@ -139,6 +139,11 @@ def ask_in_terminal(q: Question):
                                                "Please follow the format above, or press Enter."))
 
 
+def missing_codes_id(codes) -> str:
+    """The id of the one question asked for a missing code many columns share."""
+    return "missing_codes:" + "|".join(sorted(codes))
+
+
 def from_answers(saved: dict):
     """An ask function that reads a saved answers file; missing answers return None (keep the default)."""
     def ask(q: Question):
@@ -198,8 +203,10 @@ def interview(res, cols, info, ask) -> Answers:
             "target", f"Which column should be predicted or explained? Suggestions: {listed}.",
             "no tool picks the target reliably; two strong candidates were found" if "ambiguous_target" in flags
             else "no tool picks the target reliably; please confirm",
-            options=options, default=suggestions[0] if suggestions and (info.target_candidates or out.analysis_type in
-                                                                        ("predictive", "prescriptive")) else "none"))
+            # Only a goal that asks for a prediction picks a column by itself: a header that merely sounds like
+            # an outcome ('employment_status' in a coffee survey) is a suggestion to show, not an answer.
+            options=options, default=suggestions[0] if suggestions and out.analysis_type in
+            ("predictive", "prescriptive") else "none"))
         if out.target == "none":
             out.target = None
 
@@ -311,10 +318,20 @@ def _followups(res, cols, info, flags):
         else:                    # the header says ordered, but no known scale gives the order
             qs.append(_order_question(f"order:{c.name}", c, _values(res, c),
                                       f"{c.name!r} looks ordered, but the data can't say in which order."))
+    same = {}                        # the same missing code in many columns: one question for all of them
     for c in by_flag.get("missing_sentinel", []):
-        codes = [t for t in c.missing_tokens if t != ""]
-        qs.append(Question(f"missing:{c.name}", f"In {c.name!r}, do these values mean 'missing': {codes}?",
-                           (c.evidence or [""])[0], ["yes", "no"], "yes", "follow-up", c.name))
+        same.setdefault(tuple(t for t in c.missing_tokens if t != ""), []).append(c)
+    for codes, group in same.items():
+        if len(group) >= 3:
+            names = [c.name for c in group]
+            shown = ", ".join(repr(n) for n in names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+            qs.append(Question(f"missing_codes:{'|'.join(sorted(codes))}", f"In {len(names)} columns ({shown}), do these values mean "
+                               f"'missing': {list(codes)}?", f"the same code appears in {len(names)} columns",
+                               ["yes", "no"], "yes", "follow-up", None))
+            continue
+        for c in group:
+            qs.append(Question(f"missing:{c.name}", f"In {c.name!r}, do these values mean 'missing': {list(codes)}?",
+                               (c.evidence or [""])[0], ["yes", "no"], "yes", "follow-up", c.name))
     for c in by_flag.get("numeric_coded_category", []):
         ordered = c.semantic == "ordinal"
         qs.append(Question(f"codes:{c.name}", f"{c.name!r} holds a few whole numbers that look like codes. Are "

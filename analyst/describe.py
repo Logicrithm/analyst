@@ -1,0 +1,165 @@
+"""A file with no outcome chosen and no time axis (a survey, a list of products), described the way an analyst
+would brief it: who is in it, what most of them said or are, how a set of ratings compares, and the strongest
+real links.
+
+    review = describe_review(cleaned, explored=None)
+
+Columns are picked by the question asked (its words against the column names), then by how informative they are
+(a handful of kinds, mostly filled in). A set of columns that differ by one letter or number (coffee_a_rating,
+coffee_b_rating, ...) is read as one question about several things, and compared. A column of answers separated
+by commas ('Pour over, Espresso') is split into its choices.
+"""
+from __future__ import annotations
+
+import re
+from collections import Counter
+
+import numpy as np
+import pandas as pd
+
+from . import explore_relations as rel
+from .outcome import _fmt, _pct, display
+
+WHO_WORDS = {"age", "gender", "sex", "country", "state", "city", "region", "education", "edu", "role", "job",
+             "experience", "income", "employment", "ethnicity", "race", "segment", "industry", "department"}
+STOP = {"what", "which", "who", "how", "does", "do", "the", "a", "an", "of", "in", "on", "for", "is", "are", "and",
+        "or", "most", "people", "to", "with", "by", "much", "many", "data", "this", "that", "their", "from",
+        "about", "file", "me", "tell", "show", "my", "our", "there", "any", "can", "we"}
+MAX_FINDINGS = 7
+
+
+def _stem(w):
+    return w[:5]
+
+
+SYNONYMS = {"like": {"favor", "prefe", "love", "enjoy"}, "favou": {"favor", "prefe"}, "best": {"favor", "prefe", "top"},
+            "prefe": {"favor", "prefe"}, "buy": {"purch", "spend", "paid"}, "spend": {"spend", "paid", "cost", "price"},
+            "pay": {"paid", "spend", "price", "cost"}, "think": {"opini", "feel"}, "drink": {"drink", "cups", "brew"}}
+
+
+def _goal_words(cleaned):
+    goal = str(((cleaned.intake or {}).get("person") or {}).get("goal") or "").lower()
+    words = {_stem(w) for w in re.findall(r"[a-z]+", goal) if w not in STOP and len(w) > 2}
+    return words | set().union(*(SYNONYMS.get(w, set()) for w in words)) if words else words
+
+
+def _col_words(c):
+    return {_stem(w) for w in re.findall(r"[a-z]+", str(c).lower()) if len(w) > 2}
+
+
+def _multi(s: pd.Series):
+    """Choices split from 'a, b, c' answers, or None when the column isn't a list of choices."""
+    v = s.dropna().astype(str)
+    if len(v) < 30 or v.str.contains(", ").mean() < 0.2 or v.nunique() > 0.5 * len(v):
+        return None                                   # free text (tasting notes) is not a list of choices
+    items = Counter(x.strip() for cell in v for x in re.split(r",\s+(?![^()]*\))", cell) if x.strip())
+    common = [(k, n) for k, n in items.most_common() if n >= 0.02 * len(v)]
+    if not 2 <= len(common) <= 30:
+        return None
+    return [{"label": k, "value": n / len(v), "n": int(n)} for k, n in common[:12]], int(len(v))
+
+
+def describe_review(cleaned, explored=None) -> dict | None:
+    from .explore import meanings
+    frame = cleaned.frame.reset_index(drop=True)
+    if len(frame) < 30:
+        return None
+    means = meanings(cleaned)
+    goal = _goal_words(cleaned)
+    n = len(frame)
+    cats, scores, multis = [], [], {}
+    for c in frame.columns:
+        m = means.get(c)
+        if m in ("id", "personal", "date", "datetime") or str(c).lower().endswith("_id"):
+            continue
+        s = frame[c]
+        filled = s.notna().mean()
+        if filled < 0.3:
+            continue
+        x = rel.numbers(s)
+        if not np.isnan(x).all() and np.mean(~np.isnan(x)) >= 0.9 * filled:
+            vals = np.unique(x[~np.isnan(x)])
+            if len(vals) <= 11 and vals.min() >= 0 and vals.max() <= 10 and np.allclose(vals, np.round(vals)):
+                scores.append(c)                      # a rating on a 1-5 or 0-10 scale
+                continue
+            if m not in ("nominal", "ordinal", "boolean", "geo"):
+                continue
+        mu = _multi(s)
+        if mu:
+            multis[c] = mu
+            continue
+        k = s.nunique(dropna=True)
+        if 2 <= k <= 15:
+            cats.append(c)
+    rel_score = lambda c: (len(_col_words(c) & goal) + 0.5 * bool(_col_words(c) & {"overa", "total", "final"}),
+                           frame[c].notna().mean())
+    R = {"rows": n, "findings": [], "actions": []}
+    F = R["findings"]
+
+    # who is in the file
+    who = [c for c in cats if {w for w in re.findall(r"[a-z]+", str(c).lower())} & WHO_WORDS][:3]
+    if who:
+        parts, rows0 = [], None
+        for c in who:
+            vc = rel.labels(frame[c]).value_counts(normalize=True)
+            parts.append(f"{display(cleaned, c).lower()}: {vc.index[0]} ({_pct(vc.iloc[0])})")
+            if rows0 is None:
+                rows0 = [{"label": str(k), "value": float(v), "shown": _pct(v)} for k, v in vc.head(8).items()]
+        F.append({"topic": "who", "title": "Who is in the data: " + parts[0].split(": ", 1)[1].split(" (")[0] + " is the biggest group",
+                  "text": f"{n:,} rows. The biggest groups by " + "; ".join(parts) + ".",
+                  "chart": {"type": "bars", "title": f"By {display(cleaned, who[0]).lower()}", "rows": rows0}})
+
+    # families of ratings: one question about several things
+    fam = {}
+    for c in scores:
+        key = re.sub(r"(^|_)([a-z0-9])(_|$)", r"\1*\3", str(c).lower(), count=1)
+        if key != str(c).lower():
+            fam.setdefault(key, []).append(c)
+    fams = sorted([(k, v) for k, v in fam.items() if len(v) >= 3],
+                  key=lambda kv: (-len(_col_words(kv[0]) & goal), kv[0]))
+    for key, members in fams[:2]:
+        avgs = sorted(((float(np.nanmean(rel.numbers(frame[c]))), c) for c in members), reverse=True)
+        tag = lambda c: re.search(r"(?:^|_)([a-z0-9])(?:_|$)", str(c).lower()).group(1).upper()
+        thing = display(cleaned, re.sub(r"\*", "", key)).strip().lower()
+        hi, lo = avgs[0], avgs[-1]
+        F.append({"topic": f"family:{key}", "title": f"{thing.capitalize()}: {tag(hi[1])} scores highest ({hi[0]:.2f}), {tag(lo[1])} lowest ({lo[0]:.2f})",
+                  "text": "Average " + thing + ": " + ", ".join(f"{tag(c)} {a:.2f}" for a, c in avgs) + ".",
+                  "chart": {"type": "bars", "title": f"Average {thing}",
+                            "rows": [{"label": tag(c), "value": a, "shown": f"{a:.2f}"} for a, c in avgs]}})
+
+    # the answers that matter for the question
+    in_family = {c for _, v in fams for c in v}
+    for c in sorted(cats, key=rel_score, reverse=True):
+        if len(F) >= MAX_FINDINGS - 2 or c in who or c in in_family:
+            continue
+        if not (_col_words(c) & goal) and F and len([f for f in F if f["topic"].startswith("answer:")]) >= 2:
+            break
+        vc = rel.labels(frame[c]).value_counts(normalize=True)
+        if vc.iloc[0] > 0.97:
+            continue
+        top = vc.head(3)
+        F.append({"topic": f"answer:{c}", "title": f"{display(cleaned, c)}: {top.index[0]} ({_pct(top.iloc[0])})",
+                  "text": f"Among {int(frame[c].notna().sum()):,} answers, the most common is {top.index[0]} ({_pct(top.iloc[0])}), "
+                          f"then " + ", ".join(f"{k} ({_pct(v)})" for k, v in list(top.items())[1:]) + ".",
+                  "chart": {"type": "bars", "title": display(cleaned, c),
+                            "rows": [{"label": str(k), "value": float(v), "shown": _pct(v)} for k, v in vc.head(10).items()]}})
+    for c, (rows, k) in sorted(multis.items(), key=lambda kv: rel_score(kv[0]), reverse=True)[:1]:
+        F.append({"topic": f"choices:{c}", "title": f"{display(cleaned, c)}: {rows[0]['label']} is chosen most ({_pct(rows[0]['value'])})",
+                  "text": f"{k:,} people could pick several. Most picked: " + ", ".join(f"{r['label']} ({_pct(r['value'])})" for r in rows[:4]) + ".",
+                  "chart": {"type": "bars", "title": f"{display(cleaned, c)} (several choices allowed)",
+                            "rows": [{**r, "shown": _pct(r["value"])} for r in rows]}})
+
+    # the strongest real links (from Findings), about the question first
+    if explored is not None:
+        from .explore import strength
+        picked = 0
+        for f in sorted((f for f in explored.findings if f.get("reported")),
+                        key=lambda f: (-len(set().union(*(_col_words(c) for c in f["columns"])) & goal), -abs(strength(f)))):
+            if picked >= 2:
+                break
+            head = f.get("headline") or ""
+            if not head or "NA" in head:
+                continue
+            F.append({"topic": "link", "title": head, "text": head + "."})
+            picked += 1
+    return R if F else None

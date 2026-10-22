@@ -180,6 +180,10 @@ def sales_review(cleaned) -> dict | None:
     roles = find_roles(frame, means, units)
     if "date" not in roles or not ("amount" in roles or ("quantity" in roles and "price" in roles)):
         return None
+    # Sales lines name what was sold, to whom or on which order: a taxi trip's fare has a date and an amount but
+    # is not a sales ledger.
+    if sum(r in roles for r in ("order", "product", "customer", "quantity")) < 2:
+        return None
     R = {"roles": roles}
     df = pd.DataFrame({"date": _dates(frame[roles["date"]])})
     if "quantity" in roles:

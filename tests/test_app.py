@@ -50,7 +50,7 @@ def test_the_review_step_and_its_saved_record():
     saved = server.analyze(path, None, answers, save=True)
     assert {"review.json", "report.html", "report.md"} <= {f["name"] for f in saved["saved"]["files"]}
     rep = server.analyze(path, None, answers, reporting=True)["report"]
-    assert rep["verdict"] == "use with care" and rep["sections"][0]["title"] == "The answer"
+    assert rep["sections"][0]["title"] == "The answer"         # the analysis report: no model verdict on top
     none = server.analyze(str(FILES / "c04_categories.csv"), None, {}, reviewing=True)
     assert "error" in none["review"]                                    # no outcome chosen: said, not crashed
 
@@ -97,7 +97,7 @@ def test_saving_writes_the_files_and_links_to_them():
     d = server.analyze(str(FILES / "c04_categories.csv"), None, {}, save=True)
     names = [f["name"] for f in d["saved"]["files"]]
     assert names == ["table.csv", "table.parquet", "changes.csv", "cleaning.json", "intake.json", "exploration.json",
-                     "features.parquet", "recipe.json", "features.json", "report.html", "report.md"]
+                     "report.html", "report.md"]          # no outcome chosen: nothing to feature, no model
     assert all((Path(d["saved"]["folder"]) / n).exists() for n in names)
 
 
@@ -271,10 +271,10 @@ def test_the_background_job_makes_every_step_once_and_says_how_far_it_got():
         assert p["known"] and p["finished"] and not p["errors"]
         assert all(s["state"] in ("done", "skipped") for s in p["steps"])
         state = server.CACHE[server._key(path, None, answers)]
-        made = {k: id(state[k]) for k in ("explored", "featured", "modelled", "reviewed", "report")}
+        made = {k: id(state[k]) for k in ("insights_page", "explored", "featured", "report")}
         d = server.analyze(path, None, answers, reporting=True)       # a click after: nothing made again
         assert {k: id(state[k]) for k in made} == made
-        assert d["report"]["html"] and d["model"] and d["explore"] and d["review"]
+        assert d["report"]["html"] and d["explore"] and d["insights"] and "model" not in d   # no model unless asked
     finally:
         server.BACKGROUND_WAIT = old
 

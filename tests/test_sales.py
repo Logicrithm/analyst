@@ -71,9 +71,9 @@ def test_another_question_picks_another_answer_without_a_new_review(tmp_path):
 def test_data_that_is_not_sales_explains_the_chosen_column():
     path = str(ROOT / "testdata" / "review" / "files" / "r09_few_rows.csv")
     d = server.analyze(path, None, {"goal": "Predict y", "target": "y", "pii": "keep"}, insights=True)
-    assert d["insights"]["kind"] in ("drivers", "none")
+    assert d["insights"]["kind"] in ("outcome", "none")
     n = server.analyze(path, None, {"goal": "Describe it", "target": "none", "pii": "keep"}, insights=True)
-    assert n["insights"]["kind"] == "none"
+    assert n["insights"]["kind"] in ("describe", "none")       # nothing chosen: the file is described
 
 
 def test_a_trend_over_many_timestamps_does_not_need_gigabytes():

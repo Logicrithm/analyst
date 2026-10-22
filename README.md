@@ -71,11 +71,23 @@ python tools/real_exam.py          # real public datasets, checked against facts
 .venv/Scripts/python -m pytest     # the test suite
 ```
 
-`tools/real_exam.py` downloads Titanic, diamonds, car mileage, penguins and tips into `external/real_exam/` and runs
-your own property file if it is in `output/uploads/`. Each file has facts the report must get right (at the same
-carat a colour-J diamond is cheaper; first class survived more than third among the same kind of passenger;
-Japanese cars' mileage lead mostly disappears at the same weight). Today: 32 of 32. When a new dataset shows a
-mistake, add it there with the fact that was wrong: that is how the analyst gets better over time.
+`tools/real_exam.py` downloads public files (Titanic, diamonds, car mileage, penguins, tips, flights, taxis from
+seaborn; telco churn and HR attrition from IBM; hotel bookings, a salary survey, a coffee survey and chocolate
+ratings from TidyTuesday; Seattle weather and Iowa electricity from vega) into `external/real_exam/`, and runs your
+own files if they are in `output/uploads/` (house prices, online retail, Superstore). Each file has facts checked by
+hand against the raw data (the churn rate is 26.5%; month-to-month contracts churn 43%; salaries in several
+currencies are not mixed; a taxi's total contains the tip, so it is left out; renewables went from 3.5% to 38.8%
+of Iowa's electricity). When a new dataset shows a mistake, add it there with the fact that was wrong: that is how
+the analyst gets better over time.
+
+What the Insights page does with each kind of file:
+
+| The file | What you get |
+| --- | --- |
+| Sales lines (date, amount, orders or products or customers) | Sales review: growth, busy months, prices, customers, products, places, returns |
+| Rows that are periods (a month, a day, a year per row) | Growth, the season, the latest year, how the mix changed |
+| A column you chose (churn, a price, a rating) | How often or how much, for which groups, whether it holds like for like, where to start |
+| Nothing chosen (a survey, a list) | Who is in it, what most said, ratings compared, the strongest links |
 
 ## Setup
 

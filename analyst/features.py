@@ -358,6 +358,24 @@ def derived_leaks(table: pd.DataFrame, y: pd.Series, units: dict, target: str, c
                                   "why": f"{base[first]} {how} {base[second]} gives {target} almost exactly "
                                          f"(r = {r:.3f} on the log scale), so {base[out]} carries the answer"})
                     break
+    # A total that contains the outcome (total = fare + tip + tolls): the column minus the other amounts is the
+    # target. Checked by a straight-line fit of each column on the target and the other numbers.
+    raw = {c: table[c].to_numpy(dtype=float) for c in base if c in table.columns}
+    ok_y = np.isfinite(yv)
+    for c, x in raw.items():
+        others = [k for k in raw if k != c]
+        cols = [yv] + [raw[k] for k in others]
+        M = np.column_stack(cols + [np.ones(len(yv))])
+        ok = ok_y & np.isfinite(x) & np.isfinite(M).all(axis=1)
+        if ok.sum() < 30 or np.std(x[ok]) == 0 or abs(np.corrcoef(x[ok], yv[ok])[0, 1]) < 0.3:
+            continue
+        coef, *_ = np.linalg.lstsq(M[ok], x[ok], rcond=None)
+        fit = M[ok] @ coef
+        r2 = 1 - np.sum((x[ok] - fit) ** 2) / np.sum((x[ok] - x[ok].mean()) ** 2)
+        if r2 >= 0.99 and 0.8 <= coef[0] <= 1.25:
+            found.append({"held_out": c, "with": None, "how": "contains", "r": round(float(r2), 4),
+                          "why": f"{base[c]} is {target} plus other amounts in the row (a straight-line fit gives it "
+                                 f"{r2:.1%} exactly), so it carries the answer"})
     seen, unique = set(), []
     for f in found:
         if f["held_out"] not in seen:

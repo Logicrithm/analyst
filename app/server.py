@@ -141,7 +141,7 @@ def _histogram(s: pd.Series, prof: dict) -> dict | None:
 # What an answer changes, so the page can say so (tests/test_app.py flips each answer and checks):
 #   cleaning - the cleaned table;  columns - what a column is taken to be;
 #   noted    - written into the record only;  later - kept for the analysis after cleaning.
-EFFECTS = {"date_order": "cleaning", "missing": "cleaning", "formats": "cleaning", "text_numbers": "cleaning",
+EFFECTS = {"date_order": "cleaning", "missing": "cleaning", "missing_codes": "cleaning", "formats": "cleaning", "text_numbers": "cleaning",
            "duplicates": "cleaning", "reshape": "cleaning", "sections": "cleaning", "pii": "cleaning",
            "sheet": "cleaning", "codes": "columns", "order": "columns", "order_fix": "columns",
            "totals": "noted", "tables": "noted", "headers": "noted"}
@@ -372,8 +372,10 @@ CACHE_SIZE = 3
 CACHE_LOCK = threading.RLock()
 BASE_LOCK = threading.Lock()            # one file is read and cleaned at a time: it is CPU-heavy
 LATER = {"goal", "analysis_type", "target", "grain", "population", "last_period", "leakage"}   # don't change cleaning
-STEPS = ["insights", "explored", "featured", "modelled", "reviewed", "report"]
-NO_TARGET_STEPS = ["insights", "explored"]   # worth making before the person has said what matters
+STEPS = ["insights", "explored", "featured", "report"]          # the analysis, made in the background
+NO_TARGET_STEPS = ["insights", "explored", "report"]           # without an outcome there is nothing to feature
+ON_DEMAND = ["modelled", "reviewed"]                           # a model only when someone opens its page
+ALL_STEPS = STEPS + ON_DEMAND
 STEP_WORDS = {"insights": "Insights", "explored": "Findings", "featured": "Features", "modelled": "Model", "reviewed": "Review",
               "report": "Report"}
 LATEST: dict = {}                       # file -> the answers last asked about: older background work stops
@@ -444,8 +446,8 @@ def _state_for(path, sheet, answers) -> dict:
             out.update(_person_parts(record, cleaned, out))
             reused = True
         state = {"key": key, "record": record, "cleaned": cleaned, "out": out, "reused_cleaning": reused, "base": base,
-                 "locks": {s: threading.Lock() for s in STEPS}, "done": set(), "errors": {},
-                 "progress": {s: "idle" for s in STEPS}, "seconds": {}, "background": False}
+                 "locks": {s: threading.Lock() for s in ALL_STEPS}, "done": set(), "errors": {},
+                 "progress": {s: "idle" for s in ALL_STEPS}, "seconds": {}, "background": False}
         actual = (record.get("file") or {}).get("sheet")
         if not sheet and actual:
             # The first request names no sheet; the page then asks with the sheet's name. Both mean the same
@@ -462,7 +464,8 @@ def _has_target(state) -> bool:
 def ensure(state, step) -> None:
     """Make one step (and what it needs) once. The background job and a click on the page share the work:
     whoever comes second waits for the first and then uses its result."""
-    needs = {"modelled": ["featured"], "reviewed": ["explored", "modelled"], "report": ["explored", "featured", "modelled", "reviewed"]}
+    needs = {"modelled": ["featured"], "reviewed": ["explored", "modelled"],
+             "report": ["insights", "explored"] + (["featured"] if _has_target(state) else [])}
     for before in needs.get(step, []):
         ensure(state, before)
     if step in state["done"]:
@@ -501,7 +504,7 @@ def ensure(state, step) -> None:
                 state["report"] = build_report(records_of(state["cleaned"], state.get("explored"), state.get("featured"),
                                                           state.get("modelled"), state.get("reviewed"),
                                                           f"No model: {missing}" if missing else None,
-                                                          drivers=state.get("drivers"), sales=_sales(state) or False))
+                                                          drivers=state.get("drivers"), pick=state.get("pick")))
                 state["report_page"] = report_page(state["report"])
             if state["progress"][step] == "running":
                 state["progress"][step] = "done"
@@ -528,22 +531,42 @@ def _sales(state):
 
 
 def _insights(state) -> dict:
-    """The main screen: for sales data the sales review; otherwise what moves the chosen outcome."""
+    """The main screen: the review that answers this file (insights.choose): sales, a time series, a chosen
+    outcome, or a description. The same pick feeds the report."""
+    from analyst.insights import choose
     sales = _sales(state)
-    if sales:
-        return {"kind": "sales", "sales": sales}
-    if not _has_target(state):
-        return {"kind": "none", "why": "Choose the column that matters most (on the Overview) to see what moves it."}
-    ensure(state, "featured")
-    f = state["featured"]
-    if f.target is None:
-        return {"kind": "none", "why": "That column can't be used as an outcome."}
-    from analyst.drivers import drivers_featured
-    state["drivers"] = drivers_featured(f)
-    rec = state["drivers"].record
-    if not rec:
-        return {"kind": "none", "why": "Not enough rows to say what moves it."}
-    return {"kind": "drivers", "drivers": json.loads(json.dumps(rec, default=float))}
+    target = _clean_target(state)
+    f = d = explored = None
+    if sales and (target is None or target in {sales["roles"].get(k) for k in ("amount", "quantity", "price")}):
+        pick = {"kind": "sales", "sales": sales, "target": target}
+    else:
+        if target is not None:
+            ensure(state, "featured")
+            f = state["featured"]
+            if f.target is not None:
+                from analyst.drivers import drivers_featured
+                state["drivers"] = d = drivers_featured(f)
+        else:
+            ensure(state, "explored")
+            explored = state.get("explored")
+        pick = choose(state["cleaned"], f, d, explored, sales=False)
+    state["pick"] = pick
+    out = {"kind": pick["kind"]}
+    for k in ("sales", "time", "outcome", "describe"):
+        if pick.get(k):
+            out[k] = json.loads(json.dumps(pick[k], default=float))
+    if d is not None and d.record:
+        out["drivers"] = json.loads(json.dumps(d.record, default=float))
+    if pick["kind"] == "none":
+        out["why"] = ("Nothing to explain yet: choose the column that matters most on the Overview."
+                      if target is None else "That column can't be explained from this file.")
+    return out
+
+
+def _clean_target(state):
+    from analyst.explore import _clean_name
+    t = _clean_name(state["cleaned"], state["record"]["person"].get("target"))
+    return t if t in state["cleaned"].frame.columns else None
 
 
 def _background(state) -> None:
@@ -552,7 +575,7 @@ def _background(state) -> None:
     time.sleep(BACKGROUND_WAIT)
     for step in (STEPS if _has_target(state) else NO_TARGET_STEPS):
         if LATEST.get(state["key"][0]) != state["key"]:
-            for s in STEPS:
+            for s in ALL_STEPS:
                 if state["progress"][s] == "waiting":
                     state["progress"][s] = "stopped"
             return
@@ -581,9 +604,8 @@ def analyze(path: str, sheet: str | None, answers: dict, save: bool = False, exp
             background: bool = False, insights: bool = False) -> dict:
     """What the page shows. Parts already made (by an earlier click or the background job) come along; the
     asked-for parts are made now if they aren't ready. background=True starts the job that makes the rest."""
-    if reporting or save:                                  # the report needs every part that can run
-        explore = features = True
-        reviewing = reviewing or reporting
+    if reporting or save:                                  # the report needs the analysis, not a model
+        explore = True
     modelling = modelling or reviewing
     state = _state_for(path, sheet, answers)
     LATEST[state["key"][0]] = state["key"]
@@ -598,11 +620,11 @@ def analyze(path: str, sheet: str | None, answers: dict, save: bool = False, exp
         ensure(state, "insights")
     if explore or reviewing or save:                       # the review compares drivers with findings
         ensure(state, "explored")
-    if features or modelling or save:
+    if features or modelling or (save and _has_target(state)):
         ensure(state, "featured")
-    if (modelling or save) and state["featured"].target is not None:
+    if modelling and state["featured"].target is not None:     # a model only when its page asks for one
         ensure(state, "modelled")
-    if (reviewing or save) and state.get("modelled") is not None:
+    if reviewing and state.get("modelled") is not None:
         ensure(state, "reviewed")
     if reporting or save:
         ensure(state, "report")

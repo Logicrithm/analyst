@@ -96,12 +96,11 @@ def test_the_report_leads_with_what_matters_and_traces_every_number(flats):
     rep = rp.report(flats[0], answers=ANSWERS)
     assert rp.untraced(rep) == []
     first = " ".join(it["text"] for s in rep.sections if s["title"] == "The answer" for it in s["items"])
-    assert "What matters most" in first and "Mumbai" in first and "Bhiwadi" in first
-    assert "simple rule" in first
-    assert [s["title"] for s in rep.sections][:4] == ["The answer", "Is the data fit to use", "What matters most",
-                                                     "Fair comparisons"]
+    assert "Mumbai" in first and "Bhiwadi" in first and "per" in first          # places compared per unit of size
+    titles = [s["title"] for s in rep.sections]
+    assert titles[:3] == ["The answer", "What we found", "What we recommend"] and "Fair comparisons" in titles
     page = rp.to_html(rep)
-    assert "<svg" in page and "Each comparison in words" in page
+    assert "<details><summary>Fair comparisons</summary>" in page            # the details stay, folded away
 
 
 def test_near_copies_stay_together():

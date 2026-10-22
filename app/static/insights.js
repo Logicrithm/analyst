@@ -47,6 +47,7 @@ function insightsPage() {
   }
   if (I.kind === "sales") return salesInsights(I.sales);
   if (I.kind === "drivers") return driverInsights(I.drivers);
+  if (["outcome", "time", "describe"].includes(I.kind)) return reviewInsights(I);
   return el("div", { class: "stack" }, pageHead("Insights", "What the data says, in plain words"),
     el("div", { class: "card ins-empty" },
       el("span", { class: "ins-empty-ic" }, insIcon("target", 26)),
@@ -471,7 +472,7 @@ function driverInsights(D) {
     pageHead(`What moves ${target}`, `${n(D.rows)} rows${D.unit ? " · in " + D.unit : ""}`,
       el("button", { class: "btn secondary", onclick: () => go("report") }, icon("file", 15), "Full report")),
     el("div", { class: "card ins-hero" }, el("h3", { class: "ins-title", text: headline }), el("p", { class: "ins-text", text: sub }),
-      D.redundant && D.redundant.length ? el("p", { class: "muted small", text: `Left out because another column already says it: ${D.redundant.map((r) => `${words(r.column)} (follows ${words(r.said_by)})`).join(", ")}.` }) : null),
+      D.redundant && D.redundant.length ? el("p", { class: "muted small", text: `Left out because another column already says it: ${D.redundant.map((r) => r.constant ? `${words(r.column)} (the same in every row)` : `${words(r.column)} (follows ${words(r.said_by)})`).join(", ")}.` }) : null),
     el("div", { class: "card ins-explorer" }, rail, stage),
     D.groups ? groupsCard(D, unitOf) : null,
     fairCard(D));
@@ -588,4 +589,126 @@ function fairCard(D) {
       el("span", { class: "muted small", text: "The plain gap between two kinds is mostly size or place, not the kind itself" }))),
     el("div", { class: "pad" }, el("p", { class: "muted small", style: "margin-bottom:8px", text: "The ring is the plain gap you'd see in the raw data; the dot is the fair gap once size and place are the same. Far apart means the plain number misleads." }),
       effectPlot(cats, D, true)));
+}
+
+
+// ================================================================ any other file: one review, the same layout
+// outcome (a chosen column: who differs), time (rows are periods: growth, season, mix), describe (a survey or
+// a list: who is in it, what most said). Every finding carries its own chart, drawn by drawChart.
+
+const REVIEW_TOPIC_ICON = { overall: "target", also: "layers", who: "people", link: "trend", kinds: "calendar" };
+function topicIcon(topic) {
+  const t = String(topic || "");
+  if (REVIEW_TOPIC_ICON[t]) return REVIEW_TOPIC_ICON[t];
+  if (t.startsWith("trend:") || t.startsWith("latest:")) return "trend";
+  if (t.startsWith("season:")) return "calendar";
+  if (t.startsWith("mix:") || t.startsWith("family:")) return "layers";
+  if (t.startsWith("answer:") || t.startsWith("choices:")) return "people";
+  return "scale";
+}
+
+function reviewInsights(I) {
+  const st = insState(), R = I[I.kind], F = R.findings || [];
+  const topics = F.map((f) => f.topic);
+  if (!st.topic || !topics.includes(st.topic)) st.topic = topics[0];
+  const goal = (S.data.person || {}).goal;
+  const stage = el("div", { class: "ins-stage", "aria-live": "polite" });
+  const rail = el("div", { class: "ins-rail", role: "tablist", "aria-label": "Findings" });
+  const kicker = { outcome: "What goes with it", time: "Over time", describe: "What is in the file" }[I.kind];
+  const drawStage = () => {
+    const f = F.find((x) => x.topic === st.topic) || F[0];
+    rail.querySelectorAll(".ins-pick").forEach((b) => { const on = b.dataset.topic === f.topic; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
+    fill(stage,
+      el("div", { class: "ins-kicker" }, insIcon(topicIcon(f.topic), 15), kicker),
+      el("h3", { class: "ins-title", text: f.title }),
+      el("p", { class: "ins-text", text: f.text }),
+      el("div", { class: "ins-visual" }, f.chart ? drawChart(f.chart) : null));
+  };
+  F.forEach((f) => rail.append(el("button", { class: "ins-pick", role: "tab", "data-topic": f.topic, onclick: () => { st.topic = f.topic; drawStage(); } },
+    el("span", { class: "ins-pick-ic" }, insIcon(topicIcon(f.topic), 16)),
+    el("span", { class: "ins-pick-tx" }, el("span", { text: f.title })))));
+  rail.addEventListener("keydown", (e) => {
+    if (!["ArrowDown", "ArrowUp"].includes(e.key)) return;
+    e.preventDefault();
+    const i = topics.indexOf(st.topic), j = (i + (e.key === "ArrowDown" ? 1 : -1) + topics.length) % topics.length;
+    st.topic = topics[j]; drawStage(); rail.querySelectorAll(".ins-pick")[j].focus();
+  });
+  if (F.length) drawStage();
+
+  let title, sub, figs = [];
+  if (I.kind === "outcome") {
+    title = `What goes with ${R.target_name.toLowerCase()}`;
+    sub = `${n(R.known)} rows${R.currency ? ` · only ${R.currency.kept} amounts (${pct(R.currency.share)} of rows)` : ""}`;
+    figs = R.kind === "rate" ? [[pct(R.overall), `${R.target_name} rate`], [n(R.count), `with ${R.target_name.toLowerCase()} = ${R.yes}`], [n(R.known), "rows"]]
+      : [[fmtNum(R.overall, R.unit), `${R.stat === "average" ? "Average" : "Typical"} ${R.target_name.toLowerCase()}`],
+         [`${fmtNum(R.q25, R.unit)} – ${fmtNum(R.q75, R.unit)}`, "the middle half"], [n(R.known), "rows"]];
+  } else if (I.kind === "time") {
+    const names = R.series.map((x) => x.name.toLowerCase());
+    title = `How ${names.slice(0, 2).join(" and ")}${names.length > 2 ? " and more" : ""} changed`;
+    sub = `${niceDay(R.first)} to ${niceDay(R.last)} · one row per ${R.grain}${R.note ? " · " + R.note : ""}`;
+    const g = (R.series[0] || {}).growth;
+    figs = [[String(R.full_years.length), "full years"], ...(g && g.times ? [[`${g.times.toFixed(2)}×`, `${R.series[0].name.toLowerCase()}, ${g.from_year} to ${g.to_year}`]] : []),
+      [n(S.data.table.rows), "rows"]];
+  } else {
+    title = "What is in this file";
+    sub = `${n(R.rows)} rows · nothing chosen to explain, so the file is described`;
+    figs = [[n(R.rows), "rows"], [n(S.data.table.columns), "columns"]];
+  }
+  const leaks = (R.leaks || []);
+  return el("div", { class: "stack ins" },
+    pageHead(title, sub, el("button", { class: "btn secondary", onclick: () => go("report") }, insIcon("file", 15), "Full report")),
+    goal ? el("div", { class: "ins-question" }, el("span", { class: "muted", text: "You asked" }), el("b", { text: `“${goal}”` }),
+      el("button", { class: "link", text: "Change", onclick: () => { S.editStart = true; go("overview"); } })) : null,
+    el("div", { class: "ins-strip" }, figs.map(([v, k]) => el("div", { class: "ins-fig" }, el("b", { text: v }), el("span", { text: k })))),
+    F.length ? el("div", { class: "card ins-explorer" }, rail, stage) : null,
+    leaks.length ? el("div", { class: "alert warn" }, el("b", { text: "Left out because they give the answer away: " }),
+      leaks.map((x) => x.name).join(", "), ". ", el("span", { class: "muted", text: (leaks[0].plain || leaks[0].why.replace(/^likely leak: /, "")) + "." })) : null,
+    R.actions && R.actions.length ? el("div", { class: "card" },
+      el("div", { class: "card-head" }, el("div", {}, el("h3", { text: "What to look at first" }),
+        el("span", { class: "muted small", text: "Taken from the findings above; tick them off as you go (remembered on this computer)." }))),
+      el("ul", { class: "ins-actions" }, R.actions.map((a) => actionItem(a)))) : null,
+    I.kind === "describe" ? el("div", { class: "card pad" }, el("p", { text: "Want a column explained (what goes with a price, a rating, a yes/no)? Choose it on the Overview, and this page compares every group for it." }),
+      el("button", { class: "link", text: "Choose a column", onclick: () => { S.editStart = true; go("overview"); } })) : null);
+}
+
+// One chart from a finding's spec. bars: across, sorted; columns: up, in order (years, months); pairs: two
+// periods side by side for each kind.
+function drawChart(c) {
+  if (!c || !c.rows || !c.rows.length) return null;
+  const head = c.title ? el("div", { class: "muted small", style: "margin-bottom:8px", text: c.title }) : null;
+  if (c.type === "bars") {
+    const rows = c.sort ? c.rows.slice().sort((a, b) => b.value - a.value) : c.rows;
+    const shown = Object.fromEntries(rows.map((r) => [r.label, r.shown]));
+    const top = Math.max(...rows.map((r) => r.value));
+    const box = hbars(rows.map((r) => ({ label: r.label, value: r.value, n: r.n, extra: c.ref != null ? [[c.ref_shown, c.ref_label || "overall"]] : [] })),
+      { sort: false, limit: 15, highlight: (x) => x.value === top, format: (v) => (rows.find((r) => r.value === v) || {}).shown || fmt(v) });
+    return el("div", {}, head, box, c.ref != null ? el("div", { class: "muted small", style: "margin-top:6px", text: `Overall: ${c.ref_shown}` }) : null);
+  }
+  if (c.type === "columns") {
+    const W = 640, H = 190, Bm = 24, rows = c.rows, max = Math.max(...rows.map((r) => r.value), 0) || 1, bw = W / rows.length;
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart" });
+    rows.forEach((r, i) => {
+      const h = Math.max(1, (H - Bm - 12) * Math.max(0, r.value) / max), x = i * bw + bw * 0.16, w = bw * 0.68;
+      const g = el("g", { _svg: true, class: "mark" },
+        el("rect", { _svg: true, x: i * bw, y: 0, width: bw, height: H, fill: "transparent" }),
+        el("path", { _svg: true, d: colPath(x, H - Bm - h, w, h), class: r.faint ? "col part" : r.strong ? "col" : "col mid" }),
+        (rows.length <= 16 || i % Math.ceil(rows.length / 12) === 0) ? el("text", { _svg: true, x: i * bw + bw / 2, y: H - 6, class: "tick" + (r.strong ? " strong" : ""), "text-anchor": "middle", text: r.label }) : null);
+      svg.append(hover(g, () => [r.label, [[r.shown, r.note || ""]]]));
+    });
+    svg.append(el("defs", { _svg: true }, el("pattern", { _svg: true, id: "partHatch", width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" },
+      el("rect", { _svg: true, width: 6, height: 6, class: "hatch-bg" }), el("line", { _svg: true, x1: 0, y1: 0, x2: 0, y2: 6, class: "hatch-line" }))));
+    svg.append(el("line", { _svg: true, x1: 0, x2: W, y1: H - Bm, y2: H - Bm, class: "axis-line" }));
+    return el("div", {}, head, el("div", { class: "chart-wrap" }, grow(svg)));
+  }
+  if (c.type === "pairs") {
+    const max = Math.max(...c.rows.flatMap((r) => [r.a, r.b]), 0.01);
+    return el("div", {}, head, el("div", { class: "ins-pairs" }, c.rows.map((r) => hover(el("div", { class: "ip-row" },
+      el("span", { class: "ip-lab", text: r.label }),
+      el("span", { class: "ip-bars" }, el("span", { class: "ip-bar a", style: `width:${(100 * r.a / max).toFixed(1)}%` }),
+        el("span", { class: "ip-bar b", style: `width:${(100 * r.b / max).toFixed(1)}%` }))),
+      () => [r.label, [[r.a_shown, c.a, "var(--bar-2)"], [r.b_shown, c.b, "var(--accent)"]]]))),
+      el("div", { class: "legend" }, el("span", { class: "lg" }, el("span", { class: "sw", style: "background:var(--bar-2)" }), c.a),
+        el("span", { class: "lg" }, el("span", { class: "sw", style: "background:var(--accent)" }), c.b)));
+  }
+  return null;
 }
