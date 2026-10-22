@@ -374,12 +374,19 @@ def _data(R) -> list[dict]:
                                 "cleaning.json).").done())
     S = R.get("screen")
     if S:
-        if S["left_out"]:
-            out.append(Statement(R, "caution").fact("screen", "left_out", "count")
+        for i, r in enumerate(S["rules"]):
+            if r["kind"] == "currency" and r["rows"]:
+                out.append(Statement(R, "caution").fact("screen", "currency.kinds", "count").say(" currencies are mixed in ")
+                           .name("screen", f"rules.{i}.column").say(": only the ")
+                           .fact("screen", "currency.kept", "text").say(" rows are analysed, since amounts in different "
+                                                                       "currencies can't be compared without exchange rates (")
+                           .fact("screen", f"rules.{i}.rows", "count").say(" rows in other currencies left out).").done())
+        if S.get("impossible", S["left_out"]) > 0:
+            out.append(Statement(R, "caution").fact("screen", "impossible" if "impossible" in S else "left_out", "count")
                        .say(" rows were left out of the analysis because a value in them cannot be right (they stay in "
                             "the cleaned files):").done())
             for i, r in enumerate(S["rules"]):
-                if not r["rows"]:
+                if not r["rows"] or r["kind"] == "currency":
                     continue
                 st = Statement(R, "detail").fact("screen", f"rules.{i}.rows", "count").say(" rows with ") \
                     .fact("screen", f"rules.{i}.why", "text")
@@ -434,6 +441,10 @@ def _what_matters(R) -> list[dict]:
                    .say(".").done())
     out += _group_line(R, "finding")
     for i, r in enumerate(D.get("redundant") or []):
+        if r.get("constant"):
+            out.append(Statement(R, "detail").name("drivers", f"redundant.{i}.column")
+                       .say(" has the same value in every row, so it says nothing and is left out.").done())
+            continue
         out.append(Statement(R, "detail").name("drivers", f"redundant.{i}.column").say(" is not counted on its own: ")
                    .name("drivers", f"redundant.{i}.said_by").say(" already says it for ")
                    .fact("drivers", f"redundant.{i}.share", "pct").say(" of rows.").done())
@@ -729,6 +740,66 @@ SALES_SECTIONS = [("The answer", _sales_answer), ("What we found", _sales_found)
 SALES_DETAILS = {"What matters most", "Fair comparisons", "Can it be predicted", "Can you trust it",
                  "Other links in the data", "What was done to it"}
 
+def _review_answer(key):
+    def fn(R):
+        S, out = R[key], []
+        if R["intake"]["person"].get("goal"):
+            out.append(Statement(R, "goal").say("Your question: ").fact("intake", "person.goal", "text").done())
+        for i in range(len(S["findings"])):
+            out.append(Statement(R, "finding").fact(key, f"findings.{i}.title", "text").say(".").done())
+            if len(out) >= 5:
+                break
+        return out
+    return fn
+
+
+def _review_found(key):
+    return lambda R: [Statement(R, "finding").fact(key, f"findings.{i}.title", "text").say(". ")
+                      .fact(key, f"findings.{i}.text", "text").done() for i in range(len(R[key]["findings"]))]
+
+
+def _review_actions(key):
+    def fn(R):
+        acts = R[key].get("actions") or []
+        if not acts:
+            return [Statement(R).say("Nothing here calls for a change on its own: the findings describe the data; "
+                                     "what to do with them needs someone who knows the business.").done()]
+        return [Statement(R, "action").fact(key, f"actions.{i}.title", "text").say(" ").fact(key, f"actions.{i}.text", "text").done()
+                for i in range(len(acts))]
+    return fn
+
+
+def _review_data(R) -> list[dict]:
+    out = [x for x in _data(R) if x["kind"] in ("caution", "detail") or "rows" in x["text"]]
+    T = R.get("time")
+    if T and T.get("note"):
+        out.append(Statement(R, "caution").fact("time", "note", "text").done())
+    return out
+
+
+def _review_limits(R) -> list[dict]:
+    out = [Statement(R).say("These are patterns in the data, not proof of cause: something not recorded may be behind "
+                            "them.").done()]
+    if R.get("time") and len(R["time"].get("full_years", [])) <= 5:
+        out.append(Statement(R).say("With few years of data, one unusual year can look like a trend.").done())
+    return out
+
+
+OUTCOME_SECTIONS = [("The answer", _review_answer("outcome")), ("What we found", _review_found("outcome")),
+                    ("What we recommend", _review_actions("outcome")), ("Is the data fit to use", _review_data),
+                    ("Limits and next steps", _review_limits), ("Fair comparisons", _fair),
+                    ("What matters most", _what_matters), ("Can it be predicted", _model), ("Can you trust it", _trust),
+                    ("Other links in the data", _links), ("What was done to it", _done)]
+TIME_SECTIONS = [("The answer", _review_answer("time")), ("What we found", _review_found("time")),
+                 ("What we recommend", _review_actions("time")), ("Is the data fit to use", _review_data),
+                 ("Limits and next steps", _review_limits), ("Other links in the data", _links), ("What was done to it", _done)]
+DESCRIBE_SECTIONS = [("The answer", _review_answer("describe")), ("What we found", _review_found("describe")),
+                     ("Is the data fit to use", _review_data), ("Limits and next steps", _review_limits),
+                     ("Other links in the data", _links), ("What was done to it", _done)]
+REVIEW_DETAILS = {"Fair comparisons", "What matters most", "Can it be predicted", "Can you trust it",
+                  "Other links in the data", "What was done to it"}
+MODEL_SECTIONS = {"Can it be predicted", "Can you trust it"}      # only when a model was asked for
+
 SECTIONS = [("The answer", _answer), ("Is the data fit to use", _data), ("What matters most", _what_matters),
             ("Fair comparisons", _fair), ("Can it be predicted", _model), ("Can you trust it", _trust),
             ("Limits and next steps", _limits), ("Other links in the data", _links), ("What was done to it", _done)]
@@ -741,31 +812,34 @@ def build_report(records: dict) -> Report:
     name = R["intake"]["file"]["name"]
     target = (R.get("drivers") or {}).get("target") or (R.get("model") or {}).get("target")
     title = f"What matters for {_readable(target)}" if target else f"Analysis of {name}"
-    if R.get("sales"):
+    kind = R.get("pick") or ("sales" if R.get("sales") else "none")
+    if kind == "sales":
         title = "What your sales data says"
         sections = [(t, fn(R)) for t, fn in SALES_SECTIONS]
+    elif kind == "outcome":
+        title = f"What goes with {R['outcome']['target_name'].lower()}"
+        sections = [(t, fn(R)) for t, fn in OUTCOME_SECTIONS if t not in MODEL_SECTIONS or R.get("model")]
+    elif kind == "describe":
+        title = f"What is in {name}"
+        sections = [(t, fn(R)) for t, fn in DESCRIBE_SECTIONS]
+    elif kind == "time":
+        names = [s_["name"].lower() for s_ in R["time"]["series"]]
+        title = f"How {', '.join(names[:2])}{' and more' if len(names) > 2 else ''} changed over time"
+        sections = [(t, fn(R)) for t, fn in TIME_SECTIONS]
     else:
         sections = [(t, fn(R)) for t, fn in SECTIONS]
     return Report(title=title, sections=[{"title": t, "items": items} for t, items in sections if items],
-                  records=R, verdict=None if R.get("sales") else (R.get("review") or {}).get("verdict"))
+                  records=R, verdict=(R.get("review") or {}).get("verdict") if kind == "none" else None)
 
 
 def records_of(cleaned, explored=None, featured=None, modelled=None, reviewed=None, model_missing=None,
-               drivers=None, sales=None) -> dict:
+               drivers=None, sales=None, pick=None) -> dict:
     from .clean_output import cleaning_record
     from .explore_output import exploration_record
     from .features_output import summary as features_summary
     from .model import model_record
     from .review import summary as review_summary
     R = {"intake": json.loads(json.dumps(cleaned.intake, default=str)), "cleaning": cleaning_record(cleaned)}
-    if sales is None:
-        from .sales import sales_review
-        try:
-            sales = sales_review(cleaned)
-        except Exception:                                  # a sales review that fails must not stop the report
-            sales = None
-    if sales:
-        R["sales"] = json.loads(json.dumps(sales, default=str))
     screened = getattr(getattr(featured, "cleaned", None), "screen", None) or \
         getattr(getattr(explored, "cleaned", None), "screen", None)
     if screened:
@@ -779,6 +853,19 @@ def records_of(cleaned, explored=None, featured=None, modelled=None, reviewed=No
             drivers = drivers_featured(featured)
     if drivers is not None and drivers.record:
         R["drivers"] = json.loads(json.dumps(drivers.record, default=float))
+    if pick is None:
+        if sales:                                          # the caller already made the sales review
+            pick = {"kind": "sales", "sales": sales}
+        else:
+            from .insights import choose
+            try:
+                pick = choose(cleaned, featured, drivers, explored)
+            except Exception:                              # a review that fails must not stop the report
+                pick = {"kind": "none"}
+    R["pick"] = pick.get("kind", "none")
+    for k in ("sales", "time", "outcome", "describe"):
+        if pick.get(k):
+            R[k] = json.loads(json.dumps(pick[k], default=str))
     if modelled is not None:
         R["model"] = model_record(modelled)
     if reviewed is not None:
@@ -1041,8 +1128,30 @@ def _sales_found_html(R) -> str:
     return out
 
 
+def _review_found_html(R) -> str:
+    from .outcome import _fmt as ofmt, _pct as opct
+    kind = R.get("pick")
+    if kind == "sales" or (kind is None and R.get("sales")):
+        return _sales_found_html(R)
+    out = ""
+    if kind == "outcome":
+        O = R["outcome"]
+        show = (lambda v: opct(v)) if O["kind"] == "rate" else (lambda v: ofmt(v, O.get("unit")))
+        what = f"{O['target_name']} rate" if O["kind"] == "rate" else f"Typical {O['target_name'].lower()}"
+        for g in O["groups"][:3]:
+            out += _bars([(str(r["group"]), r["value"], f"{show(r['value'])} · {r['rows']:,} rows") for r in g["rows"]],
+                         f"{what} by {g['name'].lower()}")
+    elif kind == "time":
+        from .outcome import _fmt as tfmt
+        for s_ in R["time"]["series"][:3]:
+            what = "Total" if s_["agg"] == "sum" else "Average"
+            out += _bars([(str(y["year"]) + ("" if y["full"] else " (part)"), y["value"], tfmt(y["value"], s_.get("unit")))
+                          for y in s_["yearly"]], f"{what} {s_['name'].lower()} by year")
+    return out
+
+
 CHARTS = {"What matters most": lambda R: _explained_html(R) + _groups_html(R), "Fair comparisons": _fair_html,
-          "Can it be predicted": _model_html, "Sales month by month": _sales_month_html, "What we found": _sales_found_html}
+          "Can it be predicted": _model_html, "Sales month by month": _sales_month_html, "What we found": _review_found_html}
 
 
 def _items_html(items) -> str:
@@ -1065,7 +1174,9 @@ def to_html(rep: Report) -> str:
     for s in rep.sections:
         body = _items_html(s["items"])
         chart = CHARTS.get(s["title"], lambda R: "")(R)
-        if s["title"] in (SALES_DETAILS if R.get("sales") else DETAILS):
+        kind = R.get("pick") or ("sales" if R.get("sales") else "none")
+        folded = SALES_DETAILS if kind == "sales" else REVIEW_DETAILS if kind in ("outcome", "time", "describe") else DETAILS
+        if s["title"] in folded:
             parts.append(f"<details><summary>{_e(s['title'])}</summary>{chart}{body}</details>")
             continue
         cls = ' class="answer"' if s["title"] == "The answer" else ""
@@ -1122,13 +1233,15 @@ def untraced(rep: Report) -> list[str]:
     for s in rep.sections:
         for it in s["items"]:
             text = it["text"]
+            # numbers the report itself fixes (a 95% range, within 20%, a 30-row floor) are part of the wording;
+            # taken out first, so a sourced '9' can't be matched inside '95%'
+            fixed = lambda t: re.sub(r"(95% range|within 20%|under 30 rows|R squared)", " ", t)
+            text = fixed(text)
             for src in sorted(it["sources"], key=lambda x: -len(x["shown"])):     # '30' before '3'
                 expect = _expected(rep, src)
-                if expect != src["shown"] or expect not in text:
+                if expect != src["shown"] or expect not in it["text"]:
                     bad.append(f"{s['title']}: {src} does not match the record")
-                text = text.replace(src["shown"], " ", 1)
-            # numbers the report itself fixes (a 95% range, within 20%, a 30-row floor) are part of the wording
-            text = re.sub(r"(95% range|within 20%|under 30 rows|R squared)", " ", text)
+                text = text.replace(fixed(src["shown"]), " ", 1)
             if re.search(r"\d", text):
                 bad.append(f"{s['title']}: a number with no source in: {it['text'][:120]}")
     return bad

@@ -175,7 +175,10 @@ def convert_types(out, record: dict) -> None:
         name = info["name"]
         kinds = {i["storage"] for i in infos} or {"string"}
         storage = kinds.pop() if len(kinds) == 1 else ("float" if kinds <= {"integer", "float"} else "string")
-        tokens = set() if said.get(f"missing:{name}") == "no" else set(info["missing_tokens"])
+        from .ask import missing_codes_id
+        said_no = said.get(f"missing:{name}") == "no" or \
+            said.get(missing_codes_id([t for t in info["missing_tokens"] if t != ""])) == "no"
+        tokens = set() if said_no else set(info["missing_tokens"])
         original = list(out.frame[col])
         text = [_text(v) for v in original]
         raw = list(out.raw[col]) if out.raw is not None and col in out.raw.columns else [None] * len(text)
@@ -184,7 +187,7 @@ def convert_types(out, record: dict) -> None:
         # A few words with no digits among numbers ('Call for Price' among '85 Lac') are placeholders:
         # judged without them, and if the column is numbers they mean "no value".
         # Only in a column Part 1 judged to hold amounts: elsewhere a word can be a real value.
-        words = set() if said.get(f"missing:{name}") == "no" or info["meaning"] not in NUMERIC_MEANINGS else {
+        words = set() if said_no or info["meaning"] not in NUMERIC_MEANINGS else {
             v for v in present if _placeholder(v) and parse_number(v) is None and parse_open(v) is None
             and parse_bool(v) is None                    # 'Yes'/'No' among 1/0 are answers, not placeholders
             and set(re.findall(r"[a-z]+", v.lower())) & NO_VALUE_WORDS}   # 'Call for Price', 'Price on request'
@@ -317,6 +320,28 @@ def _as_mapping(entries, rule):
     return [[t, v] for t, v in sorted(pairs.items())]
 
 
+# Names one country goes by. Only these well-known variants are merged automatically (logged as changes); a
+# different spelling of a town is left to the typo check, which asks first.
+COUNTRY_NAMES = [
+    {"us", "usa", "unitedstates", "unitedstatesofamerica", "america", "unitedstate", "unitesstates", "usofa",
+     "unitedstatesamerica", "unitedsates", "unitedstatesofamerican", "theunitedstates", "unitedstaes", "unistedstates"},
+    {"uk", "unitedkingdom", "greatbritain", "britain", "gb", "unitedkingdomofgreatbritainandnorthernireland",
+     "theunitedkingdom", "unitedkindom"},
+    {"uae", "unitedarabemirates", "theuae"},
+    {"nz", "newzealand", "aotearoa", "aotearoanewzealand", "newzealandaotearoa"},
+    {"netherlands", "thenetherlands", "holland", "nederland"},
+    {"southkorea", "korea", "republicofkorea", "korearepublicof", "skorea"},
+    {"czechia", "czechrepublic"},
+    {"russia", "russianfederation"},
+]
+_COUNTRY_KEY = {k: i for i, g in enumerate(COUNTRY_NAMES) for k in g}
+
+
+def _country_key(v):
+    k = re.sub(r"[^a-z]", "", v.casefold())
+    return _COUNTRY_KEY.get(k)
+
+
 def _tidy_text(values, original, meaning, unify, col, log):
     """Text: spaces at the ends go; in category columns, spellings that differ only in case or spacing
     become the column's most frequent spelling."""
@@ -345,4 +370,17 @@ def _tidy_text(values, original, meaning, unify, col, log):
                 log(i, col, v, best[k], "same value, different case or spacing",
                     f"{best[k]!r} is how this column usually writes it")
                 tidy[i] = best[k]
+    if unify and (meaning == "geo" or "country" in str(col).lower()):
+        seen = {}
+        for v in tidy:
+            g = None if v is None else _country_key(v)
+            if g is not None:
+                seen.setdefault(g, []).append(v)
+        best = {g: max(dict.fromkeys(vs), key=vs.count) for g, vs in seen.items() if len(set(vs)) > 1}
+        for i, v in enumerate(tidy):
+            g = None if v is None else _country_key(v)
+            if g in best and v != best[g]:
+                log(i, col, v, best[g], "same country, another name",
+                    f"{v!r} and {best[g]!r} name the same country; {best[g]!r} is how this column usually writes it")
+                tidy[i] = best[g]
     return tidy

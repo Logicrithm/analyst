@@ -35,10 +35,35 @@ def _group(D, name):
 def _top(D, n=2):
     return [e["column"] for e in D["explained"][:n]]
 
+TIDY = "https://raw.githubusercontent.com/rfordatascience/tidytuesday/master/data/{}"
+
+
+def _og(R, column):
+    """An outcome group (outcome.py) by column."""
+    return next((g for g in R["outcome"]["groups"] if g["column"] == column), None)
+
+
+def _ov(R, column, group):
+    g = _og(R, column)
+    return next((r["value"] for r in g["rows"] if r["group"] == group), None) if g else None
+
+
+def _ts(R, column):
+    return next((x for x in R["time"]["series"] if x["column"] == column), None)
+
+
+def _found(R, key, words):
+    return any(all(w.lower() in (f["title"] + " " + f["text"]).lower() for w in words) for f in R[key]["findings"])
+
+
+def _cleaned_change(R, rule):
+    return any(rule in str(g.get("rule", "")) for g in (R["cleaning"].get("changes_summary") or R["cleaning"].get("rules") or []))
+
+
 
 EXAM = {
     "diamonds": {
-        "url": SEABORN.format("diamonds"), "answers": {"goal": "What drives the price of a diamond?", "target": "price"},
+        "url": SEABORN.format("diamonds"), "model": True, "answers": {"goal": "What drives the price of a diamond?", "target": "price"},
         "facts": [
             ("carat (or its dimensions) explains price best", lambda R: _top(R["drivers"], 1)[0] in ("carat", "x", "y", "z")),
             ("colour J looks dearer than G in a raw comparison", lambda R: _effect(R["drivers"], "color", "J")["raw"] > 0),
@@ -74,14 +99,14 @@ EXAM = {
             ("the island gap is the species gap: not clear on its own", lambda R: not _effect(R["drivers"], "island", "Dream")["clear"]),
         ]},
     "tips": {
-        "url": SEABORN.format("tips"), "answers": {"goal": "What goes with the size of the tip?", "target": "tip"},
+        "url": SEABORN.format("tips"), "model": True, "answers": {"goal": "What goes with the size of the tip?", "target": "tip"},
         "facts": [
             ("the bill is named first", lambda R: _top(R["drivers"], 1)[0] == "total_bill"),
             ("with so few rows the report does not oversell the model",
              lambda R: R["review"]["verdict"] != "ready to use" or R["model"]["rule"] is not None),
         ]},
     "house_prices": {
-        "url": None, "path": ROOT / "output" / "uploads" / "house_prices.csv",
+        "url": None, "path": ROOT / "output" / "uploads" / "house_prices.csv", "model": True,
         "answers": {"goal": "What drives the price of a flat?", "target": "Amount(in rupees)"},
         "facts": [
             ("size and location are what matter", lambda R: R["drivers"]["main"] == "location"
@@ -95,6 +120,124 @@ EXAM = {
                                                                     fromlist=["x"])._leaks(R)),
             ("the model explains most of the price on unseen rows (R squared over 0.6)",
              lambda R: R["model"]["test"]["r2"]["value"] > 0.6),
+        ]},
+    # ---- batch 1 (Oct 2026): sales, churn, people, bookings, surveys, weather, time series, messy text
+    "telco_churn": {
+        "url": "https://raw.githubusercontent.com/IBM/telco-customer-churn-on-icp4d/master/data/Telco-Customer-Churn.csv",
+        "answers": {"goal": "Why do customers leave?", "target": "Churn"},
+        "facts": [
+            ("the churn rate is 26.5%", lambda R: R["pick"] == "outcome" and abs(R["outcome"]["overall"] - 0.265) < 0.002),
+            ("month-to-month contracts churn about 43%, two-year about 3%",
+             lambda R: abs(_ov(R, "contract", "Month-to-month") - 0.427) < 0.01 and _ov(R, "contract", "Two year") < 0.04),
+            ("new customers (first months) churn most", lambda R: _og(R, "tenure")["rows"][0]["value"] > 0.45),
+            ("the first thing to look at is month-to-month customers",
+             lambda R: "Month-to-month" in R["outcome"]["actions"][0]["title"]),
+            ("the 11 blank total charges are read as empty, not text", lambda R: R["outcome"]["known"] == 7043),
+        ]},
+    "hr_attrition": {
+        "url": "https://raw.githubusercontent.com/IBM/employee-attrition-aif360/master/data/emp_attrition.csv",
+        "answers": {"goal": "Why do employees leave?", "target": "Attrition"},
+        "facts": [
+            ("16.1% of employees left", lambda R: abs(R["outcome"]["overall"] - 0.161) < 0.002),
+            ("overtime: about 31% left against 10%", lambda R: abs(_ov(R, "overtime", "yes") - 0.305) < 0.01),
+            ("columns with one value (EmployeeCount, Over18, StandardHours) are noticed as saying nothing",
+             lambda R: {"employeecount", "over18", "standardhours"} <= {r["column"] for r in R["drivers"]["redundant"] if r.get("constant")}),
+            ("no column is wrongly 'said by' another just because it barely varies",
+             lambda R: not any(r.get("said_by") == "percentsalaryhike" and r["column"] in ("over18", "employeecount")
+                               for r in R["drivers"]["redundant"])),
+        ]},
+    "hotels": {
+        "url": TIDY.format("2020/2020-02-11/hotels.csv"),
+        "answers": {"goal": "What drives booking cancellations?", "target": "is_canceled"},
+        "facts": [
+            ("37% of bookings were cancelled", lambda R: abs(R["outcome"]["overall"] - 0.370) < 0.005),
+            ("reservation_status is left out: it records the cancellation itself",
+             lambda R: "reservation_status" in {x["column"] for x in R["outcome"]["leaks"]}),
+            ("non-refundable deposits are almost all cancelled (a known quirk worth checking)",
+             lambda R: (_ov(R, "deposit_type", "Non Refund") or 0) > 0.95),
+        ]},
+    "salary_survey": {
+        "url": TIDY.format("2021/2021-05-18/survey.csv"),
+        "answers": {"goal": "What decides salary?", "target": "annual_salary"},
+        "facts": [
+            ("salaries in several currencies are not mixed: only USD is compared",
+             lambda R: R["outcome"]["currency"]["kept"] == "USD" and R["outcome"]["unit"] == "USD"),
+            ("the typical US salary is about $79k", lambda R: abs(R["outcome"]["overall"] - 79000) < 2500),
+            ("'US', 'USA' and 'United States' are one country", lambda R: not any(
+                r["group"] in ("US", "USA", "U.S.") for g in R["outcome"]["groups"] if g["column"] == "country" for r in g["rows"])),
+        ]},
+    "coffee_survey": {
+        "url": TIDY.format("2024/2024-05-14/coffee_survey.csv"),
+        "answers": {"goal": "What coffee do people like most?", "target": "none"},
+        "facts": [
+            ("a survey with nothing chosen is described", lambda R: R["pick"] == "describe"),
+            ("of the four tasted coffees, D is liked most on average", lambda R: _found(R, "describe", ["preference", "D scores highest"])),
+            ("pourover is the most common favourite drink", lambda R: _found(R, "describe", ["Favorite", "Pourover"])),
+            ("'NA' answers are read as empty, not as an answer", lambda R: not _found(R, "describe", ["NA with NA"])),
+        ]},
+    "chocolate": {
+        "url": TIDY.format("2022/2022-01-18/chocolate.csv"),
+        "answers": {"goal": "What makes a chocolate bar rated higher?", "target": "rating"},
+        "facts": [
+            ("cocoa written as '76%' is read as a number", lambda R: _og(R, "cocoa_percent") is not None),
+            ("very dark bars (80%+) are rated lower", lambda R: _og(R, "cocoa_percent")["low"]["group"].startswith("80")),
+            ("ratings on 0.25 steps are compared by their average", lambda R: R["outcome"]["stat"] == "average"),
+        ]},
+    "seattle_weather": {
+        "url": "https://raw.githubusercontent.com/vega/vega-datasets/main/data/seattle-weather.csv",
+        "answers": {"goal": "How does the weather change through the year?", "target": "none"},
+        "facts": [
+            ("daily rows are read as a time series", lambda R: R["pick"] == "time" and R["time"]["grain"] == "day"),
+            ("July and August are the warmest months", lambda R: {"July", "August"} <= set(_ts(R, "temp_max")["season"]["top"])),
+            ("rain falls mostly in the winter months", lambda R: _ts(R, "precipitation")["season"]["high"] in ("November", "December", "March", "January")),
+            ("four years are too few to call a rainfall trend", lambda R: _found(R, "time", ["precipitation", "no clear direction"])),
+        ]},
+    "flights": {
+        "url": SEABORN.format("flights"),
+        "answers": {"goal": "How have passenger numbers grown?", "target": "passengers"},
+        "facts": [
+            ("year and month in two columns are read as one date", lambda R: R["pick"] == "time" and R["time"]["grain"] == "month"),
+            ("passengers grew about 3.8 times from 1949 to 1960", lambda R: abs(_ts(R, "passengers")["growth"]["times"] - 3.76) < 0.02),
+            ("July and August are the busiest months", lambda R: {"July", "August"} <= set(_ts(R, "passengers")["season"]["top"])),
+        ]},
+    "taxis": {
+        "url": SEABORN.format("taxis"),
+        "answers": {"goal": "What decides how much people tip?", "target": "tip"},
+        "facts": [
+            ("a taxi trip list is not taken for a sales ledger", lambda R: R["pick"] == "outcome"),
+            ("the total is left out: it contains the tip", lambda R: "total" in {x["column"] for x in R["outcome"]["leaks"]}),
+            ("cash tips read 0 because they are not recorded, and that is said",
+             lambda R: _og(R, "payment") is not None and _og(R, "payment").get("not_recorded") == "cash"),
+        ]},
+    "iowa_electricity": {
+        "url": "https://raw.githubusercontent.com/vega/vega-datasets/main/data/iowa-electricity.csv",
+        "answers": {"goal": "How has the mix of electricity sources changed?", "target": "net_generation"},
+        "facts": [
+            ("renewables went from 3.5% to 38.8% of generation", lambda R: any(
+                r["kind"] == "Renewables" and abs(r["first"] - 0.035) < 0.002 and abs(r["last"] - 0.388) < 0.002
+                for r in _ts(R, "net_generation")["mix"]["rows"])),
+        ]},
+    "online_retail": {
+        "url": None, "path": ROOT / "output" / "uploads" / "online_retail_II.xlsx",
+        "answers": {"goal": "How have prices changed over time?", "target": "none"},
+        "facts": [
+            ("cancellation invoices (C536379) are kept, not emptied", lambda R: R["sales"]["returns"]["lines"] > 9000),
+            ("prices of the same product did not change for most products", lambda R: R["sales"]["price"]["same"] > 0.6),
+            ("September to November are the busiest months", lambda R: R["sales"]["season"]["top3"] == ["September", "October", "November"]),
+            ("the United Kingdom is about 85% of sales", lambda R: abs(R["sales"]["regions"]["top"][0]["share"] - 0.85) < 0.01),
+            ("the mistyped 80,995-item order is caught", lambda R: R["sales"]["mistakes"][0]["units"] == 80995),
+            ("with one year, growth is not claimed", lambda R: R["sales"]["compare"]["kind"] == "half"
+             and R["sales"]["findings"][0]["title"].startswith("Only one year")),
+        ]},
+    "superstore": {
+        "url": None, "path": ROOT / "output" / "uploads" / "superstore_train.csv",
+        "answers": {"goal": "How are sales doing?", "target": "none"},
+        "facts": [
+            ("total sales are $2.26M", lambda R: abs(R["sales"]["totals"]["sales"] - 2261536.78) < 1),
+            ("2018 grew 20.3% on 2017", lambda R: abs(R["sales"]["change"]["sales"] - 0.203) < 0.002),
+            ("the busiest months are September, November and December", lambda R: R["sales"]["season"]["top3"] == ["September", "November", "December"]),
+            ("the best seller is a product, never a customer's name", lambda R: R["sales"]["products"]["top"][0]["name"].startswith("Canon")),
+            ("places are compared by state (country is one value)", lambda R: R["sales"]["regions"]["column"] == "state"),
         ]},
 }
 
@@ -114,6 +257,19 @@ def fetch(name, spec) -> Path | None:
     return path
 
 
+def analysis(path, answers):
+    """What the Studio shows: the analysis and its report, no model."""
+    from analyst.clean import clean
+    from analyst.explore import explore_cleaned
+    from analyst.features import features_cleaned
+    from analyst.report import build_report, records_of
+    cleaned = clean(path, answers=answers)
+    explored = explore_cleaned(cleaned)
+    target = answers.get("target")
+    featured = features_cleaned(cleaned) if target and target != "none" else None
+    return build_report(records_of(cleaned, explored, featured))
+
+
 def run(names) -> int:
     from analyst.report import report, untraced
     passed = total = 0
@@ -124,7 +280,8 @@ def run(names) -> int:
             print(f"{name}: skipped (no file)")
             continue
         start = time.time()
-        rep = report(path, answers={**spec["answers"], "pii": "keep"})
+        rep = report(path, answers={**spec["answers"], "pii": "keep"}) if spec.get("model") else \
+            analysis(path, {**spec["answers"], "pii": "keep"})
         R = rep.records
         bad = untraced(rep)
         print(f"{name} ({time.time() - start:.0f}s)")

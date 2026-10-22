@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 
 import numpy as np
 import pandas as pd
@@ -79,7 +80,28 @@ def screen(cleaned):
     cols = [c for c in frame.columns if str(frame[c].dtype) in ("Int64", "Float64", "float64", "int64")
             and (means.get(c) in NUMERIC_MEANINGS or c == target)]
     rules, out = [], np.zeros(len(frame), dtype=bool)
-    units = cleaned.units or {}
+    units = dict(cleaned.units or {})
+    # Amounts in several currencies (a salary survey in USD, CAD, GBP...) can't be compared or averaged without
+    # exchange rates: only the main currency's rows are analysed, and the record says how many were left.
+    currency = None
+    if target is not None and (means.get(target) in ("currency", "measure") or target in cols):
+        cur_col = next((c for c in frame.columns if c != target and "currency" in str(c).lower()
+                        and frame[c].nunique(dropna=True) >= 2), None)
+        if cur_col is not None:
+            vc = frame[cur_col].astype(str).str.strip().value_counts(normalize=True)
+            if vc.iloc[0] >= 0.5:
+                main_cur = vc.index[0]
+                mask = (frame[cur_col].astype(str).str.strip() != main_cur).to_numpy()
+                currency = {"column": cur_col, "kept": str(main_cur), "share": float(vc.iloc[0]),
+                            "kinds": int(len(vc)), "left_out": int(mask.sum()),
+                            "others": [str(k) for k in vc.index[1:6]]}
+                rules.append({"kind": "currency", "column": target, "rows": int(mask.sum()),
+                              "why": f"{target} is in {len(vc)} currencies ({cur_col}); only {main_cur} rows are "
+                                     f"compared, since amounts in different currencies can't be compared",
+                              "examples": [str(k) for k in vc.index[1:6]]})
+                out |= mask
+                if re.fullmatch(r"[A-Z]{3}", str(main_cur)):
+                    units[target] = str(main_cur)
 
     def add(kind, column, mask, why, values, unit):
         n = int(mask.sum())
@@ -95,7 +117,7 @@ def screen(cleaned):
         out[np.asarray(mask)] = True
 
     for c in cols:
-        x = _positive(frame[c])
+        x = _positive(frame[c]).where(~out)
         bounds = _bounds(x)
         if bounds is None:
             continue
@@ -134,7 +156,10 @@ def screen(cleaned):
     new.origin = [cleaned.origin[i] for i in keep] if cleaned.origin else []
     if cleaned.raw is not None:
         new.raw = cleaned.raw.reset_index(drop=True).iloc[keep].reset_index(drop=True)
+    new.units = units
     new.screen = {"rows_before": int(len(frame)), "rows_after": int(len(keep)), "left_out": int(out.sum()),
+                  "currency": currency,
+                  "impossible": int(out.sum()) - (currency["left_out"] if currency else 0),
                   "rules": rules, "notes": notes, "pairs": list(_two_definitions.pairs), "factor": FACTOR, "tail": TAIL,
                   "left_out_origin": [int(cleaned.origin[i]) if cleaned.origin else int(i) for i in np.flatnonzero(out)]}
     new._screened = None

@@ -70,7 +70,7 @@ input[type=text]:focus, select:focus { border-color: var(--accent); box-shadow: 
 .landing { max-width: 980px; margin: 0 auto; padding: 56px 24px 80px; }
 .hero { text-align: center; margin-bottom: 28px; }
 .hero h1 { font-size: 30px; font-weight: 700; letter-spacing: -.3px; }
-.lead { color: var(--muted); font-size: 16px; max-width: 640px; margin: 12px auto 0; }
+p.lead { color: var(--muted); font-size: 16px; max-width: 640px; margin: 12px auto 0; }
 .dropzone { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 38px 20px;
   border: 2px dashed var(--accent-line); border-radius: 16px; background: var(--surface); cursor: pointer;
   color: var(--accent); transition: background .15s, border-color .15s; }

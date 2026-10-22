@@ -86,7 +86,8 @@ def test_classes_get_yes_no_and_unequal_classes_are_handled():
     assert m.test["balanced_accuracy"]["value"] > 0.6                 # not just 'always no'
 
 
-def test_a_near_copy_that_slips_past_part_4_is_flagged_here(tmp_path):
+def test_a_near_copy_of_the_outcome_is_caught(tmp_path):
+    """A column that is the outcome plus a little noise: Part 4 holds it out (the outcome plus other amounts check)."""
     rng = np.random.default_rng(4)
     x = rng.normal(size=500)
     y = 5 * x + 1 + rng.normal(0, 1, 500)
@@ -94,9 +95,8 @@ def test_a_near_copy_that_slips_past_part_4_is_flagged_here(tmp_path):
     path = tmp_path / "near.csv"
     pd.DataFrame({"x": x.round(5), "near_copy": near.round(5), "y": y.round(5)}).to_csv(path, index=False)
     f = features(path, answers={"goal": "Predict y", "target": "y", "analysis_type": "predictive", "pii": "keep"})
-    assert {q["column"]: q["use"] for q in f.plan}["near_copy"] == "feature"
-    m = model_featured(f)
-    assert m.test["r2"]["value"] > 0.99 and m.leak and any("leak" in n.lower() for n in m.notes)
+    item = next(q for q in f.plan if q["column"] == "near_copy")
+    assert item["use"] == "left out" and "leak" in item["why"]
 
 
 

@@ -643,7 +643,7 @@ function refreshNav() {
     b.classList.toggle("on", b.dataset.view === S.view);
     b.classList.toggle("done", !!done[b.dataset.view]);
   });
-  const simple = Object.keys(done).filter((k) => !["findings", "features", "model", "review"].includes(k));
+  const simple = Object.keys(done).filter((k) => !["findings", "features", "model", "review"].includes(k));   // the steps you go through
   const total = simple.length, count = simple.filter((k) => done[k]).length;
   $("progText").textContent = `${count} of ${total}`;
   $("progBar").style.width = `${(100 * count / total).toFixed(1)}%`;
@@ -656,16 +656,19 @@ function refreshNav() {
   $("stepCleaning").textContent = pending ? `${pending} need${pending === 1 ? "s" : ""} your decision`
     : d.fixes.total ? `${n(d.fixes.total)} values fixed` : tidied ? "Table tidied" : "Nothing to fix";
   $("stepFindings").textContent = d.explore ? `${plural(d.explore.reported, "clear finding", "clear findings")}` : "What goes with what";
-  $("stepFeatures").textContent = d.features ? `${n(d.features.features)} features` : "Ready for a model";
-  $("stepModel").textContent = d.model && !d.model.error ? (d.model.task === "regression" ? `miss ${fmtNum(d.model.test.mae.value, d.model.unit)}` : `${pct(d.model.test.balanced_accuracy.value)} right`) : "Learn to predict";
-  $("stepReview").textContent = d.review && !d.review.error ? cap(d.review.verdict) : "Can you trust it?";
+  const put = (id, text) => { const e = $(id); if (e) e.textContent = text; };
+  put("stepFeatures", d.features ? `${n(d.features.features)} features` : "Ready for a model");
+  put("stepModel", d.model && !d.model.error ? (d.model.task === "regression" ? `miss ${fmtNum(d.model.test.mae.value, d.model.unit)}` : `${pct(d.model.test.balanced_accuracy.value)} right`) : "Learn to predict");
+  put("stepReview", d.review && !d.review.error ? cap(d.review.verdict) : "Can you trust it?");
   $("stepReport").textContent = d.report ? "Ready to read" : "One document";
   const ins = d.insights;
-  $("stepInsights").textContent = ins ? (ins.kind === "sales" ? `${plural(ins.sales.findings.length, "finding", "findings")} to explore` : ins.kind === "drivers" ? `What moves ${words(ins.drivers.target)}` : "Choose a column first") : "The answer, in plain words";
+  const insWord = ins && ins[ins.kind] && ins[ins.kind].findings ? `${plural(ins[ins.kind].findings.length, "finding", "findings")} to explore` : "Choose a column first";
+  $("stepInsights").textContent = ins ? insWord : "The answer, in plain words";
   const adv = $("advanced");
-  if (adv && ["findings", "features", "model", "review"].includes(S.view)) adv.open = true;
+  if (adv && ["findings"].includes(S.view)) adv.open = true;
   const ids = { insights: "stepInsights", explored: "stepFindings", featured: "stepFeatures", modelled: "stepModel", reviewed: "stepReview", report: "stepReport" };
   for (const [step, id] of Object.entries(ids)) {
+    if (!$(id)) continue;
     const st = stepState(step), b = $(id).closest(".step");
     if (b) b.classList.toggle("working", st === "running");
     if (d[STEP_PART[step]]) continue;
@@ -679,10 +682,10 @@ function go(view) { S.view = view; render(); window.scrollTo({ top: 0 }); }
 // The steps in order: [view, group, the next step's button label]. The sidebar's icons are reused in page heads.
 const ORDER = [["overview", "Your file", "See the insights"], ["insights", "Results", "Read the report"],
   ["columns", "Your file", "Answer questions"], ["questions", "Check the cleaning", "See the cleaning"], ["cleaning", "Check the cleaning", "See the insights"],
-  ["findings", "Advanced", "Make features"], ["features", "Advanced", "Train a model"], ["model", "Advanced", "Review it"],
+  ["findings", "More detail", "Read the report"], ["features", "Advanced", "Train a model"], ["model", "Advanced", "Review it"],
   ["review", "Advanced", "Read the report"], ["report", "Results", "Get the files"], ["download", "Share", null], ["feedback", "Share", null]];
 const NEXT_VIEW = { overview: "insights", insights: "report", columns: "questions", questions: "cleaning", cleaning: "insights",
-  findings: "features", features: "model", model: "review", review: "report", report: "download" };
+  findings: "report", features: "model", model: "review", review: "report", report: "download" };
 
 function pageHead(title, sub, ...right) {
   const at = ORDER.findIndex(([v]) => v === S.view);
@@ -946,9 +949,9 @@ function startCard(d) {
   d.columns.forEach((c) => { (Array.isArray(c.source) ? c.source : [c.source]).forEach((src) => { meaningOf[src] = c.meaning; }); });
   // Not answered yet: a money column is the usual thing to explain, over a label whose name only sounds like
   // an outcome ('Status' in a list of flats). The data's own suggestions stay listed under the box.
-  const money = qTarget.options.find((o) => meaningOf[o] === "currency");
-  const current = S.answers.target ?? (qTarget.confirmed ? qTarget.answer : null)
-    ?? (money && meaningOf[qTarget.answer] !== "currency" ? money : qTarget.answer) ?? "none";
+  // Nothing is picked for you: a guessed column (a 'Status' that only sounds like an outcome) leads the whole
+  // analysis astray. The data's suggestions are one click away under the box.
+  const current = S.answers.target ?? (qTarget.confirmed ? qTarget.answer : null) ?? "none";
   const rank = (o) => o === "none" ? 9 : meaningOf[o] === "currency" ? 0 : ["measure", "count"].includes(meaningOf[o]) ? 1 : 2;
   const opts = [...qTarget.options].sort((a, b) => rank(a) - rank(b));
   const target = el("select", { class: "big-input", id: "startTarget" },
@@ -965,7 +968,12 @@ function startCard(d) {
     ideasRow.length ? el("div", { class: "quick" }, el("span", { class: "muted small", text: "Or pick one:" }),
       ideasRow.map((a) => el("button", { class: "chipbtn", text: a, onclick: () => { goal.value = a; } }))) : null,
     el("label", { class: "start-field" }, el("span", { text: "Which column matters most to you?" }), target),
-    suggested ? el("span", { class: "muted small", text: "The data suggests: " + suggested }) : null,
+    (d.table.targets || []).length ? el("div", { class: "quick" }, el("span", { class: "muted small", text: "Suggested by the data:" }),
+      d.table.targets.slice(0, 4).map((t) => {
+        const key = (v) => String(v).toLowerCase().replace(/[^a-z0-9]/g, "");
+        const opt = qTarget.options.find((o) => key(o) === key(t)) || t;
+        return el("button", { class: "chipbtn", text: opt, onclick: () => { target.value = opt; } });
+      })) : null,
     el("div", { class: "start-actions" },
       el("button", { class: "btn", text: "Start the analysis", onclick: () => {
         S.editStart = false;
@@ -1370,6 +1378,7 @@ function plainQuestion(x) {
 // Why the question is asked, in everyday words.
 function plainWhy(x) {
   if (x.id === "analysis_type") return "My suggestion comes from the words in your goal.";
+  if (x.id === "goal") return "Your question decides which findings come first.";
   if (x.id === "population") return "If it's only part, the results describe that part; they may not hold for everyone.";
   if (x.id === "duplicates") return /except/.test(x.question || "") ? "Every column matches except the row number, so these are most likely the same record saved twice. Look at the examples below."
     : "There's no ID column, so two identical rows could be two real, identical records, or one row saved twice. Look at the examples below.";

@@ -83,7 +83,34 @@ def profile_columns(res) -> list[ColumnInfo]:
         except Exception as exc:  # one odd column must not stop the others; say what happened
             out.append(ColumnInfo(name=str(name), storage="string", n_values=len(res.frame),
                                   evidence=[f"could not be profiled ({type(exc).__name__}: {exc}); kept as text"]))
+    _file_missing_codes(res, out)
     return out
+
+
+FILE_MISSING = ("NA", "N/A", "#N/A", "NULL", "null", "None")
+
+
+def _file_missing_codes(res, infos) -> None:
+    """A word the whole file writes for 'no answer' (R and SQL exports write NA or NULL in every column): when it
+    turns up in MIN_COLUMNS or more columns, it is a missing code in each of them, text columns too."""
+    by_name = {i.name: i for i in infos}
+    for tok in FILE_MISSING:
+        hits = {}
+        for name in res.frame.columns:
+            n = int((res.frame[name].astype("string").str.strip() == tok).sum())
+            if n:
+                hits[str(name)] = n
+        if len(hits) < 3:
+            continue
+        for name, n in hits.items():
+            info = by_name.get(name)
+            if info is None or tok in info.missing_tokens:
+                continue
+            info.missing_tokens = sorted(set(info.missing_tokens) | {tok})
+            info.n_missing += n
+            info.n_distinct = max(0, info.n_distinct - 1)
+            info.flags.add("missing_sentinel")
+            info.evidence.append(f"'{tok}' is how this file writes 'no answer' ({len(hits)} columns use it)")
 
 
 # ---------- one column ----------

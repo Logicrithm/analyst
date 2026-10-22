@@ -53,12 +53,13 @@ def test_a_number_that_is_not_in_the_record_is_caught(weak):
     assert rp.untraced(weak) == []
 
 
-def test_every_caution_is_in_the_answer(weak, noise):
+def test_every_caution_about_the_model_is_in_its_section(weak, noise):
+    """The analysis leads; when a model was made (the command line), its checks sit in 'Can you trust it'."""
     for rep in (weak, noise):
         flagged = [c["title"] for c in rep.records["review"]["checks"] if c["level"] in ("caution", "problem")]
-        first = " ".join(it["text"] for it in _items(rep, "The answer"))
-        assert flagged and all(t in first for t in flagged)
-    assert "not clearly better than guessing" in " ".join(it["text"] for it in _items(noise, "The answer"))
+        trust = " ".join(it["text"] for it in _items(rep, "Can you trust it"))
+        assert flagged and all(t in trust for t in flagged)
+        assert rep.sections[0]["title"] == "The answer" and rep.verdict is None
 
 
 def test_no_cause_words_in_claims_outside_an_experiment(weak, noise):
@@ -78,8 +79,8 @@ def test_a_randomised_experiment_may_say_caused():
 def test_without_an_outcome_the_report_says_so():
     rep = rp.report(ROOT / "testdata" / "clean" / "files" / "c04_categories.csv", answers={})
     titles = [s["title"] for s in rep.sections]
-    assert "Can you trust it" not in titles and rep.verdict is None
-    assert "No outcome was chosen" in _items(rep, "Can it be predicted")[0]["text"] and rp.untraced(rep) == []
+    assert "Can you trust it" not in titles and "Can it be predicted" not in titles and rep.verdict is None
+    assert titles[0] == "The answer" and rp.untraced(rep) == []
 
 
 def test_one_offline_html_file_and_markdown(weak, tmp_path):
@@ -88,7 +89,7 @@ def test_one_offline_html_file_and_markdown(weak, tmp_path):
     assert not re.search(r'(src|href)\s*=\s*"(https?:)?//', page) and "<script" not in page
     for s in weak.sections:
         assert s["title"] in page and f"## {s['title']}" in md_path.read_text(encoding="utf-8")
-    assert "Use with care" in page and "Kochi" in page
+    assert "Kochi" in page
 
 
 def test_the_report_command_writes_both_files(tmp_path, capsys):
@@ -98,7 +99,7 @@ def test_the_report_command_writes_both_files(tmp_path, capsys):
     code = main(["report", str(ROOT / "testdata" / "review" / "files" / "r09_few_rows.csv"), "--answers", str(answers),
                  "--out", str(tmp_path / "out")])
     said = capsys.readouterr().out
-    assert code == 0 and "Can you trust it: use with care" in said
+    assert code == 0 and "Your question: Predict y" in said
     assert len(list((tmp_path / "out").rglob("report.html"))) == 1 and len(list((tmp_path / "out").rglob("report.md"))) == 1
 
 
