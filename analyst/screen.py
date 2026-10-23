@@ -59,6 +59,46 @@ def _bounds(x: pd.Series):
     return min(med / FACTOR, q01 / (2 * TAIL)), max(med * FACTOR, q99 * TAIL)
 
 
+GAP = 3.0                # a far value is a mistake only when it stands apart: GAP times the nearest kept value
+
+
+def _isolated(x: pd.Series, bounds, hard=None) -> np.ndarray:
+    """Values outside the bounds that also stand apart from the rest. A long smooth tail (piece counts of 6,443,
+    8,671, 15,221) is the column's nature; a broken value (an extra zero, a wrong unit) sits alone, far off."""
+    v = x.to_numpy(dtype=float)
+    lo, hi = bounds
+    mask = np.zeros(len(v), dtype=bool)
+    high, low = v > hi, v < lo
+    inside = v[~np.isnan(v) & ~high & ~low]
+    if not len(inside):
+        return mask
+    if high.any():
+        tail = np.sort(v[high])
+        edge = inside.max()                            # walk up the tail: the first big jump starts the mistakes
+        steps = np.concatenate([[edge], tail])
+        jump = np.flatnonzero(steps[1:] >= GAP * steps[:-1])
+        if len(jump):
+            mask |= v >= tail[jump[0]]
+    if low.any():
+        tail = np.sort(v[low])[::-1]
+        edge = inside.min()
+        steps = np.concatenate([[edge], tail])
+        jump = np.flatnonzero(steps[1:] * GAP <= steps[:-1])
+        if len(jump):
+            mask |= v <= tail[jump[0]]
+    if hard is not None:                               # so far out that no tail explains it: out regardless
+        mask |= (v > hard[1]) | (v < hard[0])
+    return mask
+
+
+def _hard(x: pd.Series):
+    v = x.dropna()
+    if len(v) < MIN_VALUES:
+        return None
+    med, q01, q99 = float(v.median()), float(v.quantile(0.01)), float(v.quantile(0.99))
+    return min(med / (FACTOR * 10), q01 / (8 * TAIL)), max(med * FACTOR * 10, q99 * TAIL * 4)
+
+
 def _fmt(v, unit):
     if unit == "INR":
         return f"₹{v / 1e7:,.2f} Cr" if v >= 1e7 else f"₹{v / 1e5:,.2f} L" if v >= 1e5 else f"₹{v:,.0f}"
@@ -121,7 +161,7 @@ def screen(cleaned):
         bounds = _bounds(x)
         if bounds is None:
             continue
-        mask = ((x < bounds[0]) | (x > bounds[1])).fillna(False).to_numpy()
+        mask = _isolated(x, bounds, _hard(x))
         u = units.get(c)
         add("extreme", c, mask, f"{c} below {_fmt(bounds[0], u)} or above {_fmt(bounds[1], u)}", x.to_numpy(), u)
 
@@ -141,7 +181,7 @@ def screen(cleaned):
             bounds = _bounds(rate)
             if bounds is None:
                 continue
-            mask = ((rate < bounds[0]) | (rate > bounds[1])).fillna(False).to_numpy() & ~out
+            mask = _isolated(rate, bounds, _hard(rate)) & ~out
             tu = units.get(target)
             per = f"{target} per {c}"
             add("rate", per, mask, f"{per} below {_fmt(bounds[0], tu)} or above {_fmt(bounds[1], tu)}",

@@ -639,16 +639,31 @@ function reviewInsights(I) {
   if (I.kind === "outcome") {
     title = `What goes with ${R.target_name.toLowerCase()}`;
     sub = `${n(R.known)} rows${R.currency ? ` · only ${R.currency.kept} amounts (${pct(R.currency.share)} of rows)` : ""}`;
-    figs = R.kind === "rate" ? [[pct(R.overall), `${R.target_name} rate`], [n(R.count), `with ${R.target_name.toLowerCase()} = ${R.yes}`], [n(R.known), "rows"]]
+    figs = R.kind === "classes" ? [[R.classes[0].kind, `most common (${pct(R.classes[0].share)})`],
+        [String(R.classes.length), `kinds of ${R.target_name.toLowerCase()}`], [n(R.known), "rows"]]
+      : R.kind === "rate" ? [[pct(R.overall), `${R.target_name} rate`], [n(R.count), `with ${R.target_name.toLowerCase()} = ${R.yes}`], [n(R.known), "rows"]]
       : [[fmtNum(R.overall, R.unit), `${R.stat === "average" ? "Average" : "Typical"} ${R.target_name.toLowerCase()}`],
          [`${fmtNum(R.q25, R.unit)} – ${fmtNum(R.q75, R.unit)}`, "the middle half"], [n(R.known), "rows"]];
   } else if (I.kind === "time") {
     const names = R.series.map((x) => x.name.toLowerCase());
     title = `How ${names.slice(0, 2).join(" and ")}${names.length > 2 ? " and more" : ""} changed`;
-    sub = `${niceDay(R.first)} to ${niceDay(R.last)} · one row per ${R.grain}${R.note ? " · " + R.note : ""}`;
-    const g = (R.series[0] || {}).growth;
-    figs = [[String(R.full_years.length), "full years"], ...(g && g.times ? [[`${g.times.toFixed(2)}×`, `${R.series[0].name.toLowerCase()}, ${g.from_year} to ${g.to_year}`]] : []),
-      [n(S.data.table.rows), "rows"]];
+    if (R.panel) {
+      // one row per place per period: the places, the main number, the span
+      const one = { countries: "country", states: "state" }[R.things] || R.entity_name.toLowerCase();
+      const s0 = R.series[0] || {}, last = (s0.by_period || []).slice(-1)[0];
+      const base = (s0.name || "").replace(/^(total|cumulative)\s+/i, "").toLowerCase();
+      sub = `${niceDay(R.first)} to ${niceDay(R.last)} · one row per ${one} per ${R.grain}`;
+      figs = [[n(R.entities), R.things],
+        ...(s0.running ? [[n(Math.round(s0.total)), `${base} by ${niceDay(R.last)}`]]
+          : last ? [[fmtNum(last.value, s0.unit), `${s0.agg === "median" ? "middle " + one : "total"}, ${last.period}`]] : []),
+        [n(S.data.table.rows), "rows"]];
+    } else {
+      sub = `${niceDay(R.first)} to ${niceDay(R.last)} · one row per ${R.grain}${R.note ? " · " + R.note : ""}`;
+      const g = (R.series[0] || {}).growth;
+      figs = [...(R.full_years.length ? [[String(R.full_years.length), "full years"]] : []),
+        ...(g && g.times ? [[`${g.times.toFixed(2)}×`, `${R.series[0].name.toLowerCase()}, ${g.from_year} to ${g.to_year}`]] : []),
+        [n(S.data.table.rows), "rows"]];
+    }
   } else {
     title = "What is in this file";
     sub = `${n(R.rows)} rows · nothing chosen to explain, so the file is described`;

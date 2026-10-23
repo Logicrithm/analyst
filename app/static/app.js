@@ -89,6 +89,9 @@ const RULE = {   // a change rule -> a sentence
   "open-ended value": (g) => `kept ${n(g.count)} open-ended values like “> 10” as their bound — flagged, as the real number is unknown`,
   "spaces": (g) => `removed extra spaces in ${n(g.count)} values`,
   "same value, different case or spacing": (g) => `made ${n(g.count)} spellings consistent`,
+  "same value, written differently": (g) => `${n(g.count)} values written another way made one (${g.examples && g.examples[0] ? `“${g.examples[0].before}” → “${g.examples[0].after}”` : "same letters"})`,
+  "same name, another form": (g) => `${n(g.count)} names in another form made one (${g.examples && g.examples[0] ? `“${g.examples[0].before}” → “${g.examples[0].after}”` : "e.g. UK → United Kingdom"})`,
+  "text encoding repaired": (g) => `${n(g.count)} texts with damaged letters repaired`,
   "doubled apostrophe": (g) => `fixed ${n(g.count)} doubled apostrophes`,
   "typo (confirmed)": (g) => `fixed ${n(g.count)} spelling mistakes you approved`,
   "entity_conflict (confirmed)": (g) => `corrected ${n(g.count)} values that disagreed with the rest of the table (you approved)`,
@@ -925,8 +928,8 @@ function areaChart(tr) {
 function attentionItems(d, attn) {
   const items = [];
   for (const x of d.decisions.filter((x) => !(x.id in S.answers))) {
-    items.push({ ic: "alert", tone: "warn", t: `${q(x.column || "a column")}: ${plural(x.count || 0, "value", "values")} to decide`,
-      s: x.question, btn: "Decide", go: () => go("cleaning") });
+    const [title, sub] = decisionTitle(x);
+    items.push({ ic: "alert", tone: "warn", t: title, s: sub, btn: "Decide", go: () => go("cleaning") });
   }
   const open = d.questions.filter((x) => !(x.id in S.answers) && !x.confirmed).length;
   if (open) items.push({ ic: "info", tone: "accent", t: plural(open, "question to answer", "questions to answer"),
@@ -1419,7 +1422,7 @@ function saveAnswersFile() {
 const FIX_KIND = {
   read: ["Read properly", "text turned into real numbers, dates or yes/no"],
   emptied: ["Emptied", "values that couldn't be read, or can't be true"],
-  tidy: ["Tidied", "spaces, capitals or apostrophes made consistent"],
+  tidy: ["Tidied", "one thing written several ways made one (USA / U.S. / United States), spaces, capitals"],
   corrected: ["Corrected", "mistakes you approved"],
   missing: ["Marked as missing", "codes like -99 or NA that mean “no value”"],
 };
@@ -1427,7 +1430,8 @@ function kindOf(rule) {
   if (rule === "missing-value code") return "missing";
   if (rule === "unreadable" || rule.startsWith("impossible")) return "emptied";
   if (rule.endsWith("(confirmed)")) return "corrected";
-  if (rule === "spaces" || rule.startsWith("same value") || rule === "doubled apostrophe") return "tidy";
+  if (rule === "spaces" || rule.startsWith("same value") || rule.startsWith("same name") || rule === "doubled apostrophe"
+      || rule === "text encoding repaired") return "tidy";
   return "read";
 }
 const fixSentence = (g) => RULE[g.rule] ? RULE[g.rule](g) : `${g.rule} (${n(g.count)})`;
@@ -1493,13 +1497,19 @@ function decisionTitle(x) {
   const k = x.count || (x.examples || []).length || 1, col = q(x.column || "");
   if (x.id.startsWith("typo:")) {
     const e = (x.examples || [])[0];
-    return ["Fix a likely misspelling", e ? `Change ${q(e.before)} to ${q(e.after)} in ${col}` : `In ${col}`];
+    return [e ? `${q(e.before)} looks like a misspelling of ${q(e.after)}` : "Fix a likely misspelling",
+      `In ${col}, ${plural(k, "row", "rows")}. Yes changes ${plural(k, "it", "them")}; no keeps the file's spelling.`];
+  }
+  if (x.id.startsWith("short:")) {
+    const e = (x.examples || [])[0];
+    return [e ? `Is ${q(e.before)} short for ${q(e.after)}?` : "A short form of another value?",
+      `In ${col}: its letters are the first letters of the longer name, and both appear. Yes makes them one value.`];
   }
   if (x.id.startsWith("typos:")) return [`Fix ${plural(k, "likely misspelling", "likely misspellings")}`, `Rare spellings in ${col} that look like slips of common ones`];
   if (x.id.startsWith("impossible")) return [`Empty ${plural(k, "value that can't be right", "values that can't be right")}`, `In ${col}: if you say yes, these are left empty in the cleaned file`];
   if (x.id.startsWith("entity")) {
     const e = (x.examples || [])[0], key = e && e.key ? e.key : (x.id.split(":")[1] || "").split("->")[0];
-    return [`${cap(words(x.column || ""))}: ${plural(k, "value doesn't match", "values don't match")} the other rows`,
+    return [`${plural(k, "row has", "rows have")} a different ${words(x.column || "value")} from the rest of their ${words(key)}`,
       e && e.key_value ? `Row ${n(e.row)} says ${q(e.before)}, but the other rows for ${words(key)} ${q(e.key_value)} say ${q(e.after)}. Most likely a typing slip.`
         : `Other rows with the same ${words(key)} say something different in ${col}.`];
   }

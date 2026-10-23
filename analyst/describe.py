@@ -96,6 +96,9 @@ def describe_review(cleaned, explored=None) -> dict | None:
     R = {"rows": n, "findings": [], "actions": []}
     F = R["findings"]
 
+    # who has the most: a measured amount added up by the names in the file (companies, countries)
+    parts_of = _biggest(cleaned, frame, means, goal, F)
+
     # who is in the file
     who = [c for c in cats if {w for w in re.findall(r"[a-z]+", str(c).lower())} & WHO_WORDS][:3]
     if who:
@@ -158,8 +161,89 @@ def describe_review(cleaned, explored=None) -> dict | None:
             if picked >= 2:
                 break
             head = f.get("headline") or ""
-            if not head or "NA" in head:
-                continue
-            F.append({"topic": "link", "title": head, "text": head + "."})
+            if not head or "NA" in head or set(f["columns"]) <= parts_of:
+                continue                              # a part goes with its own total: true, and says nothing
+            eff = f.get("effect") or {}
+            how = (f" (strength {abs(eff['value']):.2f} on a 0 to 1 scale, {f.get('n', 0):,} rows)"
+                   if isinstance(eff.get("value"), (int, float)) else "")
+            F.append({"topic": "link", "title": head, "text": f"{head}{how}. A link, not proof that one causes the other."})
             picked += 1
     return R if F else None
+
+
+NOT_ONE = {"unbranded", "unknown", "other", "others", "none", "null", "na", "n/a", "not available", "misc",
+           "miscellaneous", "various", "no brand", "generic", "empty", "unspecified", "not known"}
+
+
+def _parts(frame, total, nums):
+    """The columns that add up to `total` in each row (plastic types adding up to the grand total)."""
+    t = pd.Series(rel.numbers(frame[total]))
+    cand = [c for c in nums if c != total]
+    if len(cand) < 2:
+        return []
+    X = pd.DataFrame({c: rel.numbers(frame[c]) for c in cand}).fillna(0)
+    ok = t.notna() & (t > 0)
+    if ok.sum() < 30:
+        return []
+    for k in range(len(cand), 1, -1):              # drop the column that fits worst, until the rest add up
+        diff = (X.loc[ok].sum(axis=1) - t[ok]).abs() <= 0.01 * t[ok] + 0.5
+        if diff.mean() >= 0.9:
+            return list(X.columns)
+        # leave out the column whose removal brings the sums closest
+        best = min(X.columns, key=lambda c: ((X.loc[ok].drop(columns=c).sum(axis=1) - t[ok]).abs()).median())
+        X = X.drop(columns=best)
+    return []
+
+
+def _biggest(cleaned, frame, means, goal, F) -> set:
+    nums = [c for c in frame.columns if means.get(c) in ("measure", "count", "currency")
+            and not re.fullmatch(r"(year|yr|month|day|week)s?", str(c).lower())
+            and np.mean(~np.isnan(rel.numbers(frame[c]))) >= 0.5 and np.nanmin(rel.numbers(frame[c])) >= 0]
+    if not nums:
+        return set()
+    score = lambda c: (len(_col_words(c) & goal), bool(_col_words(c) & {"total", "grand", "amoun", "sales", "reven", "count"}))
+    main = max(nums, key=score)
+    if score(main) == (0, False):
+        return set()
+    names = []
+    for c in frame.columns:
+        if c == main or means.get(c) not in ("nominal", "geo", "text", "id") or str(c).lower().endswith("_id"):
+            continue
+        lab = rel.labels(frame[c])
+        k = lab.nunique()
+        asked = bool(_col_words(c) & goal)
+        if 3 <= k <= (0.95 if asked else 0.5) * len(frame) and lab.notna().mean() >= 0.7:
+            names.append(c)
+    names.sort(key=lambda c: -len(_col_words(c) & goal))
+    x = pd.Series(rel.numbers(frame[main]))
+    whole = float(x.sum())
+    mname = display(cleaned, main).lower()
+    for c in names[:2]:
+        lab = rel.labels(frame[c])
+        tot = x.groupby(lab).sum().sort_values(ascending=False)
+        if len(tot) < 3 or whole <= 0:
+            continue
+        top = tot.head(5)
+        cname = display(cleaned, c).lower()
+        text = f"{mname.capitalize()} added up by {cname}: " + "; ".join(
+            f"{k} {_fmt(v)} ({_pct(v / whole)})" for k, v in top.items()) + f", of {_fmt(whole)} in all ({len(tot):,} kinds)."
+        odd = [k for k in top.index if str(k).strip().lower() in NOT_ONE]
+        if odd:
+            text += (f" {odd[0]} is not one {cname}: it groups everything that could not be named, so the first "
+                     "real name is " + next((str(k) for k in top.index if k not in odd), "–") + ".")
+        F.append({"topic": f"biggest:{c}", "title": f"Highest {mname} by {cname}: " + ", ".join(f"{k}" for k in top.index[:3]),
+                  "text": text,
+                  "chart": {"type": "bars", "title": f"{mname.capitalize()} by {cname}, top 10", "sort": True,
+                            "rows": [{"label": str(k), "value": float(v), "shown": _fmt(v)} for k, v in tot.head(10).items()]}})
+    parts = _parts(frame, main, nums)
+    if parts:
+        sums = {c: float(np.nansum(rel.numbers(frame[c]))) for c in parts}
+        all_ = sum(sums.values()) or 1.0
+        order = sorted(sums.items(), key=lambda kv: -kv[1])
+        F.append({"topic": f"parts:{main}", "title": f"{mname.capitalize()} is made of: " + ", ".join(
+                      f"{display(cleaned, c)} {_pct(v / all_)}" for c, v in order[:3]),
+                  "text": f"In each row {mname} is the sum of " + ", ".join(display(cleaned, c) for c in parts) +
+                          ". Over the whole file: " + "; ".join(f"{display(cleaned, c)} {_fmt(v)} ({_pct(v / all_)})" for c, v in order) + ".",
+                  "chart": {"type": "bars", "title": f"Share of {mname}", "sort": True,
+                            "rows": [{"label": display(cleaned, c), "value": v / all_, "shown": _pct(v / all_)} for c, v in order]}})
+    return set(parts) | ({main} if parts else set())

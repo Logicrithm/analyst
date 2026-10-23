@@ -1230,6 +1230,8 @@ def _expected(rep, src) -> str:
 def untraced(rep: Report) -> list[str]:
     """Statements with a digit that no source accounts for, or a source whose shown text the record doesn't give."""
     bad = []
+    cols = [c["name"] for c in (rep.records.get("intake") or {}).get("columns", []) if isinstance(c, dict) and "name" in c]
+    names = sorted({v for c in cols for v in (str(c), str(c).replace("_", " ")) if re.search(r"\d", v)}, key=len, reverse=True)
     for s in rep.sections:
         for it in s["items"]:
             text = it["text"]
@@ -1242,6 +1244,8 @@ def untraced(rep: Report) -> list[str]:
                 if expect != src["shown"] or expect not in it["text"]:
                     bad.append(f"{s['title']}: {src} does not match the record")
                 text = text.replace(fixed(src["shown"]), " ", 1)
+            for name in names:                                    # 'region 1' is a column's name, not a number
+                text = re.sub(rf"(?i)\b{re.escape(name)}\b", " ", text)
             if re.search(r"\d", text):
                 bad.append(f"{s['title']}: a number with no source in: {it['text'][:120]}")
     return bad

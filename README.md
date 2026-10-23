@@ -77,7 +77,10 @@ ratings from TidyTuesday; Seattle weather and Iowa electricity from vega) into `
 own files if they are in `output/uploads/` (house prices, online retail, Superstore). Each file has facts checked by
 hand against the raw data (the churn rate is 26.5%; month-to-month contracts churn 43%; salaries in several
 currencies are not mixed; a taxi's total contains the tip, so it is left out; renewables went from 3.5% to 38.8%
-of Iowa's electricity). When a new dataset shows a mistake, add it there with the fact that was wrong: that is how
+of Iowa's electricity). Batch 2 added messier files: wine reviews (tasting notes), Himalayan climbers, plastic
+waste counts (with "Grand Total" rows inside the data), San Francisco rents, India's daily covid counts per state
+(running totals), mobile phone use per country per year, food CO2, and penguin species (an outcome with several
+answers). When a new dataset shows a mistake, add it there with the fact that was wrong: that is how
 the analyst gets better over time.
 
 What the Insights page does with each kind of file:
@@ -86,8 +89,16 @@ What the Insights page does with each kind of file:
 | --- | --- |
 | Sales lines (date, amount, orders or products or customers) | Sales review: growth, busy months, prices, customers, products, places, returns |
 | Rows that are periods (a month, a day, a year per row) | Growth, the season, the latest year, how the mix changed |
-| A column you chose (churn, a price, a rating) | How often or how much, for which groups, whether it holds like for like, where to start |
-| Nothing chosen (a survey, a list) | Who is in it, what most said, ratings compared, the strongest links |
+| One row per place per period (a state each day, a country each year) | Running totals read as running totals (the latest value, new per month), leaders and laggards, the middle place over time |
+| A column you chose (churn, a price, a rating) | How often or how much, for which groups, whether it holds like for like, where to start; words in free text that go with it |
+| A column with a few answers (a species, a plan) | Each answer's share, and which answer each group mostly is |
+| Nothing chosen (a survey, a list) | Who has the most of the main amount, the parts of a total, who is in it, what most said, ratings compared, the strongest links |
+
+Cleaning also makes one value of one thing written several ways (`USA`/`United States`, `Bombay`/`Mumbai`,
+`Telengana`/`Telangana`, `São Paulo`/`Sao Paulo`), repairs letters damaged by a wrong text encoding, takes out
+"Total" rows whose numbers add up to the rows around them, and asks before merging a short form (`HR` for Human
+Resources) or fixing a likely typo. A file opened before opens again in under a second: the cleaned result is kept
+in `output/cache/` (the last 5 files) and made again whenever the file or the code changes.
 
 ## Setup
 
@@ -106,8 +117,10 @@ python -m venv .venv
 
 ## Known gaps
 
-- Outside sales data, trends over time are only described, not analysed the way a time series needs.
+- Outside sales data, trends over time are described (growth, season, running totals), not forecast.
 - A workbook with the same table split over two sheets (one per year) is read one sheet at a time.
-- Free text is not read for meaning: a neighbourhood written inside a listing's title is not used yet.
+- Free text is read word by word (which words go with a higher or lower outcome), not for meaning.
+- A column filled in after the outcome (the height a climber reached) can only be caught when you name it: the
+  analyst can't tell "recorded after" from the data alone.
 - The fair comparisons are a regression on the columns in the file: something not recorded can still be behind a
   link. They are links, not proof of cause.

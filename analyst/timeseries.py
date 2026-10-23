@@ -63,7 +63,13 @@ def _time(frame, means):
     return d, year, "year"
 
 
-def _measures(frame, means, target, skip):
+def _moves(x, ent) -> bool:
+    """Does the column change over time within a place? (latitude doesn't: it describes the place)"""
+    d = pd.DataFrame({"x": rel.numbers(x), "e": ent}).dropna()
+    return bool(len(d) and (d.groupby("e")["x"].nunique() > 1).mean() >= 0.3)
+
+
+def _measures(frame, means, target, skip, limit=MAX_MEASURES):
     if target and target in frame.columns and not np.isnan(rel.numbers(frame[target])).all():
         return [target]
     out = []
@@ -73,7 +79,7 @@ def _measures(frame, means, target, skip):
         if re.fullmatch(r"(year|yr|month|day|week)s?", str(c).lower()):
             continue
         out.append(c)
-    return out[:MAX_MEASURES]
+    return out[:limit]
 
 
 def _flow(col, means) -> bool:
@@ -107,6 +113,12 @@ def time_review(cleaned, target=None) -> dict | None:
         if 2 <= k <= 12 and when.duplicated().any() and not frame.assign(_t=when).duplicated(["_t", c]).any():
             mix_col = c
             break
+    entity = None if mix_col else _entity(frame, when, time_cols | set(measures))
+    if entity is not None:
+        more = _measures(frame, means, target, time_cols | {entity}, limit=20)
+        ent = rel.labels(frame[entity])
+        moving = [c for c in more if _moves(frame[c], ent)][:MAX_MEASURES]   # latitude: a fact about the place
+        return _panel_review(cleaned, frame, when, time_name, grain, entity, moving, means) if moving else None
     span_years = sorted(years.unique())
     per_year_rows = frame.groupby(years).size()
     # a year is partial when it has clearly fewer distinct times than a typical year
@@ -273,4 +285,154 @@ def _series_words(s, grain, first=True):
                           f"{_pct(up['last'], 1)} of the total, while {down['kind']} fell from {_pct(down['first'], 1)} to "
                           f"{_pct(down['last'], 1)}.",
                   "chart": _mix_chart(s)})
+    return F
+
+
+# ---------------------------------------------------------------- panels: one row per place (or kind) per period
+
+def _entity(frame, when, skip):
+    """The column naming what each row is about when rows are one per thing per period (a state each day, a
+    country each year): more than 12 kinds, each (thing, time) pair once. None otherwise."""
+    if len(when) < 2 * when.nunique():                  # events at their own moments (taxi pickups), not periods
+        return None
+    for c in frame.columns:
+        if c in skip:
+            continue
+        lab = rel.labels(frame[c])
+        k = lab.nunique(dropna=True)
+        if not 12 < k <= 5000 or lab.isna().mean() > 0.02:
+            continue
+        if not np.isnan(rel.numbers(frame[c])).all() and rel.numbers(frame[c]).dtype.kind == "f" \
+                and len(np.unique(rel.numbers(frame[c])[~np.isnan(rel.numbers(frame[c]))])) > 0.5 * len(frame):
+            continue                                    # a measured number, not a name
+        pairs = pd.DataFrame({"e": lab, "t": when})
+        if pairs.duplicated().mean() <= 0.02 and when.nunique() * k >= 0.5 * len(frame) and when.nunique() >= 3:
+            return c
+    return None
+
+
+def _running_total(x: pd.Series, ent: pd.Series, when: pd.Series) -> bool:
+    """A running total (confirmed cases so far): within each place it never goes down, and it does go up."""
+    d = pd.DataFrame({"x": x, "e": ent, "t": when}).dropna().sort_values(["e", "t"])
+    step = d.groupby("e")["x"].diff().dropna()
+    return len(step) >= 10 and (step >= 0).mean() >= 0.98 and (step > 0).mean() >= 0.2
+
+
+def _things(ent: pd.Series, ename: str) -> str:
+    """What the entity column holds, in plain words: 'countries', 'states', else '<name> values'."""
+    from .variants import _alias_index, writing_key
+    vals = list(ent.dropna().unique())
+    for kinds, word in ((("country",), "countries"), (("india",), "states"), (("us_state",), "states")):
+        idx = _alias_index(kinds)
+        if vals and sum(writing_key(v) in idx for v in vals) >= 0.7 * len(vals):
+            return word
+    return f"{re.sub(r'^name of ', '', ename.lower())} values"
+
+
+def _panel_review(cleaned, frame, when, time_name, grain, entity, measures, means):
+    ent = rel.labels(frame[entity]).astype(object)
+    ename = display(cleaned, entity)
+    per = "month" if grain == "day" else grain
+    period = when.dt.to_period("M") if per == "month" else when.dt.year
+    R = {"periodic": True, "panel": True, "entity": entity, "entity_name": ename, "entities": int(ent.nunique()),
+         "things": _things(ent, ename),
+         "time": str(time_name), "grain": grain, "first": str(when.min().date()), "last": str(when.max().date()),
+         "years": sorted(int(y) for y in when.dt.year.unique()), "full_years": [], "series": []}
+    F = []
+    for i, col in enumerate(measures):
+        x = pd.Series(rel.numbers(frame[col]))
+        name, unit = display(cleaned, col), (cleaned.units or {}).get(col)
+        d = pd.DataFrame({"x": x, "e": ent, "t": when, "p": period}).dropna(subset=["x"])
+        if d.empty:
+            continue
+        running = _running_total(x, ent, when)
+        flow = _flow(col, means)
+        s = {"column": col, "name": name, "unit": unit, "running": running, "agg": "latest" if running else
+             "sum" if flow else "median"}
+        last_t = d.groupby("e")["t"].max()
+        if running:
+            d = d.sort_values(["e", "t"])
+            latest = d.groupby("e")["x"].last()
+            d["new"] = d.groupby("e")["x"].diff().fillna(d["x"])
+            by_p = d.groupby("p")["new"].sum()
+            s["total"] = float(latest.sum())
+        elif flow:
+            latest_p = d["p"].max()
+            full_p = d.groupby("p")["e"].nunique()
+            latest_p = full_p[full_p >= 0.9 * full_p.max()].index.max()
+            latest = d[d["p"] == latest_p].groupby("e")["x"].sum()
+            by_p = d.groupby("p")["x"].sum()
+            s["total"] = float(by_p.sum())
+        else:
+            cover = d.groupby("p")["e"].nunique()
+            good = cover[cover >= 0.6 * cover.max()].index        # periods most places report
+            latest_p = good.max()
+            latest = d[d["p"] == latest_p].groupby("e")["x"].mean()
+            by_p = d[d["p"].isin(good)].groupby("p")["x"].median()
+        latest = latest.sort_values(ascending=False)
+        if per == "month" and grain == "day" and len(by_p) >= 3:     # a month with only a few days is left out
+            days = d.groupby("p")["t"].nunique()
+            full = days[days >= 0.8 * days.median()].index
+            s["partial"] = [str(p_) for p_ in by_p.index if p_ not in full]
+            by_p = by_p[by_p.index.isin(full)]
+        s["leaders"] = [{"entity": str(k), "value": float(v)} for k, v in latest.head(5).items()]
+        s["laggards"] = [{"entity": str(k), "value": float(v)} for k, v in latest.tail(5).items()]
+        s["by_period"] = [{"period": str(k), "value": float(v)} for k, v in by_p.items()]
+        R["series"].append(s)
+        F += _panel_words(R, s, per, latest, by_p, first=(i == 0))
+    if not F:
+        return None
+    R["findings"], R["actions"] = F, []
+    return R
+
+
+def _panel_words(R, s, per, latest, by_p, first):
+    F, name, unit, en, th = [], s["name"], s["unit"], R["entity_name"].lower(), R["things"]
+    base = re.sub(r"^(total|cumulative)\s+", "", name.lower())          # 'Total confirmed cases' -> 'confirmed cases'
+    fmt = lambda v: _fmt(v, unit)
+    label = lambda p: (pd.Period(p).strftime("%b %Y") if per == "month" else str(p))
+    left = f" {' and '.join(label(p) for p in s['partial'])}{' is' if len(s['partial']) == 1 else ' are'} only partly covered, so not shown." if s.get("partial") else ""
+    chart_p = {"type": "columns", "title": "", "rows": [{"label": label(r["period"]), "value": r["value"],
+                                                         "shown": fmt(r["value"])} for r in s["by_period"]]}
+    top = s["leaders"]
+    if s["running"]:
+        share = lambda v: _pct(v / s["total"]) if s["total"] else "–"
+        F.append({"topic": f"total:{s['column']}", "title": f"{name}: {s['total']:,.0f} by {R['last']}",
+                  "text": f"{name} is a running total (in each of the {th} it only goes up), so the latest value of each "
+                          f"is used, not the sum of all rows. Across the {R['entities']} {th} it reaches {s['total']:,.0f} "
+                          f"by {R['last']}.",
+                  "chart": {**chart_p, "title": f"New {base} per {per} (worked out from the running total)"}})
+        if first:
+            F.append({"topic": f"leaders:{s['column']}", "title": f"Most {base}: " +
+                      ", ".join(f"{r['entity']} {fmt(r['value'])}" for r in top[:3]),
+                      "text": "; ".join(f"{r['entity']} {fmt(r['value'])} ({share(r['value'])})" for r in top[:5])
+                              + f" of the {fmt(s['total'])} total.",
+                      "chart": {"type": "bars", "title": f"{name}, latest, by {en}", "sort": True,
+                                "rows": [{"label": str(k), "value": float(v), "shown": fmt(v)} for k, v in latest.head(10).items()]}})
+            busy = max(s["by_period"], key=lambda r: r["value"])
+            F.append({"topic": f"peak:{s['column']}", "title": f"Busiest {per}: {label(busy['period'])}",
+                      "text": f"The most new {base} came in {label(busy['period'])}: {busy['value']:,.0f}.{left}",
+                      "chart": {**chart_p, "title": f"New {base} per {per}"}})
+        return F
+    a, b = s["by_period"][0], s["by_period"][-1]
+    how = "total" if s["agg"] == "sum" else "middle value"
+    verb = "grew" if b["value"] > a["value"] * 1.02 else "fell" if b["value"] < a["value"] * 0.98 else "held steady"
+    F.append({"topic": f"trend:{s['column']}", "title": f"{name} {verb}: {fmt(a['value'])} → {fmt(b['value'])}",
+              "text": (f"Across the {R['entities']} {th}, the middle value of {name.lower()} went from {fmt(a['value'])} in "
+                       f"{label(a['period'])} to {fmt(b['value'])} in {label(b['period'])}. The middle one is used, not the "
+                       "average, so a few very large or small ones don't swing it." if s["agg"] == "median" else
+                       f"The total {name.lower()} across the {R['entities']} {th} went from {fmt(a['value'])} in "
+                       f"{label(a['period'])} to {fmt(b['value'])} in {label(b['period'])}.{left}"),
+              "chart": {**chart_p, "title": f"{name}, {how}, by {per}"}})
+    if first and len(latest) >= 6:
+        low = s["laggards"][::-1]
+        when_ = label(max(s["by_period"], key=lambda r: r["period"])["period"]) if s["agg"] != "sum" else ""
+        F.append({"topic": f"leaders:{s['column']}", "title": f"Highest {name.lower()}: " +
+                  ", ".join(f"{r['entity']} {fmt(r['value'])}" for r in top[:3]),
+                  "text": f"Latest {per}{' (' + when_ + ')' if when_ else ''}: highest " +
+                          "; ".join(f"{r['entity']} {fmt(r['value'])}" for r in top[:5]) + ". Lowest " +
+                          "; ".join(f"{r['entity']} {fmt(r['value'])}" for r in low[:5]) + ".",
+                  "chart": {"type": "bars", "title": f"{name}, latest {per}: highest and lowest {th}",
+                            "rows": [{"label": r["entity"], "value": r["value"], "shown": fmt(r["value"])}
+                                     for r in top[:5] + low[:5][::-1]]}})
     return F

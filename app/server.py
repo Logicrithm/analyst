@@ -395,6 +395,61 @@ def _clean_key(path, sheet, answers):
     return _key(path, sheet, {k: v for k, v in answers.items() if k.split(":")[0] not in LATER})
 
 
+# ---- the cleaned file kept on disk, so opening it again (even after a restart) skips reading and cleaning.
+# Keyed by the file (path, size, time it changed), the answers that change cleaning, and the code itself: an
+# update to the analyst never serves a cleaning made by older code. Only this computer's own files; pickle is
+# Python's save format for whole objects (the cleaning's record is not a table, so Parquet can't hold it).
+DISK = ROOT / "output" / "cache"
+DISK_KEEP = 5
+CODE_STAMP = None
+
+
+def _code_stamp() -> str:
+    global CODE_STAMP
+    if CODE_STAMP is None:
+        import hashlib
+        h = hashlib.sha256()
+        for f in sorted((ROOT / "analyst").glob("*.py")) + [Path(__file__)]:
+            h.update(f.read_bytes())
+        CODE_STAMP = h.hexdigest()[:16]
+    return CODE_STAMP
+
+
+def _disk_name(ck) -> Path:
+    import hashlib
+    return DISK / (hashlib.sha256(json.dumps([*ck, _code_stamp()], default=str).encode()).hexdigest()[:24] + ".pkl")
+
+
+def _disk_load(ck):
+    import pickle
+    f = _disk_name(ck)
+    if not f.exists():
+        return None
+    try:
+        with open(f, "rb") as fh:
+            base = pickle.load(fh)
+        f.touch()                                          # recently used: kept longest
+        return base
+    except Exception:                                      # a half-written or old file: made again
+        f.unlink(missing_ok=True)
+        return None
+
+
+def _disk_save(ck, base) -> None:
+    import pickle
+    try:
+        DISK.mkdir(parents=True, exist_ok=True)
+        tmp = _disk_name(ck).with_suffix(".tmp")
+        with open(tmp, "wb") as fh:
+            pickle.dump(base, fh, protocol=pickle.HIGHEST_PROTOCOL)
+        tmp.replace(_disk_name(ck))
+        old = sorted(DISK.glob("*.pkl"), key=lambda p: p.stat().st_mtime)[:-DISK_KEEP]
+        for p in old:
+            p.unlink(missing_ok=True)
+    except Exception:                                      # the cache is a speed-up, never a reason to fail
+        traceback.print_exc()
+
+
 def _remember(store, key, value, size=CACHE_SIZE):
     with CACHE_LOCK:
         store.pop(key, None)
@@ -433,7 +488,11 @@ def _state_for(path, sheet, answers) -> dict:
         with CACHE_LOCK:
             base = CLEANED.get(ck)
         if base is None:
-            base = _remember(CLEANED, ck, _base(path, sheet, answers), size=2)
+            base = _disk_load(key)                         # the same file with the same answers, opened before
+            if base is None:
+                base = _base(path, sheet, answers)
+                _disk_save(key, base)
+            base = _remember(CLEANED, ck, base, size=2)
             record, cleaned, out = base["record"], base["cleaned"], dict(base["out"])
             reused = False
         else:                                              # same cleaning, other goal or outcome: no new cleaning

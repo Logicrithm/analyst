@@ -23,8 +23,13 @@ def _show(v) -> str:
     return v.isoformat() if hasattr(v, "isoformat") else repr(v)
 
 
+def _plain(v) -> str:
+    return "empty" if v is None else v.date().isoformat() if hasattr(v, "date") and hasattr(v, "hour") and not (v.hour or v.minute) \
+        else v.isoformat() if hasattr(v, "isoformat") else str(v)
+
+
 def _examples(ps, k=3) -> str:
-    return "; ".join(f"data row {p['origin'] + 1}: {_show(p['value'])} -> {_show(p['proposed'])}" for p in ps[:k])
+    return "; ".join(f"row {p['origin'] + 1} has {_plain(p['value'])}, the others {_plain(p['proposed'])}" for p in ps[:k])
 
 
 def cleaning_questions(out) -> tuple[list[Question], list[dict]]:
@@ -42,8 +47,9 @@ def cleaning_questions(out) -> tuple[list[Question], list[dict]]:
             if fixable:
                 a, b = family.split(":", 1)[1].split("->")
                 questions.append(Question(
-                    family, f"{len(fixable)} row(s) where {b!r} disagrees with what the rest of the table says "
-                            f"for its {a!r} (e.g. {_examples(fixable)}). Change them to the usual value?",
+                    family, f"{len(fixable)} row{'s' if len(fixable) > 1 else ''} {'have' if len(fixable) > 1 else 'has'} a different "
+                            f"{b.replace('_', ' ')} from the rest of their {a.replace('_', ' ')} ({_examples(fixable)}). "
+                            "Use the value the other rows have?",
                     fixable[0]["evidence"], ["yes", "no"], "no", "cleaning", col))
         elif kind == "typo":
             groups = {}
@@ -52,19 +58,29 @@ def cleaning_questions(out) -> tuple[list[Question], list[dict]]:
             if len(groups) <= MAX_SEPARATE:
                 for group, gs in groups.items():
                     questions.append(Question(
-                        group, f"In {col!r}, change {gs[0]['value']!r} to {gs[0]['proposed']!r} "
-                               f"({len(gs)} row{'s' if len(gs) > 1 else ''})?",
+                        group, f"In '{col}', '{gs[0]['value']}' looks like a misspelling of '{gs[0]['proposed']}' "
+                               f"({len(gs)} row{'s' if len(gs) > 1 else ''}). Change it?",
                         gs[0]["evidence"], ["yes", "no"], "no", "cleaning", col))
             else:
-                shown = ", ".join(f"{gs[0]['value']!r} -> {gs[0]['proposed']!r}" for gs in list(groups.values())[:4])
+                shown = ", ".join(f"'{gs[0]['value']}' to '{gs[0]['proposed']}'" for gs in list(groups.values())[:4])
                 questions.append(Question(
-                    family, f"{col!r} has {len(groups)} rare spellings that look like misspellings of common "
-                            f"values ({shown}, ...). Change all of them?",
+                    family, f"'{col}' has {len(groups)} rare spellings that look like slips of common ones "
+                            f"({shown}, ...). Fix them all?",
                     "each is 1-2 letters away from a value at least 5 times as common", ["yes", "no"], "no",
                     "cleaning", col))
+        elif kind == "short_form":
+            groups = {}
+            for p in ps:
+                groups.setdefault(p["group"], []).append(p)
+            for group, gs in groups.items():
+                questions.append(Question(
+                    group, f"In '{col}', is '{gs[0]['value']}' short for '{gs[0]['proposed']}'? Make them one "
+                           f"({len(gs)} row{'s' if len(gs) > 1 else ''})?",
+                    gs[0]["evidence"], ["yes", "no"], "no", "cleaning", col))
         elif kind == "impossible":
             questions.append(Question(
-                family, f"In {col!r}, {len(ps)} value(s) can't be right ({_examples(ps)}). Empty them?",
+                family, f"In '{col}', {len(ps)} value{'s' if len(ps) > 1 else ''} can't be right ("
+                       + "; ".join(f"row {p['origin'] + 1}: {_plain(p['value'])}" for p in ps[:3]) + "). Leave them empty?",
                 ps[0]["evidence"], ["yes", "no"], "no", "cleaning", col))
     return questions, unclear
 

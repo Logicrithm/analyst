@@ -19,6 +19,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+import numpy as np
 import pandas as pd
 
 from .ask import from_answers
@@ -211,6 +212,18 @@ def _shape(out: Cleaned, record: dict, res) -> None:
         else:
             out.steps.append({"step": "duplicates", "done": False, "why": "the person said keep them"})
 
+    # 4b. Total rows inside the data ('Grand Total' under a country's companies) go, but only when their
+    #     numbers really are the sum of the other rows of their group: otherwise everything is counted twice.
+    totals = total_rows(out.frame)
+    if totals:
+        rows = out.frame.iloc[totals].to_numpy(dtype=object).tolist()
+        removed = [{"row": out.origin[i], "values": v} for i, v in zip(totals, rows)]
+        drop = set(totals)
+        _keep_rows(out, [i for i in range(len(out.frame)) if i not in drop])
+        out.steps.append({"step": "totals", "done": True, "removed_rows": removed,
+                          "why": f"{len(totals)} rows are totals of the other rows in their group (their numbers add "
+                                 "up exactly): kept out so nothing is counted twice"})
+
     # 5. Wide to long, if the person agreed.
     plan = record["dataset"]["reshape"]
     if plan and said.get("reshape", "yes") == "yes":
@@ -231,3 +244,63 @@ def _shape(out: Cleaned, record: dict, res) -> None:
                               "why": plan["why"] + "; now one row per " + ", ".join(ids) + f" per {var}"})
         else:
             out.steps.append({"step": "reshape", "done": False, "why": "the planned columns are no longer all there"})
+
+
+MISSING_WORDS = {"nan", "none", "na", "n/a", "#n/a", "null", "-", "--", "?", "", "<na>", "nat"}
+TOTAL_LABEL = re.compile(r"^\s*(grand\s+|sub\s*-?\s*)?totals?\s*:?\s*$|^\s*(sum|overall|all)\s*$", re.I)
+
+
+def _as_number(col: pd.Series) -> pd.Series:
+    return pd.to_numeric(col.astype(str).str.replace(",", "", regex=False).str.strip(), errors="coerce")
+
+
+def total_rows(frame: pd.DataFrame) -> list[int]:
+    """Rows labelled 'Total' / 'Grand Total' whose numbers equal the sum of the other rows in their group
+    (the rows sharing their other labels and their year). A label alone is not enough: 'Total' can be a name."""
+    if len(frame) < 3:
+        return []
+    nums = {c: _as_number(frame[c]) for c in frame.columns}
+    filled = {c: frame[c].map(lambda v: not _blank(v) and str(v).strip().lower() not in MISSING_WORDS) for c in frame.columns}
+    numeric = [c for c, v in nums.items() if filled[c].any() and v[filled[c]].notna().mean() >= 0.95]
+    labels = [c for c in frame.columns if c not in numeric]
+    if not labels or len(numeric) < 2:
+        return []
+    yearish = [c for c in numeric if (v := nums[c].dropna()).size and (v == v.round()).all() and v.between(1800, 2100).all()]
+    sums = [c for c in numeric if c not in yearish]
+    found = []
+    for L in labels:
+        text = frame[L].map(str)
+        hits = np.flatnonzero(text.str.match(TOTAL_LABEL).to_numpy())
+        if not len(hits) or len(hits) > 0.34 * len(frame):
+            continue
+        keys = [c for c in labels if c != L] + yearish
+        key = pd.Series("", index=frame.index)
+        for c in keys:
+            key = key + "|" + frame[c].map(str)
+        values = pd.DataFrame({c: nums[c] for c in sums})
+        said = text.str.strip().str.lower()
+        for word in sorted(set(said.iloc[hits])):  # 'grand total' rows against every other row of their group
+            mine = np.flatnonzero((said == word).to_numpy())
+            is_total = np.zeros(len(frame), dtype=bool)
+            is_total[mine] = True
+            body, bkey = values[~is_total], key[~is_total]
+            sum_by = body.groupby(bkey).sum(min_count=1)
+            first_by = body.groupby(bkey).agg(["min", "max"])
+            size = bkey.value_counts()
+            found += [int(i) for i in mine if _adds_up(i, key.iloc[i], sums, nums, sum_by, first_by, size)]
+    return sorted(set(found))
+
+
+def _adds_up(i, k, sums, nums, sum_by, first_by, size) -> bool:
+    if k not in sum_by.index:
+        return False
+    ok = checked = 0
+    for c in sums:
+        v = nums[c].iloc[i]
+        if v != v:
+            continue
+        if size[k] >= 2 and first_by.at[k, (c, "min")] == v == first_by.at[k, (c, "max")]:
+            continue                                   # the same in every row of the group (volunteers): not a sum
+        checked += 1
+        ok += abs(sum_by.at[k, c] - v) <= 0.005 * max(1.0, abs(v)) + 0.5
+    return checked >= 2 and ok >= max(2, 0.67 * checked)
