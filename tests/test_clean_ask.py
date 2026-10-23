@@ -30,7 +30,7 @@ def test_a_yes_is_applied_and_logged():
 
 def test_one_question_per_pattern():
     c = clean_with_person(FILES / "c05_entity_conflicts.csv", from_answers({"entity:pincode->city": "yes"}))
-    assert [a["id"] for a in c.asked] == ["entity:pincode->city"] and "3 row(s)" in c.asked[0]["question"]
+    assert [a["id"] for a in c.asked] == ["entity:pincode->city"] and c.asked[0]["question"].startswith("3 rows have a different city from the rest of their pincode")
     assert list(c.frame.loc[[11, 37, 58], "city"]) == ["Chennai", "Bhubaneswar", "Bengaluru"]
     i = clean_with_person(FILES / "c06_impossible_values.csv", from_answers({"impossibles:age": "yes"}))
     assert [a["id"] for a in i.asked] == ["impossibles:age", "impossibles:visits", "impossibles:admit_date"]

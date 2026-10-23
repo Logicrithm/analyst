@@ -239,6 +239,77 @@ EXAM = {
             ("the best seller is a product, never a customer's name", lambda R: R["sales"]["products"]["top"][0]["name"].startswith("Canon")),
             ("places are compared by state (country is one value)", lambda R: R["sales"]["regions"]["column"] == "state"),
         ]},
+    # ---- batch 2: messier files (free text, running totals, panels, totals inside the data, several answers)
+    "wine": {
+        "url": TIDY.format("2019/2019-05-28/winemag-data-130k-v2.csv"),
+        "answers": {"goal": "What makes a wine score higher?", "target": "points"},
+        "facts": [
+            ("dearer wines score higher: 92 at $50 and over, 86 under $16",
+             lambda R: _og(R, "price")["high"]["value"] >= 91 and _og(R, "price")["low"]["value"] <= 87),
+            ("tasting notes: 'simple' goes with lower points",
+             lambda R: any(w["word"] == "simple" for x in R["outcome"]["words"] if x["column"] == "description" for w in x["down"])),
+            ("about 10,000 copied rows are not counted twice", lambda R: 119_000 < R["outcome"]["known"] < 120_500),
+        ]},
+    "himalaya": {
+        "url": TIDY.format("2020/2020-09-22/members.csv"),
+        "answers": {"goal": "What goes with reaching the summit?", "target": "success"},
+        "facts": [
+            ("38.2% of climbers reached the top", lambda R: abs(R["outcome"]["overall"] - 0.382) < 0.002),
+            ("with oxygen 78%, without 26%",
+             lambda R: _ov(R, "oxygen_used", "yes") > 0.7 and _ov(R, "oxygen_used", "no") < 0.3),
+            ("no advice to act on a past year", lambda R: not any("year" in a["title"].lower() for a in R["outcome"]["actions"])),
+        ]},
+    "plastics": {
+        "url": TIDY.format("2021/2021-01-26/plastics.csv"),
+        "answers": {"goal": "Which companies make the most plastic waste?", "target": "none"},
+        "facts": [
+            ("'Grand Total' rows are taken out, not counted as a company",
+             lambda R: not _found(R, "describe", ["grand total,"]) and _found(R, "describe", ["Coca-Cola"])),
+            ("'Unbranded' is said not to be one company", lambda R: _found(R, "describe", ["Unbranded is not one"])),
+            ("'other' plastic (o) is the biggest type", lambda R: _found(R, "describe", ["made of: o "])),
+        ]},
+    "sf_rent": {
+        "url": TIDY.format("2022/2022-07-05/rent.csv"),
+        "answers": {"goal": "How has rent changed and where is it highest?", "target": "price"},
+        "facts": [
+            ("rent rose: about 1,450 before 2005, 2,600 from 2015",
+             lambda R: _ov(R, "year", "before 2005") <= 1500 and _ov(R, "year", "2015 and later") >= 2500),
+            ("square feet is read as a number though two thirds are empty", lambda R: _og(R, "sqft")["kind"] == "number"),
+            ("San Francisco is far dearer than Oakland (2,195 against 1,275)",
+             lambda R: _ov(R, "city", "san francisco") > 1.5 * _ov(R, "city", "oakland")),
+        ]},
+    "india_covid": {
+        "url": "https://raw.githubusercontent.com/imdevskp/covid-19-india-data/master/complete.csv",
+        "answers": {"goal": "How did cases grow across states?", "target": "none"},
+        "facts": [
+            ("a running total: 1,964,536 cases by 6 August 2020, not the sum of the rows",
+             lambda R: R["time"]["series"][0]["running"] and round(R["time"]["series"][0]["total"]) == 1_964_536),
+            ("Maharashtra has the most", lambda R: R["time"]["series"][0]["leaders"][0]["entity"] == "Maharashtra"),
+            ("July 2020 had the most new cases", lambda R: _found(R, "time", ["Busiest month: Jul 2020"])),
+        ]},
+    "mobile": {
+        "url": TIDY.format("2020/2020-11-10/mobile.csv"),
+        "answers": {"goal": "How did mobile phone use grow?", "target": "mobile_subs"},
+        "facts": [
+            ("the middle country went from 0 to about 114 per 100 people (1990 to 2017)",
+             lambda R: R["time"]["series"][0]["by_period"][0]["value"] < 1
+             and abs(R["time"]["series"][0]["by_period"][-1]["value"] - 113.9) < 1),
+            ("Hong Kong is highest in 2017", lambda R: R["time"]["series"][0]["leaders"][0]["entity"] == "Hong Kong"),
+        ]},
+    "food": {
+        "url": TIDY.format("2020/2020-02-18/food_consumption.csv"),
+        "answers": {"goal": "Which foods cause the most CO2?", "target": "co2_emmission"},
+        "facts": [
+            ("beef causes the most, soybeans the least",
+             lambda R: _og(R, "food_category")["high"]["group"] == "Beef" and _og(R, "food_category")["low"]["group"] == "Soybeans"),
+        ]},
+    "penguins_species": {
+        "url": SEABORN.format("penguins"), "answers": {"goal": "What tells the species apart?", "target": "species"},
+        "facts": [
+            ("three species, shares shown", lambda R: R["outcome"]["kind"] == "classes" and len(R["outcome"]["classes"]) == 3),
+            ("every penguin on Torgersen is an Adelie",
+             lambda R: next(r for r in _og(R, "island")["rows"] if r["group"] == "Torgersen")["mix"].get("Adelie") == 1.0),
+        ]},
 }
 
 

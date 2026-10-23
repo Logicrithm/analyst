@@ -16,6 +16,8 @@ from __future__ import annotations
 import datetime as dt
 import re
 
+from .variants import merge_plan, repair_encoding
+
 import pandas as pd
 
 from .columns import _placeholder
@@ -320,26 +322,10 @@ def _as_mapping(entries, rule):
     return [[t, v] for t, v in sorted(pairs.items())]
 
 
-# Names one country goes by. Only these well-known variants are merged automatically (logged as changes); a
-# different spelling of a town is left to the typo check, which asks first.
-COUNTRY_NAMES = [
-    {"us", "usa", "unitedstates", "unitedstatesofamerica", "america", "unitedstate", "unitesstates", "usofa",
-     "unitedstatesamerica", "unitedsates", "unitedstatesofamerican", "theunitedstates", "unitedstaes", "unistedstates"},
-    {"uk", "unitedkingdom", "greatbritain", "britain", "gb", "unitedkingdomofgreatbritainandnorthernireland",
-     "theunitedkingdom", "unitedkindom"},
-    {"uae", "unitedarabemirates", "theuae"},
-    {"nz", "newzealand", "aotearoa", "aotearoanewzealand", "newzealandaotearoa"},
-    {"netherlands", "thenetherlands", "holland", "nederland"},
-    {"southkorea", "korea", "republicofkorea", "korearepublicof", "skorea"},
-    {"czechia", "czechrepublic"},
-    {"russia", "russianfederation"},
-]
-_COUNTRY_KEY = {k: i for i, g in enumerate(COUNTRY_NAMES) for k in g}
-
-
-def _country_key(v):
-    k = re.sub(r"[^a-z]", "", v.casefold())
-    return _COUNTRY_KEY.get(k)
+def _few_kinds(values) -> bool:
+    """A column of categories, not free text: its kinds repeat."""
+    present = [v for v in values if v is not None]
+    return bool(present) and len(set(present)) <= max(50, 0.5 * len(present))
 
 
 def _tidy_text(values, original, meaning, unify, col, log):
@@ -355,32 +341,18 @@ def _tidy_text(values, original, meaning, unify, col, log):
             if fixed != v:                 # O''Haver: an apostrophe escaped twice on its way out of a database
                 log(i, col, v, fixed, "doubled apostrophe", "two apostrophes inside a word are one escaped twice")
                 tidy[i] = fixed
-    if unify and meaning in CATEGORY_MEANINGS:
-        groups = {}
-        for v in tidy:
-            if v is not None:
-                groups.setdefault(" ".join(v.split()).casefold(), []).append(v)
-        best = {}
-        for k, vs in groups.items():
-            if len(set(vs)) > 1:
-                best[k] = max(dict.fromkeys(vs), key=vs.count)     # most frequent; ties: first seen
+    for i, v in enumerate(tidy):                   # letters damaged by the wrong encoding: put back
+        if v is not None:
+            fixed = repair_encoding(v)
+            if fixed is not None:
+                log(i, col, v, fixed, "text encoding repaired",
+                    "the letters were read in the wrong encoding; read the right way they are clean")
+                tidy[i] = fixed
+    if unify and meaning in CATEGORY_MEANINGS | {None} and _few_kinds(tidy):
+        plan = merge_plan(tidy, col, meaning)
         for i, v in enumerate(tidy):
-            k = None if v is None else " ".join(v.split()).casefold()
-            if k in best and v != best[k]:
-                log(i, col, v, best[k], "same value, different case or spacing",
-                    f"{best[k]!r} is how this column usually writes it")
-                tidy[i] = best[k]
-    if unify and (meaning == "geo" or "country" in str(col).lower()):
-        seen = {}
-        for v in tidy:
-            g = None if v is None else _country_key(v)
-            if g is not None:
-                seen.setdefault(g, []).append(v)
-        best = {g: max(dict.fromkeys(vs), key=vs.count) for g, vs in seen.items() if len(set(vs)) > 1}
-        for i, v in enumerate(tidy):
-            g = None if v is None else _country_key(v)
-            if g in best and v != best[g]:
-                log(i, col, v, best[g], "same country, another name",
-                    f"{v!r} and {best[g]!r} name the same country; {best[g]!r} is how this column usually writes it")
-                tidy[i] = best[g]
+            if v in plan:
+                to, rule, why = plan[v]
+                log(i, col, v, to, rule, why)
+                tidy[i] = to
     return tidy

@@ -350,8 +350,53 @@ def _outliers(out, record):
                                           f"robust z {float(z[i]):.1f}); flagged, not changed"})
 
 
+SHORT_SKIP = {"and", "of", "the", "for", "&", "in", "on", "at", "to", "a", "an"}
+
+
+def _initials(text: str) -> str:
+    words = [w for w in re.findall(r"[A-Za-z]+", text) if w.lower() not in SHORT_SKIP]
+    return "".join(w[0] for w in words).upper()
+
+
+def _short_forms(out, record):
+    """'HR' and 'Human Resources' in one column: the short form's letters are the long name's initials. Could be
+    two different things (a team called HR next to one called Human Resources), so it is proposed, not done."""
+    for col in out.frame.columns:
+        meaning, _ = _meaning(out, record, col)
+        if meaning not in TEXT_MEANINGS and col != "section":
+            continue
+        values = [v for v in out.frame[col] if isinstance(v, str) and v]
+        counts = Counter(values)
+        if len(counts) < 2 or len(counts) > max(60, 0.3 * len(values)):
+            continue
+        longs = {}
+        for v in counts:
+            words = [w for w in re.findall(r"[A-Za-z]+", v) if w.lower() not in SHORT_SKIP]
+            if len(words) >= 2 and all(len(w) >= 2 for w in words):          # 'R&D' itself is not a long name
+                longs.setdefault(_initials(v), []).append(v)
+        rows = None
+        for v in counts:
+            short = re.sub(r"[.\s&/]", "", v)                       # 'R&D', 'Q.A.': marks between letters
+            if not (2 <= len(short) <= 6 and short.isalpha() and short.isupper()):
+                continue
+            match = longs.get(short)
+            if not match or len(match) != 1:
+                continue                                      # none, or two long names with these initials
+            long = match[0]
+            if rows is None:
+                rows = {}
+                for i, x in enumerate(out.frame[col]):
+                    if isinstance(x, str):
+                        rows.setdefault(x, []).append(i)
+            for i in rows.get(v, []):
+                _propose(out, i, col, v, long, "short_form",
+                         f"the letters of {v!r} are the first letters of {long!r}, and both are in this column "
+                         f"({counts[v]} and {counts[long]} rows)", f"short:{col}:{v}")
+
+
 def find_suspicious(out, record, confirm_all: bool = False, answers: dict | None = None) -> None:
     _typos(out, record)
+    _short_forms(out, record)
     _entity_conflicts(out, record)
     _impossible(out, record)
     _outliers(out, record)
