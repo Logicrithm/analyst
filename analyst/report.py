@@ -1136,6 +1136,11 @@ def _review_found_html(R) -> str:
     out = ""
     if kind == "outcome":
         O = R["outcome"]
+        if O["kind"] == "classes":                     # several answers: the answer each group mostly is
+            for g in O["groups"][:3]:
+                out += _bars([(f"{r['group']} → {r['kind']}", r["value"], f"{opct(r['value'])} · {r['rows']:,} rows")
+                              for r in g["rows"]], f"Most common {O['target_name'].lower()} by {g['name'].lower()}")
+            return out
         show = (lambda v: opct(v)) if O["kind"] == "rate" else (lambda v: ofmt(v, O.get("unit")))
         what = f"{O['target_name']} rate" if O["kind"] == "rate" else f"Typical {O['target_name'].lower()}"
         for g in O["groups"][:3]:
@@ -1144,6 +1149,12 @@ def _review_found_html(R) -> str:
     elif kind == "time":
         from .outcome import _fmt as tfmt
         for s_ in R["time"]["series"][:3]:
+            if "by_period" in s_:                      # one row per place per period: the panel's own series
+                what = {"latest": "New", "sum": "Total", "median": "Middle"}.get(s_["agg"], "")
+                name = re.sub(r"^(total|cumulative)\s+", "", s_["name"].lower())
+                out += _bars([(str(p["period"]), p["value"], tfmt(p["value"], s_.get("unit"))) for p in s_["by_period"]],
+                             f"{what} {name} by period")
+                continue
             what = "Total" if s_["agg"] == "sum" else "Average"
             out += _bars([(str(y["year"]) + ("" if y["full"] else " (part)"), y["value"], tfmt(y["value"], s_.get("unit")))
                           for y in s_["yearly"]], f"{what} {s_['name'].lower()} by year")
