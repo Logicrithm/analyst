@@ -342,7 +342,7 @@ def analysis(path, answers):
 
 
 def run(names) -> int:
-    from analyst.report import report, untraced
+    from analyst.report import report, to_html, untraced
     passed = total = 0
     for name in names:
         spec = EXAM[name]
@@ -355,8 +355,14 @@ def run(names) -> int:
             analysis(path, {**spec["answers"], "pii": "keep"})
         R = rep.records
         bad = untraced(rep)
+        try:
+            to_html(rep)                                   # the page the Studio shows must build too
+            page = None
+        except Exception as exc:
+            page = f"{type(exc).__name__}: {exc}"
         print(f"{name} ({time.time() - start:.0f}s)")
-        for said, check in spec["facts"] + [("every number in the report comes from a record", lambda R: not bad)]:
+        for said, check in spec["facts"] + [("every number in the report comes from a record", lambda R: not bad),
+                                            ("the report page builds" + (f" [{page}]" if page else ""), lambda R: not page)]:
             try:
                 ok = bool(check(R))
             except (KeyError, TypeError, IndexError, StopIteration) as exc:
