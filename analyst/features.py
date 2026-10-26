@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+import re
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -74,6 +75,17 @@ def plan_columns(frame, means, profile, target, leakage, keep_personal) -> list[
             plan.append({**entry, "use": "left out", "why": "recorded after the outcome (you confirmed it gives the answer away)"}); continue
         if not p.get("n"):
             plan.append({**entry, "use": "left out", "why": "no values"}); continue
+        if p.get("n", 0) < 0.15 * len(frame):
+            # death height, cause of death: filled only for the few rows where something happened, usually
+            # after the outcome; as a driver it mostly says 'something happened'
+            plan.append({**entry, "use": "left out", "why": f"filled in for only {p['n'] / len(frame):.0%} of rows: it "
+                                                            "describes the few rows where something happened"}); continue
+        if (p.get("type") == "yes/no" or m == "boolean") and col != target:
+            vc = frame[col].dropna().astype(str).value_counts(normalize=True)
+            if len(vc) == 2 and vc.iloc[-1] < 0.03:
+                # died, injured: true for a few rows, and what happened during the outcome rather than before it
+                plan.append({**entry, "use": "left out", "why": f"true for only {vc.iloc[-1]:.1%} of rows: it marks the few "
+                                                                "rows where something happened, often during the outcome"}); continue
         if fsplit.slug(col) in ROW_NUMBER_NAMES:
             plan.append({**entry, "use": "left out", "why": "a row number: it says where a row sits in the file, nothing about it"}); continue
         if m in NEVER and not (m.startswith("pii_") and keep_personal):
@@ -92,7 +104,8 @@ def plan_columns(frame, means, profile, target, leakage, keep_personal) -> list[
             plan.append({**entry, "use": "feature", "how": "date", "why": "a date: year, month, day of the week, the season, and how long before the latest date"}); continue
         if p["type"] == "yes/no" or m == "boolean":
             plan.append({**entry, "use": "feature", "how": "yesno", "why": "yes/no: 1 or 0"}); continue
-        if p["type"] == "number" and not p.get("note"):
+        code = m == "geo" and bool(re.search(r"postal|zip|pin|code", str(col), re.I))   # a postal code: a place, not an amount
+        if p["type"] == "number" and not p.get("note") and not code:
             plan.append({**entry, "use": "feature", "how": "number", "why": "a number, used as it is"}); continue
         spec = fsplit.detect(frame[col])
         if spec:
@@ -397,6 +410,17 @@ def single_leaks(frame, plan, target, train) -> list[tuple[str, str]]:
             continue
         col = item["column"]
         if few:
+            # Empty exactly when the outcome is one answer: the highest point a climber reached is blank for
+            # every climber who turned back. Filled in after the outcome, so it gives the answer away.
+            empty = rel.labels(rows[col]).isna() & y_lab.notna()
+            if 0.05 <= empty.mean() <= 0.95:
+                e_share = y_lab[empty].value_counts(normalize=True)
+                f_share = y_lab[~empty & y_lab.notna()].value_counts(normalize=True)
+                if len(e_share) and e_share.iloc[0] >= 0.99 and f_share.get(e_share.index[0], 0) <= e_share.iloc[0] - 0.2:
+                    found.append((col, f"it is empty in {empty.mean():.0%} of rows, and in those rows {target} is "
+                                       f"{e_share.index[0]} {e_share.iloc[0]:.0%} of the time: it is filled in only once "
+                                       "the outcome is known"))
+                    continue
             x = rel.labels(rows[col])
             ok = x.notna() & y_lab.notna()
             if ok.sum() < 30 or x[ok].nunique() < 2 or x[ok].nunique() > 0.5 * ok.sum():
@@ -520,6 +544,21 @@ def features_cleaned(cleaned) -> Featured:
             table = apply_recipe(frame, recipe)
             replay = table.copy()
             out_of_fold(table, frame, recipe, train, target)
+        # Other amounts of money in the same row (a bonus next to a salary, profit next to sales) move with the
+        # outcome; they don't explain it. Checked after the leaks, so a rate that multiplies to the outcome keeps
+        # that sharper reason.
+        if means.get(target) == "currency":
+            same = [it for it in plan if it["use"] == "feature" and it.get("meaning") == "currency" and it["column"] != target]
+            for it in same:
+                it.update(use="left out", why="another amount of money in the same row: it moves together with "
+                                              f"{target}, it doesn't explain it")
+                notes.append(f"Held out {it['column']}: another amount in the same row as {target}.")
+            if same:
+                gone = {it["column"] for it in same}
+                recipe["columns"] = [c for c in recipe["columns"] if c["column"] not in gone]
+                table = apply_recipe(frame, recipe)
+                replay = table.copy()
+                out_of_fold(table, frame, recipe, train, target)
     return Featured(table=table, target=None if not target else frame[target], target_name=target, train=np.asarray(train),
                     test=np.asarray(test), recipe=recipe, plan=plan, split=split, notes=notes, cleaned=cleaned,
                     replay=replay)

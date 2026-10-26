@@ -117,7 +117,11 @@ def time_review(cleaned, target=None) -> dict | None:
     if entity is not None:
         more = _measures(frame, means, target, time_cols | {entity}, limit=20)
         ent = rel.labels(frame[entity])
-        moving = [c for c in more if _moves(frame[c], ent)][:MAX_MEASURES]   # latitude: a fact about the place
+        moving = [c for c in more if _moves(frame[c], ent)]                 # latitude: a fact about the place
+        when_ = when
+        runs = [c for c in moving if _running_total(pd.Series(rel.numbers(frame[c])), ent, when_)]
+        rest = [c for c in moving if c not in runs and not _change_of(frame[c], runs, frame, ent, when_)]
+        moving = (runs + rest)[:MAX_MEASURES + 1]       # totals so far first: cases, deaths
         return _panel_review(cleaned, frame, when, time_name, grain, entity, moving, means) if moving else None
     span_years = sorted(years.unique())
     per_year_rows = frame.groupby(years).size()
@@ -201,6 +205,7 @@ def time_review(cleaned, target=None) -> dict | None:
     if len(R["full_years"]) < len(R["years"]):
         part = [y for y in R["years"] if y not in R["full_years"]]
         R["note"] = f"{', '.join(map(str, part))} {'is' if len(part) == 1 else 'are'} only partly covered, so left out of yearly comparisons."
+    R["months"] = int(round((when.max() - when.min()).days / 30.4))
     R["findings"], R["actions"] = F, A
     return R
 
@@ -311,6 +316,18 @@ def _entity(frame, when, skip):
     return None
 
 
+def _change_of(x, runs, frame, ent, when) -> bool:
+    """New cases per day next to total cases so far: the day-to-day change of a running total already shown."""
+    v = pd.Series(rel.numbers(x))
+    for r in runs:
+        d = pd.DataFrame({"r": rel.numbers(frame[r]), "v": v, "e": ent, "t": when}).sort_values(["e", "t"])
+        d["dr"] = d.groupby("e")["r"].diff()
+        ok = d[["dr", "v"]].dropna()
+        if len(ok) >= 30 and ok["dr"].std() > 0 and ok["v"].std() > 0 and np.corrcoef(ok["dr"], ok["v"])[0, 1] >= 0.9:
+            return True
+    return False
+
+
 def _running_total(x: pd.Series, ent: pd.Series, when: pd.Series) -> bool:
     """A running total (confirmed cases so far): within each place it never goes down, and it does go up."""
     d = pd.DataFrame({"x": x, "e": ent, "t": when}).dropna().sort_values(["e", "t"])
@@ -356,6 +373,7 @@ def _panel_review(cleaned, frame, when, time_name, grain, entity, measures, mean
             d["new"] = d.groupby("e")["x"].diff().fillna(d["x"])
             by_p = d.groupby("p")["new"].sum()
             s["total"] = float(latest.sum())
+            s["fastest"] = _fastest(d, when, grain)
         elif flow:
             latest_p = d["p"].max()
             full_p = d.groupby("p")["e"].nunique()
@@ -382,8 +400,31 @@ def _panel_review(cleaned, frame, when, time_name, grain, entity, measures, mean
         F += _panel_words(R, s, per, latest, by_p, first=(i == 0))
     if not F:
         return None
+    R["months"] = int(round((when.max() - when.min()).days / 30.4))
     R["findings"], R["actions"] = F, []
     return R
+
+
+def _fastest(d, when, grain):
+    """Places whose new amount grew most from one full month to the next (the last two full months)."""
+    if grain != "day":
+        return None
+    days = d.groupby("p")["t"].nunique()
+    full = [p for p in days.index if days[p] >= 0.8 * days.median()]
+    if len(full) < 2:
+        return None
+    now_p, before_p = full[-1], full[-2]
+    m = d[d["p"].isin([now_p, before_p])].groupby(["e", "p"])["new"].sum().unstack(fill_value=0)
+    if now_p not in m or before_p not in m:
+        return None
+    total_now = m[now_p].sum()
+    big = m[(m[now_p] >= 0.01 * total_now) & (m[before_p] > 0)]
+    if len(big) < 3:
+        return None
+    times = (big[now_p] / big[before_p]).sort_values(ascending=False)
+    return {"month": str(now_p), "before": str(before_p), "all": float(total_now / max(m[before_p].sum(), 1)),
+            "rows": [{"entity": str(k), "times": float(v), "now": float(big.at[k, now_p]), "before": float(big.at[k, before_p])}
+                     for k, v in times.head(3).items()]}
 
 
 def _panel_words(R, s, per, latest, by_p, first):
@@ -402,6 +443,15 @@ def _panel_words(R, s, per, latest, by_p, first):
                           f"is used, not the sum of all rows. Across the {R['entities']} {th} it reaches {s['total']:,.0f} "
                           f"by {R['last']}.",
                   "chart": {**chart_p, "title": f"New {base} per {per} (worked out from the running total)"}})
+        if first and s.get("fastest"):
+            fa = s["fastest"]
+            F.append({"topic": f"fastest:{s['column']}", "title": f"Fastest growth in {label(fa['month'])}: " +
+                      ", ".join(r["entity"] for r in fa["rows"][:3]),
+                      "text": f"New {base} in {label(fa['month'])} against {label(fa['before'])}: " +
+                              "; ".join(f"{r['entity']} {r['times']:.1f}× ({r['before']:,.0f} → {r['now']:,.0f})" for r in fa["rows"])
+                              + f". All {th}: {fa['all']:.1f}×. Only {th} with at least 1% of the month's new {base} are compared.",
+                      "chart": {"type": "bars", "title": f"New {base}, {label(fa['month'])} against {label(fa['before'])}",
+                                "rows": [{"label": r["entity"], "value": r["times"], "shown": f"{r['times']:.1f}×"} for r in fa["rows"]]}})
         if first:
             F.append({"topic": f"leaders:{s['column']}", "title": f"Most {base}: " +
                       ", ".join(f"{r['entity']} {fmt(r['value'])}" for r in top[:3]),

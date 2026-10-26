@@ -21,6 +21,9 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
+
 SCHEMA_VERSION = 2
 MAX_FINDINGS = 5
 MAX_HELD = 5
@@ -78,7 +81,7 @@ FORMATS = {
     "num": lambda v: f"{v:,.0f}" if abs(v) >= 100 else f"{v:,.2f}",
     "money": money,
     "text": lambda v: str(v),
-    "signed": lambda v: f"{_sign(v)}{abs(v):.1f}%",                 # an effect already in percent
+    "signed": lambda v: _times(1 + v / 100) if v >= 200 or v <= -50 else f"{_sign(v)}{abs(v):.1f}%",   # 57×, 0.45×
     "points": lambda v: f"{_sign(v)}{abs(v):.1f} points",           # an effect in percentage points
     "signed_num": lambda v: f"{_sign(v)}{abs(v):,.0f}" if abs(v) >= 100 else f"{_sign(v)}{abs(v):,.2f}",
     "signed_money": lambda v: f"{_sign(v)}{money(abs(v))}",
@@ -584,7 +587,17 @@ def _links(R) -> list[dict]:
            "that reverse it)." + (" They compare two columns at a time; the fair comparisons above hold the rest "
                                   "equal and come first." if R.get("drivers") else "")).done()]
     leaks = _leaks(R)
-    found = [i for i, f in enumerate(e["findings"]) if f["reported"]]
+    running = {x["column"] for x in ((R.get("time") or {}).get("series") or []) if x.get("running")}
+    grouped = set(R.get("group_level") or [])
+    from .describe import obvious_pair
+    time_col = ((R.get("intake") or {}).get("dataset") or {}).get("time_column")
+    panel = bool((R.get("time") or {}).get("panel"))
+    # links among a panel's measures (cases and recoveries both grow) and straight lines through time are what the
+    # time review already says properly; same-topic pairs and repeated group numbers say nothing
+    pointless = lambda cols: (len(set(cols) & running) == 2) or bool(set(cols) & grouped) or obvious_pair(cols) \
+        or (R.get("pick") == "time" and (panel or any(time_col and str(time_col).lower().replace(" ", "_") in str(c).lower()
+                                                     or re.search(r"date|year|month|day|time", str(c), re.I) for c in cols)))
+    found = [i for i, f in enumerate(e["findings"]) if f["reported"] and not pointless(f["columns"])]
     found = sorted(found, key=lambda i: (bool(set(e["findings"][i]["columns"]) & leaks),
                                          not e["findings"][i]["about_goal"]))[:MAX_FINDINGS]
     for i in found:
@@ -597,7 +610,11 @@ def _links(R) -> list[dict]:
         for k in range(len(e["findings"][i]["notes"])):
             st.say(" Note: ").fact("exploration", f"findings.{i}.notes.{k}", "text")
         out.append(st.done())
-    held = [i for i, f in enumerate(e["findings"]) if not f["reported"] and f["about_goal"]][:MAX_HELD]
+    # 'Held back: too small to matter' next to a review that reports the same thing reads as a contradiction
+    if not found:
+        out = []                                         # nothing left worth listing: no intro line over nothing
+    held = [] if R.get("pick") in ("sales", "time", "outcome", "describe") else \
+        [i for i, f in enumerate(e["findings"]) if not f["reported"] and f["about_goal"]][:MAX_HELD]
     for i in held:
         out.append(Statement(R, "held").say("Held back: ").fact("exploration", f"findings.{i}.headline", "text")
                    .say(". Why: ").fact("exploration", f"findings.{i}.why_not", "text").done())
@@ -712,9 +729,13 @@ def _sales_data(R) -> list[dict]:
                                        if "amount" not in roles else _readable(roles["amount"]))
                 + ". Change these in 'Your answers' if they are wrong.").done()]
     f = S["funnel"]
-    out.append(Statement(R).fact("sales", "funnel.0.rows", "count").say(" lines in the table; what was set aside before "
-                                                                         "counting sales:").done())
+    nothing = all(x["rows"] == f[0]["rows"] for x in f)
+    out.append(Statement(R).fact("sales", "funnel.0.rows", "count").say(
+        " lines in the table; nothing needed setting aside before counting sales (no cancellations, returns, postage "
+        "or zero-price lines)." if nothing else " lines in the table; what was set aside before counting sales:").done())
     for i in range(1, len(f)):
+        if f[i]["rows"] == f[i - 1]["rows"]:
+            continue                                     # nothing set aside at this step: not worth a line
         out.append(Statement(R, "detail").fact("sales", f"funnel.{i}.step", "text").say(": ")
                    .fact("sales", f"funnel.{i - 1}.rows", "count").say(" → ").fact("sales", f"funnel.{i}.rows", "count")
                    .say(" lines").done())
@@ -762,8 +783,7 @@ def _review_actions(key):
     def fn(R):
         acts = R[key].get("actions") or []
         if not acts:
-            return [Statement(R).say("Nothing here calls for a change on its own: the findings describe the data; "
-                                     "what to do with them needs someone who knows the business.").done()]
+            return []
         return [Statement(R, "action").fact(key, f"actions.{i}.title", "text").say(" ").fact(key, f"actions.{i}.text", "text").done()
                 for i in range(len(acts))]
     return fn
@@ -780,8 +800,17 @@ def _review_data(R) -> list[dict]:
 def _review_limits(R) -> list[dict]:
     out = [Statement(R).say("These are patterns in the data, not proof of cause: something not recorded may be behind "
                             "them.").done()]
-    if R.get("time") and len(R["time"].get("full_years", [])) <= 5:
-        out.append(Statement(R).say("With few years of data, one unusual year can look like a trend.").done())
+    T = R.get("time")
+    if T:
+        days = (pd.Timestamp(T["last"]) - pd.Timestamp(T["first"])).days
+        if days < 730:
+            if days < 365 and T.get("months"):
+                out.append(Statement(R).say("The data covers about ").fact("time", "months", "count")
+                           .say(" months, so a pattern in it may not last.").done())
+            else:
+                out.append(Statement(R).say("The data covers less than two years, so a pattern in it may not last.").done())
+        elif len(T.get("full_years", [])) <= 5 and not T.get("panel"):
+            out.append(Statement(R).say("With few years of data, one unusual year can look like a trend.").done())
     return out
 
 
@@ -823,13 +852,47 @@ def build_report(records: dict) -> Report:
         title = f"What is in {name}"
         sections = [(t, fn(R)) for t, fn in DESCRIBE_SECTIONS]
     elif kind == "time":
-        names = [s_["name"].lower() for s_ in R["time"]["series"]]
-        title = f"How {', '.join(names[:2])}{' and more' if len(names) > 2 else ''} changed over time"
+        T = R["time"]
+        names = [re.sub(r"^(total|cumulative)\s+", "", s_["name"].lower()) for s_ in T["series"]]
+        span = f"{pd.Timestamp(T['first']).strftime('%b %Y')} to {pd.Timestamp(T['last']).strftime('%b %Y')}"
+        title = (f"How {names[0]} grew across {T['things']}, {span}" if T.get("panel") else
+                 f"How {', '.join(names[:2])}{' and more' if len(names) > 2 else ''} changed, {span}")
         sections = [(t, fn(R)) for t, fn in TIME_SECTIONS]
     else:
         sections = [(t, fn(R)) for t, fn in SECTIONS]
     return Report(title=title, sections=[{"title": t, "items": items} for t, items in sections if items],
                   records=R, verdict=(R.get("review") or {}).get("verdict") if kind == "none" else None)
+
+
+def _times(x: float) -> str:
+    """A ratio as people say it: 57×, 3.4×, 0.45×."""
+    return f"{x:,.0f}×" if x >= 10 else f"{x:.1f}×" if x >= 1 else f"{x:.2f}×"
+
+
+def group_level(frame) -> list[str]:
+    """Numbers that are one value per group, repeated on every row of it: volunteers per country and year next
+    to each company's count. A link between them and a row's own numbers is an artefact of the repeat."""
+    from . import explore_relations as rel
+    n = len(frame)
+    if n < 100:
+        return []
+    years = [c for c in frame.columns if re.fullmatch(r"(year|yr)s?", str(c).lower())]
+    labels = [c for c in frame.columns if 3 <= frame[c].nunique(dropna=True) <= n / 3
+              and np.isnan(rel.numbers(frame[c])).mean() > 0.9]
+    out = []
+    for c in frame.columns:
+        x = pd.Series(rel.numbers(frame[c]))
+        if x.notna().mean() < 0.5 or x.nunique() < 3 or c in years:
+            continue
+        for g in labels:
+            keys = [frame[g].astype(str)] + [frame[y].astype(str) for y in years]
+            per = x.groupby(keys).nunique()
+            back = frame[g].astype(str).groupby(x).nunique()          # pclass 1 = class 'First': a copy, not a repeat
+            if len(per) >= 3 and (per <= 1).mean() >= 0.95 and len(per) < 0.5 * x.notna().sum() \
+                    and not (back <= 1).mean() >= 0.95:
+                out.append(str(c))
+                break
+    return out
 
 
 def records_of(cleaned, explored=None, featured=None, modelled=None, reviewed=None, model_missing=None,
@@ -872,6 +935,7 @@ def records_of(cleaned, explored=None, featured=None, modelled=None, reviewed=No
         R["review"] = json.loads(json.dumps(review_summary(reviewed), default=float))
     if model_missing:
         R["model_missing"] = model_missing
+    R["group_level"] = group_level(cleaned.frame)
     return R
 
 

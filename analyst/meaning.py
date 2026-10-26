@@ -48,11 +48,12 @@ _GEO_WORDS = {"city", "state", "district", "country", "region", "pincode", "pin"
               "latitude", "longitude", "lat", "lon", "lng", "शहर", "राज्य", "जिला", "गाँव", "गांव", "पिनकोड"}
 _MONEY_WORDS = {"amount", "amt", "price", "cost", "salary", "income", "revenue", "sales", "spend", "spending",
                 "balance", "fee", "fees", "fare", "payment", "paid", "principal", "budget", "profit", "loss",
-                "mrp", "value", "wage", "wages", "rent", "emi", "rs", "inr", "usd", "eur", "₹", "$", "€"}
+                "mrp", "value", "wage", "wages", "rent", "emi", "rs", "inr", "usd", "eur", "₹", "$", "€",
+                "comp", "compensation", "bonus", "bonuses", "commission", "allowance", "incentive", "stipend"}
 _PCT_WORDS = {"pct", "percent", "percentage", "%"}
 _COUNT_WORDS = {"count", "qty", "quantity", "units", "unit", "items", "sessions", "visits", "footfall", "size",
                 "employees", "students", "children", "members", "appeared", "pieces", "orders", "tickets",
-                "headcount", "n", "votes", "cases", "deaths", "births", "clicks", "views", "likes", "downloads",
+                "headcount", "n", "votes", "cases", "case", "death", "confirmed", "cured", "recovered", "deaths", "births", "clicks", "views", "likes", "downloads",
                 "calls", "trips", "arrivals", "departures"}
 _RATING_WORDS = {"rating", "ratings", "stars", "grade", "level", "rank", "tier", "class"}
 # Words that make text values ordered. Not "class": in prepared datasets that is usually
@@ -331,6 +332,11 @@ def _label(col, values):
                 if units == {"%"} or words & _PCT_WORDS:
                     return "percentage", "values are numbers with a % sign", None
                 return "measure", f"{len(ok)}/{len(sample)} values are numbers once symbols are removed", None
+            if len(ok) >= 0.99 * len(sample) and nd > 20:
+                # plain numbers with one stray mark ('0#' once in 4,692 deaths): still numbers; cleaning flags the odd one
+                if words & _COUNT_WORDS and min(v for v, _, _ in ok) >= 0:
+                    return "count", f"{len(ok)}/{len(sample)} values are whole counts; the rest have a stray mark", None
+                return "measure", f"{len(ok)}/{len(sample)} values are plain numbers; the rest have a stray mark", None
     if storage == "string" and n >= 10 and nd >= 0.9 * n and _share(
             distinct, lambda v: bool(re.search(r"\d", v)) and len(v.split()) <= 2 and len(v) <= 24) >= 0.9:
         return "id", "unique short codes containing digits", None

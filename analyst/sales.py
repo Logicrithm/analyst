@@ -530,8 +530,7 @@ def _words_for(R, money):
                           "average year)" + (f", about {se['peak_vs_low']:.1f}× {se['low']}, the quietest month." if se.get("peak_vs_low") else ".")})
         if se["top3_share"] >= 0.32:
             Act.append({"title": f"Plan stock and staff for {span.replace(' to ', '–')}.",
-                        "text": f"{_pct(se['top3_share'])} of the year's sales arrive in those three months. Order for them "
-                                f"at least a month ahead."})
+                        "text": f"{_pct(se['top3_share'])} of the year's sales arrive in those three months."})
     c = R.get("customers")
     if c:
         s = f"Out of {c['n']:,} customers, a small group carries the business."
