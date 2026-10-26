@@ -81,7 +81,8 @@ FORMATS = {
     "num": lambda v: f"{v:,.0f}" if abs(v) >= 100 else f"{v:,.2f}",
     "money": money,
     "text": lambda v: str(v),
-    "signed": lambda v: _times(1 + v / 100) if v >= 200 or v <= -50 else f"{_sign(v)}{abs(v):.1f}%",   # 57×, 0.45×
+    "signed": lambda v: f"{_sign(v)}{abs(v):.1f}%",
+    "pct_times": lambda v: _times(1 + v / 100),                     # +5,700% reads as 58×, −54% as 0.46×
     "points": lambda v: f"{_sign(v)}{abs(v):.1f} points",           # an effect in percentage points
     "signed_num": lambda v: f"{_sign(v)}{abs(v):,.0f}" if abs(v) >= 100 else f"{_sign(v)}{abs(v):,.2f}",
     "signed_money": lambda v: f"{_sign(v)}{money(abs(v))}",
@@ -224,6 +225,8 @@ def _group_line(R, kind="finding") -> list[dict]:
     if g["by"] == "fair":
         fmt = _effect_format(D)
         rows = g["rows"]
+        if fmt == "signed" and any(v >= 200 or v <= -50 for r in rows for v in (r["fair"], r["low"], r["high"])):
+            fmt = "pct_times"                            # one unit across the whole sentence
         ref = next(i for i, r in enumerate(rows) if r.get("reference"))
         st = Statement(R, kind).say("Compared with ").name("drivers", f"groups.rows.{ref}.group") \
             .say(" at the same size" if D.get("size") else "").say(", with every other column held equal, ") \
@@ -233,7 +236,7 @@ def _group_line(R, kind="finding") -> list[dict]:
             st.say(" and " if k else "").fact("drivers", f"groups.rows.{i}.fair", fmt).say(" in ") \
                 .name("drivers", f"groups.rows.{i}.group").say(" (95% range ").fact("drivers", f"groups.rows.{i}.low", fmt) \
                 .say(" to ").fact("drivers", f"groups.rows.{i}.high", fmt) \
-                .say(": not a clear difference)" if rows[i]["low"] <= 0 <= rows[i]["high"] else ")")
+                .say(": not a clear difference)" if round(rows[i]["low"], 1) <= 0 <= round(rows[i]["high"], 1) else ")")
         return [st.say(", among ").length("drivers", "groups.rows").say(" ").name("drivers", "groups.column")
                 .say(" groups.").done()]
     fmt = _value_format(D)
@@ -248,6 +251,8 @@ def _effect_line(R, i, kind) -> dict:
     D = R["drivers"]
     e = D["effects"][i]
     fmt = _effect_format(D)
+    if fmt == "signed" and any(v is not None and (v >= 200 or v <= -50) for v in (e["fair"], e["low"], e["high"], e.get("raw"))):
+        fmt = "pct_times"                                # 0.46× (0.39× to 0.53×): one unit for the whole line
     st = Statement(R, kind).say("At ").say(_held_equal(D)).say(", ").name("drivers", f"effects.{i}.column").say(" ") \
         .name("drivers", f"effects.{i}.level").say(" goes with ").fact("drivers", f"effects.{i}.fair", fmt) \
         .say(" in ").name("drivers", "target").say(" compared with ").name("drivers", f"effects.{i}.reference") \
@@ -448,12 +453,15 @@ def _what_matters(R) -> list[dict]:
             out.append(Statement(R, "detail").name("drivers", f"redundant.{i}.column")
                        .say(" has the same value in every row, so it says nothing and is left out.").done())
             continue
-        out.append(Statement(R, "detail").name("drivers", f"redundant.{i}.column").say(" is not counted on its own: ")
-                   .name("drivers", f"redundant.{i}.said_by").say(" already says it for ")
-                   .fact("drivers", f"redundant.{i}.share", "pct").say(" of rows.").done())
+        out.append(Statement(R, "detail").name("drivers", f"redundant.{i}.column").say(" and ")
+                   .name("drivers", f"redundant.{i}.said_by").say(" nearly always go together (in ")
+                   .fact("drivers", f"redundant.{i}.share", "pct").say(" of rows), so only ")
+                   .name("drivers", f"redundant.{i}.said_by").say(" is compared.").done())
     g = D.get("groups")
     if g and g["by"] == "fair":
         efmt, vfmt = _effect_format(D), _value_format(D)
+        if efmt == "signed" and any(r["fair"] >= 200 or r["fair"] <= -50 for r in g["rows"]):
+            efmt = "pct_times"
         for i, r in enumerate(g["rows"]):
             st = Statement(R, "detail").name("drivers", f"groups.rows.{i}.group").say(": ")
             if r.get("reference"):
@@ -498,9 +506,9 @@ def _fair(R) -> list[dict]:
     fmt = _effect_format(D)
     for i, e in enumerate(D["effects"]):
         if e["kind"] == "number" and e["clear"]:
-            out.append(Statement(R, "finding").say("At " + _held_equal(D) + ", going from ")
-                       .fact("drivers", f"effects.{i}.from", "val").say(" to ").fact("drivers", f"effects.{i}.to", "val")
-                       .say(" ").name("drivers", f"effects.{i}.column").say(" (a typical low and high value) goes with ")
+            out.append(Statement(R, "finding").say(("With " + _held_equal(D) if D.get("main") or D.get("size") else "With everything else equal") + ", rows with ")
+                       .name("drivers", f"effects.{i}.column").say(" at ").fact("drivers", f"effects.{i}.to", "val")
+                       .say(" instead of ").fact("drivers", f"effects.{i}.from", "val").say(" have ")
                        .fact("drivers", f"effects.{i}.fair", fmt).say(" in ").name("drivers", "target").say(" (95% range ")
                        .fact("drivers", f"effects.{i}.low", fmt).say(" to ").fact("drivers", f"effects.{i}.high", fmt)
                        .say(").").done())
@@ -588,7 +596,7 @@ def _links(R) -> list[dict]:
                                   "equal and come first." if R.get("drivers") else "")).done()]
     leaks = _leaks(R)
     running = {x["column"] for x in ((R.get("time") or {}).get("series") or []) if x.get("running")}
-    grouped = set(R.get("group_level") or [])
+    grouped = set(R.get("group_level") or []) | set(R.get("sparse") or [])
     from .describe import obvious_pair
     time_col = ((R.get("intake") or {}).get("dataset") or {}).get("time_column")
     panel = bool((R.get("time") or {}).get("panel"))
@@ -597,7 +605,20 @@ def _links(R) -> list[dict]:
     pointless = lambda cols: (len(set(cols) & running) == 2) or bool(set(cols) & grouped) or obvious_pair(cols) \
         or (R.get("pick") == "time" and (panel or any(time_col and str(time_col).lower().replace(" ", "_") in str(c).lower()
                                                      or re.search(r"date|year|month|day|time", str(c), re.I) for c in cols)))
-    found = [i for i, f in enumerate(e["findings"]) if f["reported"] and not pointless(f["columns"])]
+    target = ((R.get("intake") or {}).get("person") or {}).get("target")
+    tcol = str(target).lower().replace(" ", "_") if target and target != "none" else None
+    from .describe import STOP as GOAL_STOP, SYNONYMS, _col_words, _stem
+    goal = str(((R.get("intake") or {}).get("person") or {}).get("goal") or "").lower()
+    gw = {_stem(w) for w in re.findall(r"[a-z]+", goal) if w not in GOAL_STOP and len(w) > 2}
+    gw |= set().union(*(SYNONYMS.get(w, set()) for w in gw)) if gw else set()
+
+    def about(cols):
+        if R.get("pick") == "outcome" and tcol is not None:
+            return any(str(c).lower() == tcol for c in cols)       # 'what goes with churn': links with churn only
+        if R.get("pick") == "describe" and gw:
+            return bool(set().union(*(_col_words(c) for c in cols)) & gw)   # a survey: links about the question
+        return True
+    found = [i for i, f in enumerate(e["findings"]) if f["reported"] and not pointless(f["columns"]) and about(f["columns"])]
     found = sorted(found, key=lambda i: (bool(set(e["findings"][i]["columns"]) & leaks),
                                          not e["findings"][i]["about_goal"]))[:MAX_FINDINGS]
     for i in found:
@@ -869,6 +890,19 @@ def _times(x: float) -> str:
     return f"{x:,.0f}×" if x >= 10 else f"{x:.1f}×" if x >= 1 else f"{x:.2f}×"
 
 
+def sparse_columns(frame) -> list[str]:
+    """Columns that say nothing in a link: filled for few rows (death height), a flag true for very few
+    (died), or one answer for almost everyone (97% said yes)."""
+    out = []
+    for c in frame.columns:
+        s = frame[c]
+        filled = s.notna().mean()
+        vc = s.dropna().astype(str).value_counts(normalize=True)
+        if filled < 0.15 or (len(vc) and vc.iloc[0] >= 0.95) or (len(vc) == 2 and vc.iloc[-1] < 0.03):
+            out.append(str(c))
+    return out
+
+
 def group_level(frame) -> list[str]:
     """Numbers that are one value per group, repeated on every row of it: volunteers per country and year next
     to each company's count. A link between them and a row's own numbers is an artefact of the repeat."""
@@ -936,6 +970,7 @@ def records_of(cleaned, explored=None, featured=None, modelled=None, reviewed=No
     if model_missing:
         R["model_missing"] = model_missing
     R["group_level"] = group_level(cleaned.frame)
+    R["sparse"] = sparse_columns(cleaned.frame)
     return R
 
 

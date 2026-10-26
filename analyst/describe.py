@@ -167,7 +167,10 @@ def describe_review(cleaned, explored=None) -> dict | None:
         segs = [c for c in dict.fromkeys(who + scores + cats) if c != answers[0] and c not in in_family and person(c)
                 and not obvious_pair([c, answers[0]])]
         at = next(i for i, f in enumerate(F) if f["topic"] == f"answer:{answers[0]}") + 1
-        F[at:at] = _depends(cleaned, frame, answers[0], segs)[:2]        # right under the answer it qualifies
+        deps = _depends(cleaned, frame, answers[0], segs)[:2]
+        if deps:                                                         # the headline must not give one winner
+            F[at - 1]["title"] += " — but it depends on " + " and ".join(d["title"].split(" depends on ")[1] for d in deps)
+        F[at:at] = deps                                                  # right under the answer it qualifies
     for c, (rows, k) in sorted(multis.items(), key=lambda kv: rel_score(kv[0]), reverse=True)[:1]:
         F.append({"topic": f"choices:{c}", "title": f"{display(cleaned, c)}: {rows[0]['label']} is chosen most ({_pct(rows[0]['value'])})",
                   "text": f"{k:,} people could pick several. Most picked: " + ", ".join(f"{r['label']} ({_pct(r['value'])})" for r in rows[:4]) + ".",
@@ -184,6 +187,8 @@ def describe_review(cleaned, explored=None) -> dict | None:
                         key=lambda f: (-len(set().union(*(_col_words(c) for c in f["columns"])) & goal), -abs(strength(f)))):
             if picked >= 2:
                 break
+            if goal and not (set().union(*(_col_words(c) for c in f["columns"])) & goal):
+                continue                                 # only links about what was asked
             head = f.get("headline") or ""
             if not head or "NA" in head or set(f["columns"]) <= parts_of or obvious_pair(f["columns"]) \
                     or set(f["columns"]) & repeated or any(_one_answer(frame, c) for c in f["columns"]):
@@ -312,7 +317,7 @@ def _depends(cleaned, frame, answer, segments):
             tie = len(sh) > 1 and sh.iloc[0] - sh.iloc[1] < 0.02          # 27.5% against 26.9% is a tie
             rows.append({"group": str(g), "top": f"{sh.index[0]} and {sh.index[1]} (a tie)" if tie else str(sh.index[0]),
                          "share": float(sh.iloc[0]), "n": int(sizes[g]), "shares": sh, "first": str(sh.index[0])})
-        tops = {r["first"] for r in rows if "(a tie)" not in r["top"]}
+        tops = {r["first"] for r in rows}
         if len(tops) < 2:
             continue
         # how strongly it flips: the top answer of one group against its share in another group

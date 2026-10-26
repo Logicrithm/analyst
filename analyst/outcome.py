@@ -264,11 +264,12 @@ def outcome_review(f, D: dict | None) -> dict | None:
         else:
             labs = rel.labels(x).map(_lab)
             top = labs.value_counts()
-            big = top[top >= max(MIN_GROUP, 0.005 * R["known"])]   # a group big enough to matter
+            need = max(MIN_GROUP, min(0.01 * R["known"], 100))       # 1% of rows, but 100 rows is always enough
+            big = top[top >= need]
             if len(big) > 300:                            # too many kinds to compare fairly: the most common ones
                 big = big.iloc[:300]
             many = len(big)
-            capped = len(top[top >= max(MIN_GROUP, 0.005 * R["known"])]) > len(big)
+            capped = len(top[top >= need]) > len(big)
             yv, lv = y.to_numpy(dtype=float), labs.to_numpy(dtype=object)
             okm = ~np.isnan(yv)
             for level in big.index:
@@ -280,11 +281,15 @@ def outcome_review(f, D: dict | None) -> dict | None:
                     rows.append({"group": str(level), "value": stat(part), "rows": int(len(part))})
             kind = "category"
             rows.sort(key=lambda r: -r["value"])
-            if len(rows) > MAX_LEVELS + 2:                # the highest and the lowest groups, not just the commonest
-                rows = rows[:MAX_LEVELS // 2] + rows[-(MAX_LEVELS // 2):]
+            if len(rows) > MAX_LEVELS + 2:                # the highest and the lowest groups, and the 3 commonest
+                common = {r["group"] for r in sorted(rows, key=lambda r: -r["rows"])[:3]}
+                ends = rows[:MAX_LEVELS // 2] + rows[-(MAX_LEVELS // 2):]
+                rows = [r for r in rows if r in ends or r["group"] in common]
         if len(rows) < 2:
             continue
         hi_, lo_ = max(rows, key=lambda r: r["value"]), min(rows, key=lambda r: r["value"])
+        if hi_["value"] == lo_["value"]:
+            continue                                     # every group the same: nothing to say
         g = {"column": col, "name": display(cleaned, col), "kind": kind, "share": shares.get(col, 0.0), "rows": rows,
              "high": hi_, "low": lo_, "kinds": many if kind == "category" else None, "capped": kind == "category" and capped,
              "time": bool(numeric and _is_year(xn[~np.isnan(xn)]))}
@@ -386,6 +391,11 @@ def _same_rows(frame, cols) -> dict:
     return {k: min(v, key=lambda cl: len(cl[1])) for k, v in seen.items() if len(v) >= 2}
 
 
+def _effect_words(v, D):
+    scale = (D or {}).get("scale")
+    return f"{abs(v):.1f} points" if scale == "yes/no" else f"{abs(v):.0f}%" if scale == "log" else _fmt(abs(v))
+
+
 def _fair(D, col, main_name=None) -> tuple[str, str] | None:
     """Does the gap hold when the rest is held equal (drivers.py)? ('holds' | 'mixed' | 'unclear', a sentence)."""
     if not D:
@@ -398,7 +408,11 @@ def _fair(D, col, main_name=None) -> tuple[str, str] | None:
     if cats:
         mis = [e for e in cats if e.get("misleading")]
         if mis and len(mis) * 2 >= len(cats):
-            return "mixed", f"most of this gap comes from {main}: compared at the same {main}, it mostly goes away"
+            clear = sorted([e for e in cats if e["clear"]], key=lambda e: -abs(e["fair"]))
+            kept = (f"{clear[0]['level']} against {clear[0]['reference']}: {'+' if clear[0]['fair'] >= 0 else '−'}"
+                    f"{_fmt(abs(clear[0]['fair']), (D or {}).get('unit')) if D.get('scale') == 'units' else _effect_words(clear[0]['fair'], D)}"
+                    f" at the same {main}") if clear else None
+            return "mixed", f"most of this gap comes from {main}: compared at the same {main}, it mostly goes away", kept
         if any(e["clear"] for e in cats):
             return "holds", f"it holds when rows with the same {main} are compared"
         return "unclear", "compared like for like, the difference is not clear"
@@ -476,7 +490,7 @@ def _words(R):
         text = (f"{lead}: {show(hi['value'])} {at(hi['group'])} ({hi['rows']:,} rows), against "
                 f"{show(lo['value'])} {at(lo['group'])} ({lo['rows']:,} rows).")
         if (g.get("kinds") or 0) > MAX_LEVELS + 2:
-            text += (f" Shown: the {MAX_LEVELS // 2} highest and {MAX_LEVELS // 2} lowest of the "
+            text += (f" Shown: the {MAX_LEVELS // 2} highest, the {MAX_LEVELS // 2} lowest and the 3 most common of the "
                      + (f"{g['kinds']:,} most common {g['name'].lower()} groups." if g.get("capped") else
                         f"{g['kinds']:,} {g['name'].lower()} groups big enough to compare."))
         if g.get("not_recorded"):
@@ -484,7 +498,10 @@ def _words(R):
                      f"{g['not_recorded']}, rather than truly zero, so this gap says little.")
         elif g.get("fair"):
             text += f" {g['fair'][1][:1].upper() + g['fair'][1][1:]}."
-        title = f"{g['name']}: {show(hi['value'])} for {hi['group']}, {show(lo['value'])} for {lo['group']}"
+        what_t = f"{t.lower()} rate" if R["kind"] == "rate" else f"{'average' if what == 'average' else 'typical'} {t.lower()}"
+        title = (f"{g['name']}: {what_t} {show(hi['value'])} when {hi['group']}, against {show(lo['value'])} when {lo['group']}"
+                 if g["kind"] == "number" else
+                 f"{g['name']}: highest for {hi['group']} ({show(hi['value'])}), lowest for {lo['group']} ({show(lo['value'])})")
         big = max(g["rows"], key=lambda r: r["rows"])
         if g["kind"] == "category" and big is not hi and big is not lo and big["rows"] >= 0.4 * R["known"]:
             # women are 79% of a salary survey: the headline names them, not only the two ends
@@ -495,8 +512,11 @@ def _words(R):
         F.append({"topic": g["column"], "title": title, "text": text, "chart": _chart(R, g, show)})
     if weak:
         names = [g["name"].lower() for g in weak]
+        def left(g):                                     # what is left like for like, when it is still clear
+            f = g.get("fair") or ()
+            return f" (like for like: {f[2]})" if len(f) > 2 and f[2] else ""
         parts = "; ".join(f"{g['name'].lower()}: {show(g['high']['value'])} for {g['high']['group']} vs "
-                          f"{show(g['low']['value'])} for {g['low']['group']}" for g in weak)
+                          f"{show(g['low']['value'])} for {g['low']['group']}{left(g)}" for g in weak)
         mixed = [g for g in weak if g["fair"][0] == "mixed"]
         src = str(mixed[0]['fair'][1]).split(':')[0].replace('most of this gap comes from ', '') if mixed else None
         why = (f"Most of each gap comes from {src}: compared at the same {src}, what is left is much smaller"
@@ -518,9 +538,10 @@ def _words(R):
             _, g, pick = best
             word = "highest" if R["tone"] == "bad" else "lowest"
             A.append({"title": f"Start with {g['name'].lower()} = {pick['group']}.",
-                      "text": f"{show(pick['value'])} {t.lower()} there against {_pct(overall)} overall, across "
-                              f"{pick['rows']:,} rows: the {word} rate among the big groups. Look at what these rows "
-                              "have in common before acting; the data shows a link, not the cause."})
+                      "text": f"{pick['rows']:,} rows have {g['name'].lower()} = {pick['group']}, with a {t.lower()} rate of "
+                              f"{show(pick['value'])} against {_pct(overall)} overall: the {word} among the big groups"
+                              + (f", and {g['fair'][1]}" if g.get("fair") and g["fair"][0] == "holds" else "")
+                              + ". The data shows a link, not proof of cause."})
     if R.get("leaks"):
         A.append({"title": "Check the columns left out as answers.",
                   "text": "Left out because they give the answer away: " + ", ".join(x["name"] for x in R["leaks"]) +

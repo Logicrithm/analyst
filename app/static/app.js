@@ -690,6 +690,28 @@ const ORDER = [["overview", "Your file", "See the insights"], ["insights", "Resu
 const NEXT_VIEW = { overview: "insights", insights: "report", columns: "questions", questions: "cleaning", cleaning: "insights",
   findings: "report", features: "model", model: "review", review: "report", report: "download" };
 
+// How to read each page, in plain words: what it is for, what to look at first, what to do on it.
+const GUIDE = {
+  overview: ["What your file holds: how many rows, what one row stands for, and how complete it is.",
+    "“Needs your attention” lists what only you can decide. Everything else was handled and is listed under it.",
+    "Start here: write what you want to find out and pick the column it is about (or none)."],
+  insights: ["The answers, one finding per line on the left. Click one to see its chart and the numbers behind it.",
+    "“Holds when compared like for like” means the gap stays when rows that are otherwise the same are compared.",
+    "These are links in the data, not proof of cause: something not recorded may be behind them."],
+  columns: ["Every column in plain words: what kind of thing it holds, its usual values, and how many are empty.",
+    "Click a column to see everything about it. A wrong type here (a code read as a number) is worth telling us."],
+  questions: ["Only what the data can't tell by itself. A suggestion is already picked; change it only if it's wrong.",
+    "Your goal and the column you care about decide which analysis runs."],
+  cleaning: ["What was changed and why. Your original file is never touched; the cleaned copy is saved separately.",
+    "Anything that needs judgement (a likely typo, a short form) waits for your yes. Click a group to see the rows."],
+  findings: ["Every pair of columns that clearly go together, checked so that chance and a few odd rows can't fake one.",
+    "This is the detail behind the Insights page: read Insights first."],
+  report: ["Everything in one document, in the order an analyst writes: the answer, the findings, then how far to trust it.",
+    "Every number in it comes from the steps before; nothing is typed in by hand."],
+  download: ["The cleaned table and a record of every change, saved on this computer."],
+  feedback: ["What you noted as right, wrong or an idea, kept with the file it was about. It is how the analyst improves."],
+};
+
 function pageHead(title, sub, ...right) {
   const at = ORDER.findIndex(([v]) => v === S.view);
   const step = at >= 0 ? ORDER[at] : null;
@@ -701,7 +723,9 @@ function pageHead(title, sub, ...right) {
     el("div", { class: "ph-main" },
       btn ? el("span", { class: "ph-ic" }, btn.cloneNode(true)) : null,
       el("div", {}, step ? el("div", { class: "ph-eyebrow", text: step[1] }) : null,
-        el("h2", { text: title }), sub ? el("p", { text: sub }) : null)),
+        el("h2", { text: title }), sub ? el("p", { text: sub }) : null,
+        GUIDE[S.view] ? el("details", { class: "ph-guide" }, el("summary", { text: "How to read this page" }),
+          el("ul", {}, GUIDE[S.view].map((t) => el("li", { text: t })))) : null)),
     side.length ? el("div", { style: "display:flex;gap:10px;align-items:center" }, side) : null);
 }
 

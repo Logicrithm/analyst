@@ -104,7 +104,7 @@ def plan_columns(frame, means, profile, target, leakage, keep_personal) -> list[
             plan.append({**entry, "use": "feature", "how": "date", "why": "a date: year, month, day of the week, the season, and how long before the latest date"}); continue
         if p["type"] == "yes/no" or m == "boolean":
             plan.append({**entry, "use": "feature", "how": "yesno", "why": "yes/no: 1 or 0"}); continue
-        code = m == "geo" and bool(re.search(r"postal|zip|pin|code", str(col), re.I))   # a postal code: a place, not an amount
+        code = bool(re.search(r"postal|zip|pin_?code|post_?code", str(col), re.I))      # a postal code: a place, not an amount
         if p["type"] == "number" and not p.get("note") and not code:
             plan.append({**entry, "use": "feature", "how": "number", "why": "a number, used as it is"}); continue
         spec = fsplit.detect(frame[col])

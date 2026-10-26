@@ -445,6 +445,8 @@ def words(f, roles, units) -> str:
                     f"{rs[0]['n']:,}) against {rs[-1]['rate']:.0%} of {c[0]} = {rs[-1]['group']} ({rs[-1]['yes']:,} of "
                     f"{rs[-1]['n']:,}); Cramér's V {e['value']:.2f}{ci_text}.")
         m = f["most_over"]
+        if "share" in m:                                 # the headline already gives the shares: say what else matters
+            return f"Counted on {f['n']:,} rows; the other kinds of {c[0]} are closer to the overall share."
         return (f"{c[0]} and {c[1]} go together (Cramér's V {e['value']:.2f}{ci_text}): {c[0]} = {m['row']} comes with "
                 f"{c[1]} = {m['column']} {m['lift']:.1f} times as often as chance would give.")
     if k == "trend":
@@ -516,9 +518,14 @@ def _headline(f, roles, units) -> str:
         hi, lo = gs.get(f["high"]), gs.get(f["low"])
         mid = "median" if f.get("on_ranks") else "mean"
         if hi and lo:
-            return f"{c[1]} is higher for {_who(c[0], hi['group'], roles)}: {num(hi[mid], u)} vs {num(lo[mid], u)}"
+            yr = re.fullmatch(r"(year|yr)s?", str(c[1]).lower()) is not None     # 2004, never 2,004
+            f_ = (lambda v: f"{v:.0f}") if yr else (lambda v: num(v, u))
+            return f"{c[1]} is higher for {_who(c[0], hi['group'], roles)}: {f_(hi[mid])} vs {f_(lo[mid])}"
     if k == "association":
         m = f["most_over"]
+        if "share" in m:
+            return (f"{m['share']:.0%} of rows with {c[0]} '{m['row']}' have {c[1]} '{m['column']}', "
+                    f"against {m['overall']:.0%} of all rows")
         return f"{c[0]} and {c[1]} go together ({_who(c[0], m['row'], roles)} with {_who(c[1], m['column'], roles)})"
     if k == "trend":
         p = f["per_year"]
@@ -559,3 +566,9 @@ def _simpson_words(c, f) -> str:
 def caveat_text(c, f) -> str:
     fn = CAVEAT_WORDS.get(c["kind"])
     return fn(c, f) if fn else c["kind"]
+
+
+def _strength_word(v: float) -> str:
+    """0.05 weak, 0.15 moderate, 0.3 strong: how tightly two columns go together, in words."""
+    v = abs(v)
+    return "strongly" if v >= 0.3 else "moderately" if v >= 0.15 else "weakly"
