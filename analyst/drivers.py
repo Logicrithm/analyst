@@ -20,6 +20,7 @@ These are links in the data, not proof of cause.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -31,6 +32,7 @@ FOLDS = 5
 SEED = 20261021
 BINS = 20                 # a number's own explanation: its 20 quantile bins
 MIN_ROWS = 30             # a group needs this many rows to be shown
+MAX_HELD = 40            # a many-kinds column held equal: its commonest kinds (with MIN_ROWS rows) each, the rest pooled
 MAX_FIXED = 300           # the main group as its own level, up to this many kinds (rarer ones pooled)
 MAX_KINDS = 15            # categories compared kind by kind
 MIN_KIND = 0.005          # kinds rarer than this are pooled into 'other'
@@ -199,24 +201,49 @@ def _redundant(frame, used, plan, count_vals, main_first) -> list[dict]:
     return out
 
 
+def _kind_typical(lab: pd.Series, y: np.ndarray, pull: float = 20.0) -> np.ndarray:
+    """Each row's kind's typical outcome, from the other folds only, shrunk toward the overall mean."""
+    out = np.full(len(lab), np.nan)
+    ok = ~np.isnan(y)
+    fold = np.random.default_rng(SEED).integers(0, FOLDS, size=len(lab))
+    labs = lab.to_numpy(dtype=object)
+    for k in range(FOLDS):
+        tr = (fold != k) & ok
+        d = pd.DataFrame({"g": labs[tr], "y": y[tr]}).groupby("g")["y"].agg(["sum", "count"])
+        mean = y[tr].mean()
+        est = (d["sum"] + pull * mean) / (d["count"] + pull)
+        te = fold == k
+        out[te] = pd.Series(labs[te]).map(est).fillna(mean).to_numpy(dtype=float)
+    return out
+
+
 def _drop_copies(X, names, info):
-    """Leave out design columns that repeat another column, or that a few earlier columns add up to exactly."""
-    keep, seen = [], {}
-    sample = np.random.default_rng(SEED).choice(len(X), size=min(len(X), 5000), replace=False)
-    for j in range(X.shape[1]):
-        key = X[:, j].round(9).tobytes()
-        if key in seen:
+    """Leave out design columns that repeat another column, or that earlier columns add up to exactly
+    ('No internet service' in 7 columns = internet = No). One pass over X'X: each column's part not explained by
+    the columns kept before it; nothing left means it is a copy."""
+    from scipy.linalg import solve_triangular
+    G = X.T @ X
+    k = X.shape[1]
+    keep, L = [], np.zeros((0, 0))
+    for j in range(k):
+        gjj = G[j, j]
+        if gjj <= 0:
             continue
-        seen[key] = j
-        if j > 0 and keep and np.std(X[:, j]) > 0:
-            A = X[sample][:, keep]
-            coef, *_ = np.linalg.lstsq(A, X[sample, j], rcond=None)
-            if np.abs(A @ coef - X[sample, j]).max() < 1e-7:              # on a sample first: fast
-                coef, *_ = np.linalg.lstsq(X[:, keep], X[:, j], rcond=None)
-                if np.abs(X[:, keep] @ coef - X[:, j]).max() < 1e-7:
-                    continue                           # 'No internet service' = what is already in, added up
+        if keep:
+            v = solve_triangular(L, G[keep, j], lower=True)
+            r = gjj - v @ v
+        else:
+            v, r = np.zeros(0), gjj
+        if r <= 1e-9 * gjj:
+            continue
+        n_ = len(keep)
+        L2 = np.zeros((n_ + 1, n_ + 1))
+        L2[:n_, :n_] = L
+        L2[n_, :n_] = v
+        L2[n_, n_] = math.sqrt(r)
+        L = L2
         keep.append(j)
-    if len(keep) == X.shape[1]:
+    if len(keep) == k:
         return X, names, info
     pos = {old: new for new, old in enumerate(keep)}
     info = [{**it, "index": pos[it["index"]]} for it in info if it["index"] in pos]
@@ -271,12 +298,12 @@ def _drop_made_of(X, names, info):
     return X[:, keep], [names[k] for k in keep], info, made
 
 
-def _logit(X, y, groups=None, ridge=1e-4, steps=50):
+def _logit(X, y, groups=None, ridge=0.1, steps=100):
     """Logistic regression by Newton steps, with a tiny ridge so a group where the answer is always the same
     can't run off to infinity. Returns (beta, robust covariance)."""
     n, k = X.shape
     beta = np.zeros(k)
-    pen = np.full(k, ridge * n)
+    pen = np.full(k, ridge)                           # small and fixed: enough to stop a run-off, not to shrink
     pen[0] = 0.0
     for _ in range(steps):
         p = 1 / (1 + np.exp(-np.clip(X @ beta, -30, 30)))
@@ -380,8 +407,9 @@ def drivers_featured(f) -> Drivers:
     table = f.table.iloc[np.asarray(f.train)].reset_index(drop=True)
     count_vals = {}
     for c in used:
-        if plan[c].get("how") in ("onehot", "level", "frequency"):
-            v = _count_like(frame[c])
+        if plan[c].get("how") in ("onehot", "level", "frequency") and means.get(c) != "geo" \
+                and not re.search(r"postal|zip|pin_?code|post_?code|code$|_id$", str(c), re.I):
+            v = _count_like(frame[c])                    # '1', '2', '> 10': a count; a postal code never
             if v is not None:
                 count_vals[c] = v
                 plan[c] = {**plan[c], "how": "count"}
@@ -527,6 +555,20 @@ def drivers_featured(f) -> Drivers:
                 cols.append((lab == k).to_numpy(dtype=float)); names.append(f"{c}={k}")
                 info.append({"column": c, "kind": "category", "level": k, "reference": ref, "index": len(names) - 1,
                              "rows": int((lab == k).sum())})
+        elif how in ("level", "frequency"):
+            # Many kinds (peak names, cities): not compared kind by kind, but held equal, so 'summer' is compared
+            # with spring on the same peak. Kinds with at least MIN_KIND of the rows each, the rest pooled.
+            lab = rel.labels(frame[c]).fillna("not given")
+            counts = lab.value_counts()
+            keep = list(counts[counts >= MIN_ROWS].index[:MAX_HELD])    # kinds with 30 rows, the commonest 40
+            lab = lab.where(lab.isin(keep), "other")
+            ref = lab.value_counts().index[0]
+            for k in sorted(set(lab)):
+                if k != ref:
+                    cols.append((lab == k).to_numpy(dtype=float)); names.append(f"{c}=={k}")
+            # every other kind too, through one number: its usual outcome on other rows, pulled toward the overall
+            # one when it has few rows (a peak climbed 30 times says less than Everest)
+            cols.append(_kind_typical(rel.labels(frame[c]).fillna("not given"), y)); names.append(f"{c}==(its usual outcome)")
         elif how == "split":
             for p in split_parts.get(c, []):
                 v = table[p].to_numpy(dtype=float)
@@ -558,7 +600,7 @@ def drivers_featured(f) -> Drivers:
             if "=" in nm:
                 fam.setdefault(nm.split("=", 1)[0], []).append(j)
         for j, nm in enumerate(names):
-            if "=" in nm:
+            if "=" in nm and "==" not in nm:              # 'peak==Everest' is held equal, not reported
                 ame[j] = _ame(X, lb, lcov, fam[nm.split("=", 1)[0]], ({j: 1.0}, {}))
         for it in info:
             if it["kind"] == "number" and it["q75"] > it["q25"] and (not it["logged"] or it["q25"] > 0):

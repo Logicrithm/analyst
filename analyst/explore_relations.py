@@ -207,12 +207,19 @@ def association(a: pd.Series, b: pd.Series) -> dict | None:
     n, probs = int(arr.sum()), (arr / arr.sum()).ravel()
     boot = _cramers_v_many(rng.multinomial(n, probs, size=300).reshape(300, *arr.shape))
     lift = arr / np.where(expected == 0, 1, expected)
-    i, j = np.unravel_index(np.argmax(lift - (arr < 5) * 1e9), arr.shape)
+    # the pair worth saying: a big gap between its share and the overall share, on enough rows (not the most
+    # extreme rare cell, which gave '107.5 times as often as chance')
+    rows_ = arr.sum(axis=1, keepdims=True)
+    within = arr / np.where(rows_ == 0, 1, rows_)
+    overall = arr.sum(axis=0, keepdims=True) / max(arr.sum(), 1)
+    score = (within - overall) * np.sqrt(arr) - (arr < 10) * 1e9
+    i, j = np.unravel_index(np.argmax(score), arr.shape)
     return {"n": n, "p": float(p), "effect": {"name": "V", "value": v,
             "ci": [float(np.quantile(boot, 0.025)), float(np.quantile(boot, 0.975))]},
             "table": {"rows": [str(x) for x in table.index], "columns": [str(x) for x in table.columns],
                       "counts": arr.astype(int).tolist()},
-            "most_over": {"row": str(table.index[i]), "column": str(table.columns[j]), "lift": float(lift[i, j])}}
+            "most_over": {"row": str(table.index[i]), "column": str(table.columns[j]), "lift": float(lift[i, j]),
+                          "share": float(within[i, j]), "overall": float(overall[0, j]), "rows": int(rows_[i, 0])}}
 
 
 def rates(group: pd.Series, outcome: pd.Series) -> list[dict]:
