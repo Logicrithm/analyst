@@ -384,13 +384,37 @@ def _grain(info, by_name):
 
 # ---------- target ----------
 
+COORDINATE = re.compile(r"^(lat|latitude|lon|lng|long|longitude)$|[_ ](lat|latitude|lon|lng|longitude)$", re.I)
+
+
+def fixed_per_thing(info, rows) -> set:
+    """Columns that only describe where or what a row is: coordinates, and in a table of one row per thing per
+    period (a state each day), numbers that never change within a thing (its latitude, its area). They are facts
+    about the thing, never the outcome to explain or track."""
+    out = {c for c in rows.columns if COORDINATE.search(str(c).strip())}
+    if info.kind == "panel" and len(info.key) == 2:
+        thing = next((k for k in info.key if k != info.time_column), None)
+        if thing is not None and thing in rows.columns:
+            per = rows.groupby(thing, dropna=True)
+            for c in rows.columns:
+                if c in info.key:
+                    continue
+                try:
+                    if per[c].nunique(dropna=True).max() <= 1 and rows[c].nunique(dropna=True) > 1:
+                        out.add(c)
+                except TypeError:
+                    continue
+    return out
+
 def _targets(info, rows, by_name):
     names = list(rows.columns)
     scored = []
     quantities = [c for c in names if _sem(by_name, c) in QUANTITY_LABELS and c not in info.key]
+    fixed = fixed_per_thing(info, rows)
+    quantities = [c for c in quantities if c not in fixed]
     for i, c in enumerate(names):
         sem = _sem(by_name, c)
-        if sem in NEVER_TARGET or c in info.key or info.layout == "wide":
+        if sem in NEVER_TARGET or c in info.key or info.layout == "wide" or c in fixed:
             continue
         if by_name[c].flags & {"leftover_index"}:
             continue

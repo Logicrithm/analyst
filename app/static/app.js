@@ -801,6 +801,8 @@ function describe(d) {
 // Questions this table could answer, made from its own columns. Picking one fills in the goal.
 function ideas(d) {
   const r = roles(columnsWithMasks()), out = [], t = d.table;
+  const fixed = new Set(t.fixed || []);                    // latitude, a state's area: facts about a place, not results
+  r.measures = r.measures.filter((c) => !fixed.has(c.name));
   const m = r.measures[0], m2 = r.measures[1], g = r.groups.find((c) => c.profile.distinct <= 30);
   const time = r.dates.find((c) => c.name === t.time_column) || r.dates[0];
   const target = t.targets.length ? columnsWithMasks().find((c) => c.name === t.targets[0]) : r.flags[0];

@@ -102,3 +102,15 @@ def test_events_at_their_own_moments_are_not_a_panel(tmp_path):
     c = _clean(df, tmp_path, {"goal": "What decides the tip?", "target": "tip"})
     f = features_cleaned(c)
     assert choose(c, f, drivers_featured(f))["kind"] == "outcome"
+
+
+def test_where_a_place_is_is_never_the_thing_to_explain():
+    from types import SimpleNamespace
+    from analyst.table import fixed_per_thing
+    rows = pd.DataFrame({"date": list(pd.date_range("2020-04-01", periods=5).astype(str)) * 3,
+                         "state": ["Kerala"] * 5 + ["Goa"] * 5 + ["Assam"] * 5,
+                         "area_sqkm": [38863] * 5 + [3702] * 5 + [78438] * 5,     # never changes within a state
+                         "geo_lat": [10.8] * 5 + [15.3] * 5 + [26.2] * 5,
+                         "cases": range(15)})
+    info = SimpleNamespace(kind="panel", key=["date", "state"], time_column="date")
+    assert fixed_per_thing(info, rows) == {"area_sqkm", "geo_lat"}
