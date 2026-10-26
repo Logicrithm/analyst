@@ -184,6 +184,19 @@ def _change_groups(cleaned, types: dict) -> list[dict]:
     return sorted(out, key=lambda g: -g["count"])
 
 
+def _fixed(frame, ds, to_clean) -> list[str]:
+    """Columns that describe where or what a row is (latitude; a number that never changes within a state)."""
+    from types import SimpleNamespace
+    from analyst.table import fixed_per_thing
+    info = SimpleNamespace(kind=ds["kind"], key=[to_clean.get(k, k) for k in ds["key"]],
+                           time_column=to_clean.get(ds["time_column"], ds["time_column"]))
+    try:
+        return sorted(fixed_per_thing(info, frame))
+    except Exception:
+        traceback.print_exc()
+        return []
+
+
 def _base(path: str, sheet: str | None, answers: dict) -> dict:
     """Parts 1 and 2 and everything the page shows about them. Slow on a big file, so cached by analyze()."""
     record, res = build_record_and_table(path, sheet=sheet or None, ask=from_answers(answers), understand=understood)
@@ -256,7 +269,8 @@ def _base(path: str, sheet: str | None, answers: dict) -> dict:
                   "kind": ds["kind"], "key": [to_clean.get(k, k) for k in ds["key"]], "time_column": to_clean.get(ds["time_column"], ds["time_column"]), "frequency": ds["frequency"],
                   "missing_periods": ds["n_missing_periods"], "duplicates": ds["duplicate_rows"],
                   "layout": ds["layout"], "targets": [to_clean.get(t["column"], t["column"]) for t in ds["target_candidates"]],
-                  "leakage": ds["leakage_columns"], "facts": ds["functional_dependencies"]},
+                  "leakage": ds["leakage_columns"], "facts": ds["functional_dependencies"],
+                  "fixed": _fixed(frame, ds, to_clean)},
         "health": {"cells": cells, "missing_cells": missing_cells,
                    "complete": round(1 - missing_cells / cells, 4) if cells else 1.0,
                    "columns_with_missing": int((frame.isna().sum() > 0).sum()),
