@@ -199,6 +199,168 @@ def _redundant(frame, used, plan, count_vals, main_first) -> list[dict]:
     return out
 
 
+def _drop_copies(X, names, info):
+    """Leave out design columns that repeat another column, or that a few earlier columns add up to exactly."""
+    keep, seen = [], {}
+    sample = np.random.default_rng(SEED).choice(len(X), size=min(len(X), 5000), replace=False)
+    for j in range(X.shape[1]):
+        key = X[:, j].round(9).tobytes()
+        if key in seen:
+            continue
+        seen[key] = j
+        if j > 0 and keep and np.std(X[:, j]) > 0:
+            A = X[sample][:, keep]
+            coef, *_ = np.linalg.lstsq(A, X[sample, j], rcond=None)
+            if np.abs(A @ coef - X[sample, j]).max() < 1e-7:              # on a sample first: fast
+                coef, *_ = np.linalg.lstsq(X[:, keep], X[:, j], rcond=None)
+                if np.abs(X[:, keep] @ coef - X[:, j]).max() < 1e-7:
+                    continue                           # 'No internet service' = what is already in, added up
+        keep.append(j)
+    if len(keep) == X.shape[1]:
+        return X, names, info
+    pos = {old: new for new, old in enumerate(keep)}
+    info = [{**it, "index": pos[it["index"]]} for it in info if it["index"] in pos]
+    return X[:, keep], [names[j] for j in keep], info
+
+
+MADE_OF = 0.95            # a number the other columns set this fully (a bill = the services chosen) is not compared
+
+
+def _drop_made_of(X, names, info):
+    """A number that the other columns almost fully decide (monthly charges = the services picked; total
+    charges = months x monthly) can't be held equal while they change: comparing 'at the same bill' hides the
+    services' own effect. Such numbers leave the fair comparison, the most decided one first; the record says
+    which and why. Products are caught on the log scale (log total = log months + log monthly)."""
+    sample = np.random.default_rng(SEED).choice(len(X), size=min(len(X), 20000), replace=False)
+    Xs = X[sample]
+    nums = {it["column"]: it for it in info if it["kind"] == "number"}
+
+    def logged(j):
+        v = Xs[:, j]
+        if nums_by_index.get(j, {}).get("logged"):
+            return v
+        pos = v[v > 0]
+        if v.min() < 0 or len(pos) < 0.9 * len(v):
+            return None
+        return np.log(np.maximum(v, pos.min()))      # a few zeros (new customers) floored, not dropped
+
+    made, gone = [], set()
+    while True:
+        nums_by_index = {it["index"]: it for c, it in nums.items() if c not in gone}
+        live = [k for k, n in enumerate(names) if n not in gone and not any(n.startswith(g + " (") for g in gone)]
+        best = None
+        for j, it in nums_by_index.items():
+            others = [k for k in live if k != j and not names[k].startswith(it["column"] + " (")]
+            logs = [l for k in others if k in nums_by_index and (l := logged(k)) is not None]
+            for v, A in ((Xs[:, j], Xs[:, others]), (logged(j), np.column_stack([Xs[:, others]] + logs) if logs else None)):
+                if v is None or A is None or np.std(v) == 0:
+                    continue
+                coef, *_ = np.linalg.lstsq(A, v, rcond=None)
+                r2 = 1 - ((v - A @ coef) ** 2).sum() / ((v - v.mean()) ** 2).sum()
+                if r2 >= MADE_OF and (best is None or r2 > best[1]):
+                    best = (it["column"], float(r2))
+        if best is None:
+            break
+        made.append({"column": best[0], "share": round(best[1], 4)})
+        gone.add(best[0])
+    if not made:
+        return X, names, info, []
+    keep = [k for k, n in enumerate(names) if n not in gone and not any(n.startswith(g + " (") for g in gone)]
+    pos = {old: new for new, old in enumerate(keep)}
+    info = [{**it, "index": pos[it["index"]]} for it in info if it["index"] in pos]
+    return X[:, keep], [names[k] for k in keep], info, made
+
+
+def _logit(X, y, groups=None, ridge=1e-4, steps=50):
+    """Logistic regression by Newton steps, with a tiny ridge so a group where the answer is always the same
+    can't run off to infinity. Returns (beta, robust covariance)."""
+    n, k = X.shape
+    beta = np.zeros(k)
+    pen = np.full(k, ridge * n)
+    pen[0] = 0.0
+    for _ in range(steps):
+        p = 1 / (1 + np.exp(-np.clip(X @ beta, -30, 30)))
+        w = p * (1 - p)
+        H = X.T @ (X * w[:, None]) + np.diag(pen)
+        g = X.T @ (y - p) - pen * beta
+        step = np.linalg.solve(H, g) if np.linalg.cond(H) < 1e12 else np.linalg.pinv(H) @ g
+        beta += step
+        if np.abs(step).max() < 1e-8:
+            break
+    p = 1 / (1 + np.exp(-np.clip(X @ beta, -30, 30)))
+    bread = np.linalg.pinv(X.T @ (X * (p * (1 - p))[:, None]) + np.diag(pen))
+    sc = X * (y - p)[:, None]
+    if groups is not None:
+        codes, inv = np.unique(groups, return_inverse=True)
+        sums = np.zeros((len(codes), k))
+        np.add.at(sums, inv, sc)
+        meat = sums.T @ sums * len(codes) / max(len(codes) - 1, 1)
+    else:
+        meat = sc.T @ sc * n / max(n - k, 1)
+    return beta, bread @ meat @ bread
+
+
+def _ame(X, beta, cov, family, set_to):
+    """Average change in the chance of 'yes' (0 to 1) when the columns in `family` are set as `set_to` says,
+    against all set to their reference: {index: value} for the 'to' side, {index: value} for the 'from' side."""
+    to, frm = set_to
+    X0, X1 = X.copy(), X.copy()
+    for j in family:
+        X0[:, j] = 0.0
+        X1[:, j] = 0.0
+    for j, v in frm.items():
+        X0[:, j] = v
+    for j, v in to.items():
+        X1[:, j] = v
+    p0 = 1 / (1 + np.exp(-np.clip(X0 @ beta, -30, 30)))
+    p1 = 1 / (1 + np.exp(-np.clip(X1 @ beta, -30, 30)))
+    grad = (X1 * (p1 * (1 - p1))[:, None] - X0 * (p0 * (1 - p0))[:, None]).mean(axis=0)
+    return float((p1 - p0).mean()), float(np.sqrt(max(grad @ cov @ grad, 0.0)))
+
+
+def _oof_together(frame, used, plan, count_vals, y, best_single) -> float:
+    """How much every column together explains, measured like each column alone: on rows the fit did not see,
+    numbers in bands (any shape allowed), categories by kind. Never below the best single column: a model with
+    every column can always fall back to that one."""
+    ok = ~np.isnan(y)
+    idx = np.flatnonzero(ok)
+    if len(idx) < 100:
+        return round(best_single, 4)
+    parts = []
+    for c in used:
+        how = plan[c].get("how")
+        if how in ("onehot", "level", "frequency", "yesno"):
+            lab = rel.labels(frame[c]).fillna("(empty)")
+            keep, _ = _levels(lab, MAX_FIXED)
+            codes = lab.where(lab.isin(keep), "(other)").to_numpy(dtype=object)
+        elif how in ("number", "count"):
+            codes = _num_key(frame[c]) if how == "number" else _num_key(pd.Series(count_vals[c]))
+            if codes is None:
+                continue
+        else:
+            continue
+        d = pd.get_dummies(pd.Series(codes[idx], dtype=object).astype(str), drop_first=True, dtype=float).to_numpy()
+        if d.shape[1]:
+            parts.append(d)
+    if not parts:
+        return round(best_single, 4)
+    X = np.column_stack([np.ones(len(idx))] + parts)
+    yy = y[idx]
+    fold = np.random.default_rng(SEED).integers(0, FOLDS, size=len(idx))
+    pred = np.empty(len(idx))
+    lam = 1e-3 * len(idx) / FOLDS
+    for k in range(FOLDS):
+        tr, te = fold != k, fold == k
+        A = X[tr]
+        H = A.T @ A + lam * np.eye(A.shape[1])
+        H[0, 0] -= lam
+        coef = np.linalg.solve(H, A.T @ yy[tr]) if np.linalg.cond(H) < 1e12 else np.linalg.pinv(H) @ (A.T @ yy[tr])
+        pred[te] = X[te] @ coef
+    sst = ((yy - yy.mean()) ** 2).sum()
+    r2 = float(max(0.0, 1 - ((yy - pred) ** 2).sum() / sst)) if sst else 0.0
+    return round(max(r2, best_single), 4)
+
+
 def drivers_featured(f) -> Drivers:
     from .explore import meanings
     if f.target is None:
@@ -325,8 +487,10 @@ def drivers_featured(f) -> Drivers:
         lab = rel.labels(frame[main]).fillna("(empty)")
         keep, _ = _levels(lab, MAX_FIXED)
         lab = lab.where(lab.isin(keep), "(other)")
+        main_ref = next(k for k in lab.value_counts().index if k not in ("(empty)", "(other)")) \
+            if (~lab.isin(["(empty)", "(other)"])).any() else lab.value_counts().index[0]
         for k in sorted(set(lab)):
-            if k != lab.value_counts().index[0]:
+            if k != main_ref:
                 cols.append((lab == k).to_numpy(dtype=float)); names.append(f"{main}={k}")
     size_col = None
     for c in used:
@@ -370,6 +534,13 @@ def drivers_featured(f) -> Drivers:
                     cols.append(np.nan_to_num(v)); names.append(p)
     X = np.column_stack(cols)[ok_rows]
     yy = y[ok_rows]
+    # A column that is an exact copy of others ('tech support = No internet service' is the same rows as
+    # 'internet = No', in 7 columns) can't be told apart from them: the fit would smear one effect over all
+    # the copies and call each 'not clear'. Copies are dropped; the first one (the most direct) stays.
+    X, names, info = _drop_copies(X, names, info)
+    X, names, info, made_of = _drop_made_of(X, names, info)
+    if size_col is not None:
+        size_col = next((it for it in info if it["column"] == size_col["column"] and it["kind"] == "number"), None)
     beta, *_ = np.linalg.lstsq(X, yy, rcond=None)
     e = yy - X @ beta
     r2_all = float(1 - (e ** 2).sum() / ((yy - yy.mean()) ** 2).sum())
@@ -377,6 +548,23 @@ def drivers_featured(f) -> Drivers:
     if clusters is not None and len(set(clusters)) < 20:
         clusters = None
     se = _cluster_se(X, e, None if clusters is None else clusters.astype(str))
+    # A yes/no outcome near 0% or 100% (two-year contracts churn 3%) bends a straight line: the effects are
+    # worked out with a logistic model instead, then given back as the average change in percentage points.
+    ame = {}
+    if scale == "yes/no" and len(yy) >= 50:
+        lb, lcov = _logit(X, yy, None if clusters is None else clusters.astype(str))
+        fam = {}
+        for j, nm in enumerate(names):
+            if "=" in nm:
+                fam.setdefault(nm.split("=", 1)[0], []).append(j)
+        for j, nm in enumerate(names):
+            if "=" in nm:
+                ame[j] = _ame(X, lb, lcov, fam[nm.split("=", 1)[0]], ({j: 1.0}, {}))
+        for it in info:
+            if it["kind"] == "number" and it["q75"] > it["q25"] and (not it["logged"] or it["q25"] > 0):
+                j = it["index"]
+                lo_, hi_ = (math.log(it["q25"]), math.log(it["q75"])) if it["logged"] else (it["q25"], it["q75"])
+                ame[("num", j)] = _ame(X, lb, lcov, [], ({j: hi_}, {j: lo_}))
 
     # the main group and the size together (the simplest honest summary)
     together = None
@@ -394,20 +582,21 @@ def drivers_featured(f) -> Drivers:
         groups = None
     if main and groups is None or (groups is not None and groups["by"] == "typical" and len(info) > 0):
         lab = rel.labels(frame[main]).fillna("(empty)")
-        ref = lab.value_counts().index[0]
+        ref = main_ref                                   # a real kind, never '(empty)'
         rows = []
         for i, n in enumerate(names):
             if n.startswith(main + "="):
                 k = n[len(main) + 1:]
-                rows.append({"group": k, "rows": int((lab == k).sum()), "fair": round(_shown(beta[i], scale, None), 2),
-                             "low": round(_shown(beta[i] - 1.96 * se[i], scale, None), 2),
-                             "high": round(_shown(beta[i] + 1.96 * se[i], scale, None), 2),
+                bi, si = ame.get(i, (beta[i], se[i]))
+                rows.append({"group": k, "rows": int((lab == k).sum()), "fair": round(_shown(bi, scale, None), 2),
+                             "low": round(_shown(bi - 1.96 * si, scale, None), 2),
+                             "high": round(_shown(bi + 1.96 * si, scale, None), 2),
                              "typical": float(np.nanmedian(y_raw[(lab == k).to_numpy()])) if scale != "yes/no"
                              else float(np.nanmean(y_raw[(lab == k).to_numpy()]))})
         rows.append({"group": str(ref), "rows": int((lab == ref).sum()), "fair": 0.0, "low": 0.0, "high": 0.0,
                      "typical": float(np.nanmedian(y_raw[(lab == ref).to_numpy()])) if scale != "yes/no"
                      else float(np.nanmean(y_raw[(lab == ref).to_numpy()])), "reference": True})
-        rows = [r for r in rows if r["group"] != "(other)" and r["rows"] >= MIN_ROWS]
+        rows = [r for r in rows if r["group"] not in ("(other)", "(empty)") and r["rows"] >= MIN_ROWS]
         rows.sort(key=lambda r: -r["fair"])
         if len(rows) >= 2:
             groups = {"column": main, "by": "fair", "reference": str(ref), "size": size, "rows": rows,
@@ -417,7 +606,16 @@ def drivers_featured(f) -> Drivers:
     effects = []
     for it in info:
         b, s = beta[it["index"]], se[it["index"]]
+        if it["kind"] == "category" and it["index"] in ame:
+            b, s = ame[it["index"]]
         lo, hi = b - 1.96 * s, b + 1.96 * s
+        if it["kind"] == "number" and ("num", it["index"]) in ame and it is not size_col:
+            a_, s_ = ame[("num", it["index"])]
+            effects.append({"column": it["column"], "kind": "number", "from": round(it["q25"], 4), "to": round(it["q75"], 4),
+                            "fair": round(_shown(a_, scale, unit), 2), "low": round(_shown(a_ - 1.96 * s_, scale, unit), 2),
+                            "high": round(_shown(a_ + 1.96 * s_, scale, unit), 2),
+                            "clear": bool(a_ - 1.96 * s_ > 0 or a_ + 1.96 * s_ < 0)})
+            continue
         if it["kind"] == "category":
             lab = rel.labels(frame[it["column"]]).fillna("not given")
             raw = _raw_gap(y_raw, lab, it["level"], it["reference"], scale)
@@ -440,12 +638,14 @@ def drivers_featured(f) -> Drivers:
                             "double": round(2 ** float(b), 3), "low": round(2 ** float(lo), 3), "high": round(2 ** float(hi), 3),
                             "clear": bool(lo > 0 or hi < 0)})
     effects.sort(key=lambda d: (d["kind"] != "size", not d["clear"], -abs(d.get("fair", 0))))
+    r2_all = _oof_together(frame, used, plan, count_vals, y, max((d["share"] for d in explained), default=0.0))
     rec = {"target": target, "scale": scale, "yes": None if yes is None else str(yes), "unit": unit,
            "rows": int(ok_rows.sum()), "explained": explained, "main": main, "size": size,
            "together": None if together is None else round(together, 4), "all_together": round(r2_all, 4),
            "groups": groups, "effects": effects, "combined": combined, "redundant": redundant,
            "elasticity": None if elasticity is None else round(elasticity, 3),
-           "clustered_by": main if clusters is not None else None}
+           "clustered_by": main if clusters is not None else None, "made_of": made_of,
+           "method": "logistic, average change in points" if ame else "straight-line regression"}
     return Drivers(rec)
 
 

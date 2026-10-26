@@ -45,6 +45,21 @@ def display(cleaned, col) -> str:
     return name[:1].upper() + name[1:].lower() if name.isupper() or name.islower() or " " in name else name
 
 
+MISSING = {"nan", "none", "<na>", "nat", "", "null"}
+
+
+def _lab(v):
+    """A label as people write it, or None when it is really empty ('nan' is not an answer; 5.0 is 5)."""
+    if v is None or (isinstance(v, float) and v != v):
+        return None
+    s = str(v).strip()
+    if s.lower() in MISSING:
+        return None
+    if re.fullmatch(r"-?\d+\.0", s):
+        s = s[:-2]
+    return _word(s)
+
+
 def _word(v) -> str:
     s = str(v)
     return {"True": "yes", "False": "no", "1": "yes", "0": "no", "1.0": "yes", "0.0": "no"}.get(s, s)
@@ -90,6 +105,31 @@ def _is_year(ok: np.ndarray) -> bool:
     return len(ok) > 0 and bool(np.all(ok == np.round(ok))) and ok.min() >= 1800 and ok.max() <= 2100
 
 
+def _merge_small(out, ok, year=False):
+    """Join a band with too few rows to its neighbour, so no row is silently left out of the groups."""
+    edges = [b[0] for b in out] + [out[-1][1]]
+    while len(edges) > 3:
+        counts = [int(((ok >= edges[i]) & (ok < edges[i + 1])).sum()) for i in range(len(edges) - 1)]
+        i = int(np.argmin(counts))
+        if counts[i] >= MIN_GROUP:
+            break
+        if i == 0:
+            del edges[1]
+        elif i == len(counts) - 1:
+            del edges[-2]
+        else:
+            del edges[i if counts[i - 1] <= counts[i + 1] else i + 1]
+    name = (lambda v: str(int(v))) if year else _fmt
+    res = []
+    for k in range(len(edges) - 1):
+        lo, hi = edges[k], edges[k + 1]
+        label = (f"before {name(hi)}" if year else f"under {name(hi)}") if lo == -np.inf else \
+            (f"{name(lo)} and later" if year else f"{name(lo)} and over") if hi == np.inf else \
+            (f"{name(lo)} to {name(hi - 1)}" if year else f"{name(lo)} to {name(hi)}")
+        res.append((lo, hi, label))
+    return res
+
+
 def _bins(x: np.ndarray):
     """Four or five groups with round edges, about equal in size: 'under 6', '6–12', ..."""
     ok = x[~np.isnan(x)]
@@ -108,7 +148,7 @@ def _bins(x: np.ndarray):
             out.append((lo, e, f"before {y(e)}" if lo == -np.inf else f"{y(lo)} to {y(e - 1)}"))
             lo = e
         out.append((lo, np.inf, f"{y(lo)} and later"))
-        return out
+        return _merge_small(out, ok, year=True)
     edges = sorted({_nice(float(q)) for q in qs})
     edges = [e for e in edges if ok.min() < e <= ok.max()]
     if not edges:
@@ -118,7 +158,7 @@ def _bins(x: np.ndarray):
         out.append((lo, e, f"under {_fmt(e)}" if lo == -np.inf else f"{_fmt(lo)} to {_fmt(e)}"))
         lo = e
     out.append((lo, np.inf, f"{_fmt(lo)} and over"))
-    return out
+    return _merge_small(out, ok)
 
 
 def outcome_review(f, D: dict | None) -> dict | None:
@@ -132,16 +172,17 @@ def outcome_review(f, D: dict | None) -> dict | None:
     unit = (cleaned.units or {}).get(target)
     lab = rel.labels(frame[target])
     num = rel.numbers(frame[target])
-    kinds = sorted(lab.dropna().unique()) if np.isnan(num).all() else sorted(set(np.unique(num[~np.isnan(num)])))
+    kinds = sorted({_lab(v) for v in lab} - {None}) if np.isnan(num).all() else sorted(set(np.unique(num[~np.isnan(num)])))
     yesno = len(kinds) == 2
     tname = display(cleaned, target)
     R = {"target": target, "target_name": tname, "unit": unit, "rows": int(len(frame))}
-    if np.isnan(num).all() and 3 <= len(kinds) <= 10:
+    if np.isnan(num).all() and len(kinds) >= 3:
         return _classes_review(f, frame, target, lab, kinds, R)
     if yesno:
         yes = next((k for k in kinds if str(k).lower() in ("yes", "true", "1", "1.0", "y")), kinds[1])
-        y = (lab.astype(str) == str(yes)).astype(float) if np.isnan(num).all() else (num == float(yes)).astype(float)
-        y = pd.Series(np.where((lab.isna() if np.isnan(num).all() else np.isnan(num)), np.nan, y))
+        labm = lab.map(_lab)                           # 'nan' written as text is empty, not a 'no'
+        y = (labm.astype(str) == str(yes)).astype(float) if np.isnan(num).all() else (num == float(yes)).astype(float)
+        y = pd.Series(np.where((labm.isna() if np.isnan(num).all() else np.isnan(num)), np.nan, y))
         words = set(re.findall(r"[a-z]+", target.lower()))
         tone = "bad" if words & BAD_WORDS else "good" if words & GOOD_WORDS else "neutral"
         R.update(kind="rate", yes=_word(yes), tone=tone, overall=float(y.mean()), count=int(y.sum()),
@@ -177,6 +218,7 @@ def outcome_review(f, D: dict | None) -> dict | None:
     shares = {e["column"]: e["share"] for e in (D or {}).get("explained", [])}
     redundant = {r["column"] for r in (D or {}).get("redundant", [])}
     groups = []
+    same_rows = _same_rows(frame, order)                 # a kind that is the same rows in several columns
     for col in order:
         if len(groups) >= TOP_COLUMNS:
             break
@@ -203,6 +245,8 @@ def outcome_review(f, D: dict | None) -> dict | None:
                 groups.append({"column": col, "name": display(cleaned, col), "kind": "per", "per": per,
                                "share": shares.get(col, 0.0), "rows": rows, "high": rows[0], "low": rows[-1], "fair": None})
             continue
+        if rel.labels(x).notna().mean() < 0.2:
+            continue                                     # death height: filled only for the few who died
         xn = rel.numbers(x)
         numeric = _numeric(x, xn)
         rows = []
@@ -218,7 +262,7 @@ def outcome_review(f, D: dict | None) -> dict | None:
                     rows.append({"group": label, "value": stat(part), "rows": int(len(part))})
             kind = "number"
         else:
-            labs = rel.labels(x).map(lambda v: None if v is None or str(v) in ("nan", "None", "<NA>", "NaT") else _word(v))
+            labs = rel.labels(x).map(_lab)
             top = labs.value_counts()
             big = top[top >= max(MIN_GROUP, 0.005 * R["known"])]   # a group big enough to matter
             if len(big) > 300:                            # too many kinds to compare fairly: the most common ones
@@ -228,6 +272,9 @@ def outcome_review(f, D: dict | None) -> dict | None:
             yv, lv = y.to_numpy(dtype=float), labs.to_numpy(dtype=object)
             okm = ~np.isnan(yv)
             for level in big.index:
+                key = hash((lv == level).tobytes())
+                if key in same_rows and same_rows[key] != (col, str(level)):
+                    continue                              # 'No internet service': the same rows as internet = No
                 part = pd.Series(yv[(lv == level) & okm])
                 if len(part) >= MIN_GROUP:
                     rows.append({"group": str(level), "value": stat(part), "rows": int(len(part))})
@@ -319,6 +366,24 @@ def _words_finding(R, W):
             + (" higher; " + ", ".join(f"'{w['word']}'" for w in W["down"][:2]) + " lower" if W["down"] else " higher"),
             "text": text, "chart": {"type": "bars", "title": f"{what.capitalize()} when the {W['name'].lower()} uses the word",
                                     "ref": W["average"], "ref_label": "all rows", "ref_shown": show(W["average"]), "rows": rows}}
+
+
+def _same_rows(frame, cols) -> dict:
+    """{rows' fingerprint: (column, kind) that keeps it} for kinds that are exactly the same rows in two or more
+    columns ('No internet service' in seven service columns = 'No' in internet service). The shortest name
+    keeps it: it is the plain one; elsewhere the kind just says 'not applicable'."""
+    seen = {}
+    for c in cols:
+        if c not in frame.columns:
+            continue
+        lab = rel.labels(frame[c]).map(_lab)
+        top = lab.value_counts()
+        if len(top) > 30:
+            continue
+        lv = lab.to_numpy(dtype=object)
+        for level in top.index:
+            seen.setdefault(hash((lv == level).tobytes()), []).append((c, str(level)))
+    return {k: min(v, key=lambda cl: len(cl[1])) for k, v in seen.items() if len(v) >= 2}
 
 
 def _fair(D, col, main_name=None) -> tuple[str, str] | None:
@@ -419,17 +484,25 @@ def _words(R):
                      f"{g['not_recorded']}, rather than truly zero, so this gap says little.")
         elif g.get("fair"):
             text += f" {g['fair'][1][:1].upper() + g['fair'][1][1:]}."
-        F.append({"topic": g["column"], "title": f"{g['name']}: {show(hi['value'])} for {hi['group']}, "
-                  f"{show(lo['value'])} for {lo['group']}", "text": text, "chart": _chart(R, g, show)})
+        title = f"{g['name']}: {show(hi['value'])} for {hi['group']}, {show(lo['value'])} for {lo['group']}"
+        big = max(g["rows"], key=lambda r: r["rows"])
+        if g["kind"] == "category" and big is not hi and big is not lo and big["rows"] >= 0.4 * R["known"]:
+            # women are 79% of a salary survey: the headline names them, not only the two ends
+            share = _pct(big["rows"] / R["known"])
+            what_ = f"{t.lower()} rate" if R["kind"] == "rate" else f"{'average' if what == 'average' else 'typical'} {t.lower()}"
+            title += f"; the largest group, {big['group']} ({share} of rows): {show(big['value'])}"
+            text += f" The largest group is {big['group']} ({share} of rows, {big['rows']:,}), with a {what_} of {show(big['value'])}."
+        F.append({"topic": g["column"], "title": title, "text": text, "chart": _chart(R, g, show)})
     if weak:
         names = [g["name"].lower() for g in weak]
         parts = "; ".join(f"{g['name'].lower()}: {show(g['high']['value'])} for {g['high']['group']} vs "
                           f"{show(g['low']['value'])} for {g['low']['group']}" for g in weak)
         mixed = [g for g in weak if g["fair"][0] == "mixed"]
-        why = (f"Most of these gaps come from {str(mixed[0]['fair'][1]).split(':')[0].replace('most of this gap comes from ', '')}"
+        src = str(mixed[0]['fair'][1]).split(':')[0].replace('most of this gap comes from ', '') if mixed else None
+        why = (f"Most of each gap comes from {src}: compared at the same {src}, what is left is much smaller"
                if mixed else "These columns move together, so the data can't tell which of them matters")
-        F.append({"topic": "also", "title": "Also linked, but not on their own: " + ", ".join(names),
-                  "text": f"{parts}. {why}; compared like for like, their own part is small or unclear.",
+        F.append({"topic": "also", "title": "Also linked, but much less once the rest is the same: " + ", ".join(names),
+                  "text": f"{parts}. {why}.",
                   "chart": _chart(R, weak[0], show), "columns": [g["column"] for g in weak]})
     if R["kind"] == "rate" and R.get("tone") in ("bad", "good") and R["groups"]:
         overall = R["overall"]
@@ -468,7 +541,20 @@ def _cramer(a: pd.Series, b: pd.Series) -> float:
 def _classes_review(f, frame, target, lab, kinds, R):
     """An outcome with a few answers (a species, a grade, a plan): which kind each group mostly is."""
     cleaned = f.cleaned
-    y = lab.map(lambda v: None if v is None else _word(v))
+    y = lab.map(_lab)
+    counts = y.value_counts()
+    if len(counts) > 10:                               # many answers: the 9 commonest, the rest together
+        top = counts.iloc[:9]
+        if top.sum() < 0.6 * counts.sum():
+            # 16,641 wineries: no handful of them covers most rows, so there is nothing to say per answer
+            R.update(kind="classes", known=int(counts.sum()), classes=[], groups=[], leaks=[], actions=[],
+                     findings=[{"topic": "overall", "title": f"{R['target_name']} has {len(counts):,} different values: too many to explain",
+                                "text": f"The 9 most common cover only {_pct(top.sum() / counts.sum())} of the rows, so "
+                                        f"no handful of them stands for the file. Choose a column with fewer kinds (up to "
+                                        "10), or a number, to see what goes with it."}])
+            return R
+        other = "Other (" + f"{len(counts) - 9:,} more)"
+        y = y.where(y.isin(top.index) | y.isna(), other)
     ok = y.notna()
     shares = y[ok].value_counts(normalize=True)
     R.update(kind="classes", known=int(ok.sum()), classes=[{"kind": str(k), "share": float(v)} for k, v in shares.items()])
@@ -489,7 +575,7 @@ def _classes_review(f, frame, target, lab, kinds, R):
                                for v in xn], index=frame.index)
             order = [b[2] for b in bins]
         else:
-            lab_x = rel.labels(x).map(lambda v: None if v is None else _word(v))
+            lab_x = rel.labels(x).map(_lab)
             top = lab_x.value_counts()
             if len(top) > 30:
                 continue
@@ -515,7 +601,9 @@ def _classes_review(f, frame, target, lab, kinds, R):
             groups.append({"column": col, "name": display(cleaned, col), "strength": v, "rows": rows})
     R["groups"] = groups
     F = [{"topic": "overall", "title": f"{R['target_name']}: " + ", ".join(f"{c['kind']} {_pct(c['share'])}" for c in R["classes"][:4]),
-          "text": f"{R['known']:,} rows, {len(R['classes'])} kinds of {R['target_name'].lower()}.",
+          "text": f"{R['known']:,} rows, {len(R['classes'])} kinds of {R['target_name'].lower()}"
+                  + (f" (the 9 commonest, and the other {R['classes'][-1]['kind'].split('(')[1].split(' ')[0]} together)."
+                     if any(c["kind"].startswith("Other (") for c in R["classes"]) else "."),
           "chart": {"type": "bars", "title": f"Rows by {R['target_name'].lower()}",
                     "rows": [{"label": c["kind"], "value": c["share"], "shown": _pct(c["share"])} for c in R["classes"]]}}]
     for g in groups:
@@ -535,5 +623,55 @@ def _classes_review(f, frame, target, lab, kinds, R):
                   "chart": {"type": "bars", "title": f"Most common {R['target_name'].lower()} in each {g['name'].lower()} group",
                             "rows": [{"label": f"{r['group']} → {r['kind']}", "value": r["value"], "shown": _pct(r["value"]),
                                       "n": r["rows"]} for r in g["rows"]]}})
+    rule = _rule(frame, y, used, cleaned)
+    if rule:
+        R["rule"] = rule
+        F.insert(1, {"topic": "rule", "title": f"A simple rule gets {_pct(rule['right'])} right",
+                     "text": rule["text"] + f" Checked on rows the rule was not made from: right for {_pct(rule['right'])}, "
+                             f"against {_pct(rule['base'])} by always saying the most common kind."})
     R["findings"], R["actions"] = F, []
     return R
+
+
+def _rule(frame, y, used, cleaned):
+    """Two or three questions about numbers that sort the rows into their kinds (a small decision tree), in
+    words, with how often it is right on rows it did not see. None when it is not clearly better than a guess."""
+    from sklearn.model_selection import cross_val_score
+    from sklearn.tree import DecisionTreeClassifier
+    nums = [c for c in used if _numeric(frame[c], rel.numbers(frame[c]), 6)]
+    ok = y.notna().to_numpy()
+    if not nums or ok.sum() < 100:
+        return None
+    X = np.column_stack([rel.numbers(frame[c]) for c in nums])[ok]
+    med = np.nanmedian(X, axis=0)
+    X = np.where(np.isnan(X), med, X)
+    yy = y[ok].astype(str).to_numpy()
+    tree = DecisionTreeClassifier(max_depth=2, min_samples_leaf=max(MIN_GROUP, int(0.02 * len(yy))), random_state=0)
+    right = float(cross_val_score(tree, X, yy, cv=5).mean())
+    base = float(pd.Series(yy).value_counts(normalize=True).iloc[0])
+    if right < base + 0.1:
+        return None
+    tree.fit(X, yy)
+    t = tree.tree_
+    name = lambda j: display(cleaned, nums[j]).lower()
+
+    def say(node, depth=0):
+        if t.children_left[node] == -1:
+            return [tree.classes_[int(np.argmax(t.value[node]))]]
+        j, cut = t.feature[node], t.threshold[node]
+        lo, hi = say(t.children_left[node], depth + 1), say(t.children_right[node], depth + 1)
+        if lo == hi and len(lo) == 1:
+            return lo
+        return [(name(j), cut, lo, hi)]
+
+    def words(r):
+        if isinstance(r[0], str):
+            return r[0]
+        n, cut, lo, hi = r[0]
+        c = _fmt(cut)
+        return f"if {n} is above {c}: {words(hi)}; otherwise {words(lo)}"
+    tree_said = say(0)
+    if isinstance(tree_said[0], str):
+        return None
+    text = words(tree_said)
+    return {"text": text[:1].upper() + text[1:] + ".", "right": right, "base": base}

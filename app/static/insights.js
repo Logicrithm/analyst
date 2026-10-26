@@ -639,7 +639,8 @@ function reviewInsights(I) {
   if (I.kind === "outcome") {
     title = `What goes with ${R.target_name.toLowerCase()}`;
     sub = `${n(R.known)} rows${R.currency ? ` · only ${R.currency.kept} amounts (${pct(R.currency.share)} of rows)` : ""}`;
-    figs = R.kind === "classes" ? [[R.classes[0].kind, `most common (${pct(R.classes[0].share)})`],
+    figs = R.kind === "classes" && !R.classes.length ? [[n(R.known), "rows"]]
+      : R.kind === "classes" ? [[R.classes[0].kind, `most common (${pct(R.classes[0].share)})`],
         [String(R.classes.length), `kinds of ${R.target_name.toLowerCase()}`], [n(R.known), "rows"]]
       : R.kind === "rate" ? [[pct(R.overall), `${R.target_name} rate`], [n(R.count), `with ${R.target_name.toLowerCase()} = ${R.yes}`], [n(R.known), "rows"]]
       : [[fmtNum(R.overall, R.unit), `${R.stat === "average" ? "Average" : "Typical"} ${R.target_name.toLowerCase()}`],

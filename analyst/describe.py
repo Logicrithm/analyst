@@ -26,6 +26,8 @@ STOP = {"what", "which", "who", "how", "does", "do", "the", "a", "an", "of", "in
         "or", "most", "people", "to", "with", "by", "much", "many", "data", "this", "that", "their", "from",
         "about", "file", "me", "tell", "show", "my", "our", "there", "any", "can", "we"}
 MAX_FINDINGS = 7
+PERSON_WORDS = {"expertise", "expert", "skill", "seniority", "tenure", "generation", "household", "kids",
+                "children", "married", "marital", "occupation", "profession"}
 
 
 def _stem(w):
@@ -57,6 +59,19 @@ def _multi(s: pd.Series):
     if not 2 <= len(common) <= 30:
         return None
     return [{"label": k, "value": n / len(v), "n": int(n)} for k, n in common[:12]], int(len(v))
+
+
+TOPIC_SKIP = {"of", "in", "the", "a", "an", "and", "or", "to", "for", "per", "is", "how", "what", "do", "you", "your",
+              "num", "number", "total", "id", "name", "type", "value", "mm", "cm", "kg", "g", "in", "usd"}
+
+
+def obvious_pair(cols) -> bool:
+    """Two columns about the same topic ('years of experience' and 'overall years of experience', 'most paid' and
+    'most willing'): that they go together says nothing new."""
+    if len(cols) != 2:
+        return False
+    w = [{x for x in re.findall(r"[a-z]+", str(c).lower()) if x not in TOPIC_SKIP and len(x) > 2} for c in cols]
+    return bool(w[0] & w[1])
 
 
 def describe_review(cleaned, explored=None) -> dict | None:
@@ -146,6 +161,13 @@ def describe_review(cleaned, explored=None) -> dict | None:
                           f"then " + ", ".join(f"{k} ({_pct(v)})" for k, v in list(top.items())[1:]) + ".",
                   "chart": {"type": "bars", "title": display(cleaned, c),
                             "rows": [{"label": str(k), "value": float(v), "shown": _pct(v)} for k, v in vc.head(10).items()]}})
+    answers = [f["topic"].split(":", 1)[1] for f in F if f["topic"].startswith("answer:")]
+    if answers:
+        person = lambda c: bool(set(re.findall(r"[a-z]+", str(c).lower())) & (WHO_WORDS | PERSON_WORDS))
+        segs = [c for c in dict.fromkeys(who + scores + cats) if c != answers[0] and c not in in_family and person(c)
+                and not obvious_pair([c, answers[0]])]
+        at = next(i for i, f in enumerate(F) if f["topic"] == f"answer:{answers[0]}") + 1
+        F[at:at] = _depends(cleaned, frame, answers[0], segs)[:2]        # right under the answer it qualifies
     for c, (rows, k) in sorted(multis.items(), key=lambda kv: rel_score(kv[0]), reverse=True)[:1]:
         F.append({"topic": f"choices:{c}", "title": f"{display(cleaned, c)}: {rows[0]['label']} is chosen most ({_pct(rows[0]['value'])})",
                   "text": f"{k:,} people could pick several. Most picked: " + ", ".join(f"{r['label']} ({_pct(r['value'])})" for r in rows[:4]) + ".",
@@ -155,13 +177,16 @@ def describe_review(cleaned, explored=None) -> dict | None:
     # the strongest real links (from Findings), about the question first
     if explored is not None:
         from .explore import strength
+        from .report import group_level
+        repeated = set(group_level(frame))                # volunteers per country and year, on every company row
         picked = 0
         for f in sorted((f for f in explored.findings if f.get("reported")),
                         key=lambda f: (-len(set().union(*(_col_words(c) for c in f["columns"])) & goal), -abs(strength(f)))):
             if picked >= 2:
                 break
             head = f.get("headline") or ""
-            if not head or "NA" in head or set(f["columns"]) <= parts_of:
+            if not head or "NA" in head or set(f["columns"]) <= parts_of or obvious_pair(f["columns"]) \
+                    or set(f["columns"]) & repeated or any(_one_answer(frame, c) for c in f["columns"]):
                 continue                              # a part goes with its own total: true, and says nothing
             eff = f.get("effect") or {}
             how = (f" (strength {abs(eff['value']):.2f} on a 0 to 1 scale, {f.get('n', 0):,} rows)"
@@ -247,3 +272,69 @@ def _biggest(cleaned, frame, means, goal, F) -> set:
                   "chart": {"type": "bars", "title": f"Share of {mname}", "sort": True,
                             "rows": [{"label": display(cleaned, c), "value": v / all_, "shown": _pct(v / all_)} for c, v in order]}})
     return set(parts) | ({main} if parts else set())
+
+
+def _bands(x: pd.Series):
+    """Low / middle / high thirds of a number (expertise 1-10), or None."""
+    v = rel.numbers(x)
+    ok = ~np.isnan(v)
+    if ok.sum() < 90 or len(np.unique(v[ok])) < 3:
+        return None
+    lo, hi = np.quantile(v[ok], [1 / 3, 2 / 3])
+    if lo == hi:
+        return None
+    f = lambda a: f"{a:g}"
+    whole = bool(np.all(v[ok] == np.round(v[ok])))
+    mn, mx = v[ok].min(), v[ok].max()
+    names = ((f"{f(mn)} to {f(lo)}", f"{f(lo + 1)} to {f(hi)}", f"{f(hi + 1)} to {f(mx)}") if whole else
+             (f"up to {f(lo)}", f"above {f(lo)} to {f(hi)}", f"above {f(hi)}"))
+    lab = np.where(~ok, None, np.where(v <= lo, names[0], np.where(v > hi, names[2], names[1])))
+    return pd.Series(lab, index=x.index, dtype=object)
+
+
+def _depends(cleaned, frame, answer, segments):
+    """The most common answer is not the same for everyone: novices pick B, experts D. The group column where
+    the top answer changes most, with each group's top answer. None when it holds for every group."""
+    ans = rel.labels(frame[answer])
+    found = []
+    for s in segments:
+        lab = _bands(frame[s]) if not np.isnan(rel.numbers(frame[s])).all() and frame[s].nunique() > 6 else rel.labels(frame[s])
+        if lab is None:
+            continue
+        d = pd.DataFrame({"g": lab, "a": ans}).dropna()
+        sizes = d["g"].value_counts()
+        groups = sizes[sizes >= max(50, 0.05 * len(d))].index
+        if len(groups) < 2 or len(groups) > 8:
+            continue
+        rows = []
+        for g in groups:
+            sh = d.loc[d["g"] == g, "a"].value_counts(normalize=True)
+            tie = len(sh) > 1 and sh.iloc[0] - sh.iloc[1] < 0.02          # 27.5% against 26.9% is a tie
+            rows.append({"group": str(g), "top": f"{sh.index[0]} and {sh.index[1]} (a tie)" if tie else str(sh.index[0]),
+                         "share": float(sh.iloc[0]), "n": int(sizes[g]), "shares": sh, "first": str(sh.index[0])})
+        tops = {r["first"] for r in rows if "(a tie)" not in r["top"]}
+        if len(tops) < 2:
+            continue
+        # how strongly it flips: the top answer of one group against its share in another group
+        gap = max(r["shares"].get(r["first"], 0) - q["shares"].get(r["first"], 0) for r in rows for q in rows)
+        if gap >= 0.1:
+            found.append((gap, s, rows))
+    return [_depends_finding(cleaned, answer, s, rows) for _, s, rows in sorted(found, key=lambda t: -t[0])]
+
+
+def _depends_finding(cleaned, answer, s, rows):
+    sname, aname = display(cleaned, s), display(cleaned, answer)
+    rows.sort(key=lambda r: r["group"])
+    return {"topic": f"depends:{answer}", "title": f"{aname}: the answer depends on {sname.lower()}",
+            "text": f"The most common {aname.lower()} is not the same in every {sname.lower()} group: " + "; ".join(
+                f"{r['group']}: {r['top']} ({_pct(r['share'])} of {r['n']:,})" for r in rows) + ". A single overall answer hides this.",
+            "chart": {"type": "bars", "title": f"Most common {aname.lower()} by {sname.lower()}",
+                      "rows": [{"label": f"{r['group']} → {r['top']}", "value": r["share"], "shown": _pct(r["share"])} for r in rows]}}
+
+
+def _one_answer(frame, c) -> bool:
+    """97% gave the same answer: a link with it tells the reader nothing."""
+    if c not in frame.columns:
+        return False
+    vc = rel.labels(frame[c]).value_counts(normalize=True)
+    return len(vc) > 0 and vc.iloc[0] >= 0.95
