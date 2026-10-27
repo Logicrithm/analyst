@@ -628,6 +628,7 @@ function progressList(focus) {
 }
 
 function setAnswer(id, value) {
+  if (id === "__codes" && S.codeGroup) { S.codeGroup.forEach((g) => setAnswer(g, value)); return; }
   if (value === "" || value === null || value === undefined) delete S.answers[id]; else S.answers[id] = value;
   S.pending.add(id);
   const note = $("pendingNote"), btn = $("applyBtn");
@@ -647,7 +648,7 @@ function render() {
 // The sidebar: what each step holds, and which ones the background job is still making.
 function refreshNav() {
   const d = S.data;
-  const mainQ = d.questions.filter((x) => !ADVANCED_Q.includes(x.id));        // the same count on every page
+  const mainQ = groupCodes(d.questions).filter((x) => !ADVANCED_Q.includes(x.id));   // the same count on every page
   const answered0 = mainQ.filter((x) => x.id in S.answers || x.confirmed).length;
   const done = { overview: true, columns: true, questions: answered0 === mainQ.length,
     cleaning: !d.decisions.some((x) => !(x.id in S.answers)), insights: !!(d.insights && d.insights.kind !== "none"), findings: !!d.explore, features: !!d.features,
@@ -968,7 +969,7 @@ function attentionItems(d, attn) {
     const [title, sub] = decisionTitle(x);
     items.push({ ic: "alert", tone: "warn", t: title, s: sub, btn: "Decide", go: () => go("cleaning") });
   }
-  const open = d.questions.filter((x) => !ADVANCED_Q.includes(x.id) && !(x.id in S.answers) && !x.confirmed).length;
+  const open = groupCodes(d.questions).filter((x) => !ADVANCED_Q.includes(x.id) && !(x.id in S.answers) && !x.confirmed).length;
   if (open) items.push({ ic: "info", tone: "accent", t: plural(open, "question to answer", "questions to answer"),
     s: "Your goal and a few things the data can't tell me", btn: "Answer", go: () => go("questions") });
   for (const [, text] of attn) items.push({ ic: "alert", tone: "orange", t: text, s: "" });
@@ -1228,8 +1229,27 @@ function orderedQuestions(qs) {
 
 const isAnswered = (x) => x.id in S.answers || x.confirmed;
 
+// Many columns asking the same thing ('holds a few whole numbers: codes or amounts?') become one card that
+// answers them all; each column's own question is still in the record.
+function groupCodes(list) {
+  const codes = list.filter((x) => x.id.startsWith("codes:"));
+  if (codes.length < 3) { S.codeGroup = null; return list; }
+  S.codeGroup = codes.map((x) => x.id);
+  const vals = codes.map((x) => S.answers[x.id] ?? x.answer);
+  const common = vals.sort((a, b) => vals.filter((v) => v === a).length - vals.filter((v) => v === b).length).pop();
+  const names = codes.map((x) => words(x.id.slice(6)));
+  const group = { id: "__codes", effect: codes[0].effect, options: codes[0].options, answer: common,
+    confirmed: codes.every((x) => x.confirmed || x.id in S.answers), names,
+    question: `${codes.length} columns hold a few whole numbers that look like codes: ${names.slice(0, 5).join(", ")}${names.length > 5 ? ` and ${names.length - 5} more` : ""}.`,
+    why: codes[0].why };
+  const at = list.indexOf(codes[0]);
+  const rest = list.filter((x) => !x.id.startsWith("codes:"));
+  rest.splice(Math.min(at, rest.length), 0, group);
+  return rest;
+}
+
 function questions() {
-  const d = S.data, all = orderedQuestions(d.questions), qs = all.filter((x) => !ADVANCED_Q.includes(x.id));
+  const d = S.data, all = groupCodes(orderedQuestions(d.questions)), qs = all.filter((x) => !ADVANCED_Q.includes(x.id));
   const more = all.filter((x) => ADVANCED_Q.includes(x.id));
   const answered = qs.filter(isAnswered).length, waiting = S.pending.size;
   if (S.qIndex === undefined || S.qIndex >= qs.length) S.qIndex = 0;
@@ -1290,7 +1310,24 @@ function questionBlock(x, compact) {
     node.parentNode.querySelectorAll(".choice").forEach((b) => b.classList.remove("on"));
     node.classList.add("on");
   };
-  if (!x.options || !x.options.length) {
+  const orderVals = /^order(_fix)?:/.test(x.id) ? ((x.question || "").match(/\(they are: (.*?)\)/) || [])[1] : null;
+  if (orderVals && (!x.options || !x.options.length)) {
+    // click the values from lowest to highest; the answer is written for you as 'a < b < c'
+    const vals = orderVals.split(", ");
+    const chosen = String(current || "").split(" < ").filter((v) => vals.includes(v));
+    const seq = el("div", { class: "order-seq" });
+    const pool = el("div", { class: "quick" });
+    const draw = () => {
+      fill(seq, chosen.length ? chosen.map((v, i) => el("span", { class: "chip on", text: `${i + 1}. ${v}` })) : el("span", { class: "muted small", text: "Nothing picked yet" }));
+      fill(pool, vals.filter((v) => !chosen.includes(v)).map((v) => el("button", { class: "chipbtn", text: v, onclick: () => {
+        chosen.push(v); if (chosen.length === vals.length) setAnswer(x.id, chosen.join(" < ")); draw(); } })));
+    };
+    draw();
+    control = el("div", {}, el("div", { class: "muted small", text: "Lowest first:" }), seq, pool,
+      el("div", { class: "quick" },
+        el("button", { class: "btn secondary small", text: "Start again", onclick: () => { chosen.length = 0; draw(); } }),
+        el("button", { class: "btn secondary small", text: "They have no order", onclick: () => { chosen.length = 0; setAnswer(x.id, "none"); draw(); } })));
+  } else if (!x.options || !x.options.length) {
     const input = el("input", { type: "text", class: "big-input", value: current,
       placeholder: x.id === "goal" ? "e.g. Why did sales drop in the South last quarter?" : "Type your answer",
       onchange: (e) => setAnswer(x.id, e.target.value.trim()) });
@@ -1413,6 +1450,8 @@ function plainQuestion(x) {
     return !k ? m : but ? `${n(+k[1])} rows repeat another row exactly, apart from “${but[1]}”. Remove the repeats?`
       : `${n(+k[1])} rows are exact copies of another row. Remove the copies?`;
   }
+  if (/^order(_fix)?:/.test(x.id)) return `Do the values of “${words(x.id.split(":")[1])}” have an order? Click them from lowest to highest.`;
+  if (x.id === "__codes") return `${x.question} Are they categories (each number a group) or amounts to add up?`;
   if (x.id === "after") {
     const t = m.match(/after '([^']+)'/), list = m.split(": ").slice(1).join(": ").replace(/\. Leave them out\?$/, "");
     const cols = list.split("; ").map((c) => words(c.replace(/\s*\(.*$/, ""))).filter((c) => !/^and \d+ more$/.test(c));
@@ -1427,7 +1466,7 @@ function plainQuestion(x) {
   }
   if (x.id.startsWith("missing:")) {
     const v = m.match(/\[(.*)\]/), col = x.id.slice(8);
-    return v ? `In “${col}”, does ${v[1].replace(/'/g, "“").replace(/“(?=[,\]]|$)/g, "”")} mean “no value”?` : m;
+    return v ? `In “${words(col)}”, does ${v[1].replace(/'/g, "“").replace(/“(?=[,\]]|$)/g, "”")} mean “no value”?` : m;
   }
   return m;
 }
@@ -1440,6 +1479,8 @@ function plainWhy(x) {
     : "There's no ID column, so two identical rows could be two real, identical records, or one row saved twice. Look at the examples below.";
   if (x.id === "grain") return "Usually you can leave this as it is.";
   if (x.id === "target") return "Insights explain this column: what moves it up and down.";
+  if (/^order(_fix)?:/.test(x.id)) return "With an order (light to dark, school to doctorate) values are compared in that order; without one they are just groups.";
+  if (x.id === "__codes") return "Your answer applies to all of them. Ratings like 1 to 5 are usually “ordered categories”; product or area codes are “categories”.";
   if (x.id === "after") return "A column filled in after the result (like the height a climber reached) gives the answer away and hides what really matters. Say no only if these were known beforehand.";
   if (x.id.startsWith("missing_codes:")) return "The same code shows up in many columns, which is how files usually mark an empty cell.";
   if (x.id.startsWith("missing:")) return "Some files write “?” or “-” where nothing was known. Saying yes treats those as empty instead of as real values.";

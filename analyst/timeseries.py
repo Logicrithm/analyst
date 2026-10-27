@@ -17,6 +17,7 @@ import pandas as pd
 
 from . import explore_relations as rel
 from .outcome import _fmt, _pct, display
+from .numfmt import indian
 
 MAX_MEASURES = 3
 FLOW_WORDS = {"passengers", "precipitation", "rain", "rainfall", "snow", "snowfall", "generation", "sales", "revenue",
@@ -438,9 +439,9 @@ def _panel_words(R, s, per, latest, by_p, first):
     top = s["leaders"]
     if s["running"]:
         share = lambda v: _pct(v / s["total"]) if s["total"] else "–"
-        F.append({"topic": f"total:{s['column']}", "title": f"{name}: {s['total']:,.0f} by {R['last']}",
+        F.append({"topic": f"total:{s['column']}", "title": f"{name}: {indian(s['total'])} by {R['last']}",
                   "text": f"{name} is a running total (in each of the {th} it only goes up), so the latest value of each "
-                          f"is used, not the sum of all rows. Across the {R['entities']} {th} it reaches {s['total']:,.0f} "
+                          f"is used, not the sum of all rows. Across the {R['entities']} {th} it reaches {indian(s['total'])} "
                           f"by {R['last']}.",
                   "chart": {**chart_p, "title": f"New {base} per {per} (worked out from the running total)"}})
         if first and s.get("fastest"):
@@ -448,7 +449,7 @@ def _panel_words(R, s, per, latest, by_p, first):
             F.append({"topic": f"fastest:{s['column']}", "title": f"Fastest growth in {label(fa['month'])}: " +
                       ", ".join(r["entity"] for r in fa["rows"][:3]),
                       "text": f"New {base} in {label(fa['month'])} against {label(fa['before'])}: " +
-                              "; ".join(f"{r['entity']} {r['times']:.1f}× ({r['before']:,.0f} → {r['now']:,.0f})" for r in fa["rows"])
+                              "; ".join(f"{r['entity']} {r['times']:.1f}× ({indian(r['before'])} → {indian(r['now'])})" for r in fa["rows"])
                               + f". All {th}: {fa['all']:.1f}×. Only {th} with at least 1% of the month's new {base} are compared.",
                       "chart": {"type": "bars", "title": f"New {base}, {label(fa['month'])} against {label(fa['before'])}",
                                 "rows": [{"label": r["entity"], "value": r["times"], "shown": f"{r['times']:.1f}×"} for r in fa["rows"]]}})
@@ -461,7 +462,7 @@ def _panel_words(R, s, per, latest, by_p, first):
                                 "rows": [{"label": str(k), "value": float(v), "shown": fmt(v)} for k, v in latest.head(10).items()]}})
             busy = max(s["by_period"], key=lambda r: r["value"])
             F.append({"topic": f"peak:{s['column']}", "title": f"Busiest {per}: {label(busy['period'])}",
-                      "text": f"The most new {base} came in {label(busy['period'])}: {busy['value']:,.0f}.{left}",
+                      "text": f"The most new {base} came in {label(busy['period'])}: {indian(busy['value'])}.{left}",
                       "chart": {**chart_p, "title": f"New {base} per {per}"}})
         return F
     a, b = s["by_period"][0], s["by_period"][-1]

@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from . import explore_relations as rel
+from .numfmt import indian, short
 
 MIN_GROUP = 30
 MAX_LEVELS = 10            # kinds shown per column; the rest are 'other'
@@ -80,15 +81,11 @@ def _fmt(v, unit=None) -> str:
         return "–"
     a = abs(v)
     if unit == "INR":
-        s = f"₹{a / 1e7:,.2f} Cr" if a >= 1e7 else f"₹{a / 1e5:,.2f} L" if a >= 1e5 else f"₹{a:,.0f}"
+        s = f"₹{a / 1e7:,.2f} Cr" if a >= 1e7 else f"₹{a / 1e5:,.2f} L" if a >= 1e5 else "₹" + indian(a)
         return ("−" if v < 0 else "") + s
     cur = {"USD": "$", "GBP": "£", "EUR": "€"}.get(unit or "", "")
-    if a >= 1e6:
-        s = f"{a / 1e6:,.2f}M"
-    elif a >= 1e4:
-        s = f"{a / 1e3:,.0f}k"
-    elif a >= 100 or float(a).is_integer():
-        s = f"{a:,.0f}"
+    if a >= 100 or float(a).is_integer():
+        s = short(round(a))                      # Indian grouping: 19,64,536; from one crore up, '2.35 crore'
     else:
         s = f"{a:,.2f}".rstrip("0").rstrip(".")
     return ("−" if v < 0 else "") + cur + s
@@ -201,7 +198,7 @@ def outcome_review(f, D: dict | None) -> dict | None:
         yv = y.to_numpy(dtype=float)
         bands = _bins(yv) or []
         R["_spread"] = [{"label": label, "value": int(((yv == lo) if lo == hi else (yv >= lo) & (yv < hi)).sum()),
-                         "shown": f"{int(((yv == lo) if lo == hi else (yv >= lo) & (yv < hi)).sum()):,} rows"}
+                         "shown": f"{indian(int(((yv == lo) if lo == hi else (yv >= lo) & (yv < hi)).sum()))} rows"}
                         for lo, hi, label in bands]
     cur = (getattr(cleaned, "screen", None) or {}).get("currency")
     if cur:
@@ -212,7 +209,7 @@ def outcome_review(f, D: dict | None) -> dict | None:
     leaks = [{"column": c, "name": display(cleaned, c), "why": w,
               "plain": f"{display(cleaned, c)} is worked out from {display(cleaned, target).lower()} (or filled in after it), "
                        "so using it would give the answer away"}
-             for c, w in left_out.items() if "leak" in str(w).lower()]
+             for c, w in left_out.items() if _gives_away(w)]
     R["leaks"] = leaks
     order = [e["column"] for e in (D or {}).get("explained", []) if e["share"] >= 0.005]
     shares = {e["column"]: e["share"] for e in (D or {}).get("explained", [])}
@@ -360,9 +357,9 @@ def _words_finding(R, W):
     t = R["target_name"]
     show = (lambda v: _pct(v)) if R["kind"] == "rate" else (lambda v: _fmt(round(v, 1) if abs(v) < 100 else v, R["unit"]))
     what = f"{t.lower()} rate" if R["kind"] == "rate" else f"average {t.lower()}"
-    say = lambda w: f"'{w['word']}' {show(w['with'])} ({w['rows']:,} rows)"
+    say = lambda w: f"'{w['word']}' {show(w['with'])} ({indian(w['rows'])} rows)"
     text = (f"Rows that use these words in {W['name'].lower()} have a higher {what}: "
-            + "; ".join(say(w) for w in W["up"]) + f". Against {show(W['average'])} for all {W['rows']:,} rows.")
+            + "; ".join(say(w) for w in W["up"]) + f". Against {show(W['average'])} for all {indian(W['rows'])} rows.")
     if W["down"]:
         text += " Lower: " + "; ".join(say(w) for w in W["down"]) + "."
     text += " Words describe the rows; they show what goes with the outcome, not what causes it."
@@ -394,6 +391,12 @@ def _same_rows(frame, cols) -> dict:
 def _effect_words(v, D):
     scale = (D or {}).get("scale")
     return f"{abs(v):.1f} points" if scale == "yes/no" else f"{abs(v):.0f}%" if scale == "log" else _fmt(abs(v))
+
+
+def _gives_away(why) -> bool:
+    """Left out because it gives the answer away, whichever check said so."""
+    w = str(why).lower()
+    return "leak" in w or "after the outcome" in w or "once the outcome is known" in w or "gives the answer away" in w
 
 
 def _fair(D, col, main_name=None) -> tuple[str, str] | None:
@@ -445,17 +448,17 @@ def _words(R):
     if R["kind"] == "rate":
         no = next((str(k) for k in kinds if str(k) != str(yes)), "no")
         F.append({"topic": "overall", "title": f"{t} rate: {_pct(R['overall'], 1)}",
-                  "text": f"{R['count']:,} of {R['known']:,} rows have {t.lower()} = {R['yes']}. The findings below show "
+                  "text": f"{indian(R['count'])} of {indian(R['known'])} rows have {t.lower()} = {R['yes']}. The findings below show "
                           "which groups are far above or below this.",
                   "chart": {"type": "bars", "title": f"Rows by {t.lower()}",
-                            "rows": [{"label": R["yes"], "value": R["count"], "shown": f"{R['count']:,} ({_pct(R['overall'], 1)})"},
+                            "rows": [{"label": R["yes"], "value": R["count"], "shown": f"{indian(R['count'])} ({_pct(R['overall'], 1)})"},
                                      {"label": _word(no), "value": R["known"] - R["count"],
-                                      "shown": f"{R['known'] - R['count']:,} ({_pct(1 - R['overall'], 1)})"}]}})
+                                      "shown": f"{indian(R['known'] - R['count'])} ({_pct(1 - R['overall'], 1)})"}]}})
     else:
         word = "Average" if R.get("stat") == "average" else "Typical"
         mid = "The average is" if R.get("stat") == "average" else "The middle value is"
         F.append({"topic": "overall", "title": f"{word} {t.lower()}: {_fmt(R['overall'], unit)}",
-                  "text": f"{mid} {_fmt(R['overall'], unit)}; half of the {R['known']:,} rows lie between "
+                  "text": f"{mid} {_fmt(R['overall'], unit)}; half of the {indian(R['known'])} rows lie between "
                           f"{_fmt(R['q25'], unit)} and {_fmt(R['q75'], unit)}."})
     if R["kind"] == "value" and R.get("_spread"):
         F[0]["chart"] = {"type": "columns", "title": f"How many rows, by {t.lower()}", "rows": R.pop("_spread")}
@@ -478,8 +481,8 @@ def _words(R):
             F.append({"topic": g["column"], "title": f"{g['name']}: {pshow(hi['value'])} in {hi['group']}, "
                       f"{pshow(lo['value'])} in {lo['group']}",
                       "text": f"Compared per {per}, because bigger ones cost more: {t.lower()} is {pshow(hi['value'])} in "
-                              f"{hi['group']} ({hi['rows']:,} rows) against {pshow(lo['value'])} in {lo['group']} "
-                              f"({lo['rows']:,} rows), about {hi['value'] / lo['value']:.1f}× apart. The typical {t.lower()} "
+                              f"{hi['group']} ({indian(hi['rows'])} rows) against {pshow(lo['value'])} in {lo['group']} "
+                              f"({indian(lo['rows'])} rows), about {hi['value'] / lo['value']:.1f}× apart. The typical {t.lower()} "
                               f"alone ({show(hi['typical'])} in {hi['group']}, {show(lo['typical'])} in {lo['group']}) mixes in size.",
                       "chart": {"type": "bars", "title": f"{t} per {per}, by {g['name'].lower()}", "sort": True,
                                 "rows": [{"label": r["group"], "value": r["value"], "shown": _fmt(r["value"], unit), "n": r["rows"]}
@@ -487,12 +490,12 @@ def _words(R):
             continue
         lead = f"{t} rate" if R["kind"] == "rate" else f"{'Average' if what == 'average' else 'Typical'} {t.lower()}"
         at = (lambda grp: f"when {g['name'].lower()} is {grp}") if g["kind"] == "number" else (lambda grp: f"for {grp}")
-        text = (f"{lead}: {show(hi['value'])} {at(hi['group'])} ({hi['rows']:,} rows), against "
-                f"{show(lo['value'])} {at(lo['group'])} ({lo['rows']:,} rows).")
+        text = (f"{lead}: {show(hi['value'])} {at(hi['group'])} ({indian(hi['rows'])} rows), against "
+                f"{show(lo['value'])} {at(lo['group'])} ({indian(lo['rows'])} rows).")
         if (g.get("kinds") or 0) > MAX_LEVELS + 2:
             text += (f" Shown: the {MAX_LEVELS // 2} highest, the {MAX_LEVELS // 2} lowest and the 3 most common of the "
-                     + (f"{g['kinds']:,} most common {g['name'].lower()} groups." if g.get("capped") else
-                        f"{g['kinds']:,} {g['name'].lower()} groups big enough to compare."))
+                     + (f"{indian(g['kinds'])} most common {g['name'].lower()} groups." if g.get("capped") else
+                        f"{indian(g['kinds'])} {g['name'].lower()} groups big enough to compare."))
         if g.get("not_recorded"):
             text += (f" Every {g['not_recorded']} row has {t.lower()} = 0: it is probably not recorded for "
                      f"{g['not_recorded']}, rather than truly zero, so this gap says little.")
@@ -508,7 +511,7 @@ def _words(R):
             share = _pct(big["rows"] / R["known"])
             what_ = f"{t.lower()} rate" if R["kind"] == "rate" else f"{'average' if what == 'average' else 'typical'} {t.lower()}"
             title += f"; the largest group, {big['group']} ({share} of rows): {show(big['value'])}"
-            text += f" The largest group is {big['group']} ({share} of rows, {big['rows']:,}), with a {what_} of {show(big['value'])}."
+            text += f" The largest group is {big['group']} ({share} of rows, {indian(big['rows'])}), with a {what_} of {show(big['value'])}."
         F.append({"topic": g["column"], "title": title, "text": text, "chart": _chart(R, g, show)})
     if weak:
         names = [g["name"].lower() for g in weak]
@@ -538,7 +541,7 @@ def _words(R):
             _, g, pick = best
             word = "highest" if R["tone"] == "bad" else "lowest"
             A.append({"title": f"Start with {g['name'].lower()} = {pick['group']}.",
-                      "text": f"{pick['rows']:,} rows have {g['name'].lower()} = {pick['group']}, with a {t.lower()} rate of "
+                      "text": f"{indian(pick['rows'])} rows have {g['name'].lower()} = {pick['group']}, with a {t.lower()} rate of "
                               f"{show(pick['value'])} against {_pct(overall)} overall: the {word} among the big groups"
                               + (f", and {g['fair'][1]}" if g.get("fair") and g["fair"][0] == "holds" else "")
                               + ". The data shows a link, not proof of cause."})
@@ -569,12 +572,12 @@ def _classes_review(f, frame, target, lab, kinds, R):
         if top.sum() < 0.6 * counts.sum():
             # 16,641 wineries: no handful of them covers most rows, so there is nothing to say per answer
             R.update(kind="classes", known=int(counts.sum()), classes=[], groups=[], leaks=[], actions=[],
-                     findings=[{"topic": "overall", "title": f"{R['target_name']} has {len(counts):,} different values: too many to explain",
+                     findings=[{"topic": "overall", "title": f"{R['target_name']} has {indian(len(counts))} different values: too many to explain",
                                 "text": f"The 9 most common cover only {_pct(top.sum() / counts.sum())} of the rows, so "
                                         f"no handful of them stands for the file. Choose a column with fewer kinds (up to "
                                         "10), or a number, to see what goes with it."}])
             return R
-        other = "Other (" + f"{len(counts) - 9:,} more)"
+        other = "Other (" + f"{indian(len(counts) - 9)} more)"
         y = y.where(y.isin(top.index) | y.isna(), other)
     ok = y.notna()
     shares = y[ok].value_counts(normalize=True)
@@ -582,7 +585,7 @@ def _classes_review(f, frame, target, lab, kinds, R):
     left_out = {p["column"]: p.get("why", "") for p in f.plan if p.get("use") == "left out"}
     R["leaks"] = [{"column": c, "name": display(cleaned, c), "why": w,
                    "plain": f"{display(cleaned, c)} names the answer itself, so it would give it away"}
-                  for c, w in left_out.items() if "leak" in str(w).lower()]
+                  for c, w in left_out.items() if _gives_away(w)]
     used = [p["column"] for p in f.plan if p.get("use") == "feature" and p["column"] in frame.columns]
     scored = []
     for col in used:
@@ -622,7 +625,7 @@ def _classes_review(f, frame, target, lab, kinds, R):
             groups.append({"column": col, "name": display(cleaned, col), "strength": v, "rows": rows})
     R["groups"] = groups
     F = [{"topic": "overall", "title": f"{R['target_name']}: " + ", ".join(f"{c['kind']} {_pct(c['share'])}" for c in R["classes"][:4]),
-          "text": f"{R['known']:,} rows, {len(R['classes'])} kinds of {R['target_name'].lower()}"
+          "text": f"{indian(R['known'])} rows, {len(R['classes'])} kinds of {R['target_name'].lower()}"
                   + (f" (the 9 commonest, and the other {R['classes'][-1]['kind'].split('(')[1].split(' ')[0]} together)."
                      if any(c["kind"].startswith("Other (") for c in R["classes"]) else "."),
           "chart": {"type": "bars", "title": f"Rows by {R['target_name'].lower()}",
@@ -637,7 +640,7 @@ def _classes_review(f, frame, target, lab, kinds, R):
         clean_split = sum(1 for r in g["rows"] if r["value"] >= 0.9)
         F.append({"topic": g["column"], "title": f"{g['name']}: " + "; ".join(parts[:2]),
                   "text": f"By {g['name'].lower()}: " + ". ".join(
-                      f"{r['group']}: " + ", ".join(f"{k} {_pct(v)}" for k, v in list(r["mix"].items())[:3]) + f" ({r['rows']:,} rows)"
+                      f"{r['group']}: " + ", ".join(f"{k} {_pct(v)}" for k, v in list(r["mix"].items())[:3]) + f" ({indian(r['rows'])} rows)"
                       for r in g["rows"][:6]) + "."
                           + (f" {clean_split} of its {len(g['rows'])} groups are almost all one kind: it tells the kinds apart well."
                              if clean_split >= 2 else ""),

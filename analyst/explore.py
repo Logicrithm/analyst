@@ -25,6 +25,7 @@ import numpy as np
 import pandas as pd
 
 from . import explore_relations as rel
+from .numfmt import indian
 from .explore_profile import profile_table
 from .meaning import header_words
 from .table import _EXPERIMENT_WORDS
@@ -388,7 +389,8 @@ def num(v, unit=None) -> str:
     a = abs(v)
     if unit == "INR" and a >= 1e5:                 # Indian amounts read in lakh and crore
         return ("-" if v < 0 else "") + (f"₹{a / 1e7:,.2f} Cr" if a >= 1e7 else f"₹{a / 1e5:,.2f} L")
-    s = f"{v:,.0f}" if a >= 100 else f"{v:,.1f}" if a >= 10 else f"{v:,.2f}"
+    from .numfmt import indian, short
+    s = short(v) if a >= 100 else f"{v:,.1f}" if a >= 10 else f"{v:,.2f}"
     if unit in CURRENCY:
         return ("-" if v < 0 else "") + CURRENCY[unit] + s.lstrip("-")
     if unit == "%":
@@ -418,16 +420,16 @@ def words(f, roles, units) -> str:
         strong = "strongly " if abs(r) >= 0.5 else "" if abs(r) >= 0.3 else "slightly "
         if f.get("on_ranks"):
             return (f"Higher {c[0]} {strong}goes with {'higher' if r > 0 else 'lower'} {c[1]}: rank correlation "
-                    f"{r:.2f}{ci_text}, {f['n']:,} rows. Compared by rank: a few very large values would swamp "
+                    f"{r:.2f}{ci_text}, {indian(f['n'])} rows. Compared by rank: a few very large values would swamp "
                     f"the ordinary measure (r = {f['rank']['value']:.2f}).")
         return (f"Higher {c[0]} {strong}goes with {'higher' if r > 0 else 'lower'} {c[1]}: r = {r:.2f}{ci_text}, "
-                f"{f['n']:,} rows.")
+                f"{indian(f['n'])} rows.")
     if k in ("group_difference", "experiment_effect"):
         u = units.get(c[1])
         if f.get("rates"):
             rs = sorted(_trusted(f["rates"]), key=lambda x: -x["rate"])
             head = f"{c[1]} is yes for " + ", ".join(
-                f"{x['rate']:.0%} of {_label(c[0], x['group'], roles)} ({x['yes']:,} of {x['n']:,})" for x in rs[:4])
+                f"{x['rate']:.0%} of {_label(c[0], x['group'], roles)} ({indian(x['yes'])} of {indian(x['n'])})" for x in rs[:4])
             g = f["gap"]
             gap = f"a gap of {g['value'] * 100:.1f} points (95% interval {g['ci'][0] * 100:.1f} to {g['ci'][1] * 100:.1f})"
         else:
@@ -447,12 +449,12 @@ def words(f, roles, units) -> str:
     if k == "association":
         if f.get("rates"):
             rs = sorted(_trusted(f["rates"]), key=lambda x: -x["rate"])
-            return (f"{c[1]} goes with {c[0]}: yes for {rs[0]['rate']:.0%} of {c[0]} = {rs[0]['group']} ({rs[0]['yes']:,} of "
-                    f"{rs[0]['n']:,}) against {rs[-1]['rate']:.0%} of {c[0]} = {rs[-1]['group']} ({rs[-1]['yes']:,} of "
-                    f"{rs[-1]['n']:,}); Cramér's V {e['value']:.2f}{ci_text}.")
+            return (f"{c[1]} goes with {c[0]}: yes for {rs[0]['rate']:.0%} of {c[0]} = {rs[0]['group']} ({indian(rs[0]['yes'])} of "
+                    f"{indian(rs[0]['n'])}) against {rs[-1]['rate']:.0%} of {c[0]} = {rs[-1]['group']} ({indian(rs[-1]['yes'])} of "
+                    f"{indian(rs[-1]['n'])}); Cramér's V {e['value']:.2f}{ci_text}.")
         m = f["most_over"]
         if "share" in m:                                 # the headline already gives the shares: say what else matters
-            return f"Counted on {f['n']:,} rows; the other kinds of {c[0]} are closer to the overall share."
+            return f"Counted on {indian(f['n'])} rows; the other kinds of {c[0]} are closer to the overall share."
         return (f"{c[0]} and {c[1]} go together (Cramér's V {e['value']:.2f}{ci_text}): {c[0]} = {m['row']} comes with "
                 f"{c[1]} = {m['column']} {m['lift']:.1f} times as often as chance would give.")
     if k == "trend":

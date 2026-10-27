@@ -39,7 +39,7 @@ _SURVEY_WORDS = {"response", "respondent", "household", "survey", "participant",
 _LIKERT = {"very dissatisfied", "dissatisfied", "satisfied", "very satisfied", "strongly disagree", "disagree",
            "agree", "strongly agree", "never", "rarely", "sometimes", "often", "always"}
 _OUTCOME_WORDS = {"target", "label", "outcome", "result", "churn", "churned", "converted", "conversion", "default",
-                  "defaulted", "survived", "fraud", "approved", "approval", "status", "diagnosis", "attrition",
+                  "defaulted", "survived", "fraud", "approved", "approval", "diagnosis", "attrition",
                   "clicked", "purchased", "won", "class", "y", "success", "successful", "summit", "summited",
                   "passed", "pass", "winner", "admitted", "retained", "completed", "left", "quit"}
 # Word starts that name an outcome in any form: fraudulent, refused, cancelled, readmitted.
@@ -197,6 +197,14 @@ def _key(info, rows, by_name):
         a, b = best[1]
         info.key_evidence = (f"{a!r} x {b!r}: {rows[a].nunique()} x {rows[b].nunique()} = {best[2]} combinations, "
                              f"{n} rows, none repeated: a grid, not a coincidence")
+        return
+    # An id that is different in every row but a handful (one row entered twice in 76,519): still what a row is.
+    near = [c for c in usable if _sem(by_name, c) == "id" and distinct[c] >= n - max(1, int(0.0005 * n))]
+    if near:
+        c = max(near, key=lambda c: distinct[c])
+        info.key = [c]
+        info.key_evidence = (f"{c!r} (id) is different in every row but {n - distinct[c]}: those few are probably "
+                             "entered twice")
         return
     info.key_evidence = "no column, or grid of two columns, tells the rows apart: no natural key"
 

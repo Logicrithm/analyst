@@ -19,6 +19,7 @@ import pandas as pd
 
 from . import explore_relations as rel
 from .outcome import _fmt, _pct, display
+from .numfmt import indian
 
 WHO_WORDS = {"age", "gender", "sex", "country", "state", "city", "region", "education", "edu", "role", "job",
              "experience", "income", "employment", "ethnicity", "race", "segment", "industry", "department"}
@@ -124,7 +125,7 @@ def describe_review(cleaned, explored=None) -> dict | None:
             if rows0 is None:
                 rows0 = [{"label": str(k), "value": float(v), "shown": _pct(v)} for k, v in vc.head(8).items()]
         F.append({"topic": "who", "title": "Who is in the data: " + parts[0].split(": ", 1)[1].split(" (")[0] + " is the biggest group",
-                  "text": f"{n:,} rows. The biggest groups by " + "; ".join(parts) + ".",
+                  "text": f"{indian(n)} rows. The biggest groups by " + "; ".join(parts) + ".",
                   "chart": {"type": "bars", "title": f"By {display(cleaned, who[0]).lower()}", "rows": rows0}})
 
     # families of ratings: one question about several things
@@ -157,7 +158,7 @@ def describe_review(cleaned, explored=None) -> dict | None:
             continue
         top = vc.head(3)
         F.append({"topic": f"answer:{c}", "title": f"{display(cleaned, c)}: {top.index[0]} ({_pct(top.iloc[0])})",
-                  "text": f"Among {int(frame[c].notna().sum()):,} answers, the most common is {top.index[0]} ({_pct(top.iloc[0])}), "
+                  "text": f"Among {indian(int(frame[c].notna().sum()))} answers, the most common is {top.index[0]} ({_pct(top.iloc[0])}), "
                           f"then " + ", ".join(f"{k} ({_pct(v)})" for k, v in list(top.items())[1:]) + ".",
                   "chart": {"type": "bars", "title": display(cleaned, c),
                             "rows": [{"label": str(k), "value": float(v), "shown": _pct(v)} for k, v in vc.head(10).items()]}})
@@ -173,7 +174,7 @@ def describe_review(cleaned, explored=None) -> dict | None:
         F[at:at] = deps                                                  # right under the answer it qualifies
     for c, (rows, k) in sorted(multis.items(), key=lambda kv: rel_score(kv[0]), reverse=True)[:1]:
         F.append({"topic": f"choices:{c}", "title": f"{display(cleaned, c)}: {rows[0]['label']} is chosen most ({_pct(rows[0]['value'])})",
-                  "text": f"{k:,} people could pick several. Most picked: " + ", ".join(f"{r['label']} ({_pct(r['value'])})" for r in rows[:4]) + ".",
+                  "text": f"{indian(k)} people could pick several. Most picked: " + ", ".join(f"{r['label']} ({_pct(r['value'])})" for r in rows[:4]) + ".",
                   "chart": {"type": "bars", "title": f"{display(cleaned, c)} (several choices allowed)",
                             "rows": [{**r, "shown": _pct(r["value"])} for r in rows]}})
 
@@ -194,10 +195,10 @@ def describe_review(cleaned, explored=None) -> dict | None:
                     or set(f["columns"]) & repeated or any(_one_answer(frame, c) for c in f["columns"]):
                 continue                              # a part goes with its own total: true, and says nothing
             eff = f.get("effect") or {}
-            how = (f" (strength {abs(eff['value']):.2f} on a 0 to 1 scale, {f.get('n', 0):,} rows)"
+            how = (f" (strength {abs(eff['value']):.2f} on a 0 to 1 scale, {indian(f.get('n', 0))} rows)"
                    if isinstance(eff.get("value"), (int, float)) else "")
             F.append({"topic": "link", "title": head,
-                      "text": f"Counted on {f.get('n', 0):,} rows. A link, not proof that one causes the other."})
+                      "text": f"Counted on {indian(f.get('n', 0))} rows. A link, not proof that one causes the other."})
             picked += 1
     if goal and F:                                       # what answers the question first, who is in it after
         col_of = lambda f: f["topic"].split(":", 1)[-1].split("#")[0]
@@ -267,7 +268,7 @@ def _biggest(cleaned, frame, means, goal, F) -> set:
         top = tot.head(5)
         cname = display(cleaned, c).lower()
         text = f"{mname.capitalize()} added up by {cname}: " + "; ".join(
-            f"{k} {_fmt(v)} ({_pct(v / whole)})" for k, v in top.items()) + f", of {_fmt(whole)} in all ({len(tot):,} kinds)."
+            f"{k} {_fmt(v)} ({_pct(v / whole)})" for k, v in top.items()) + f", of {_fmt(whole)} in all ({indian(len(tot))} kinds)."
         odd = [k for k in top.index if str(k).strip().lower() in NOT_ONE]
         if odd:
             text += (f" {odd[0]} is not one {cname}: it groups everything that could not be named, so the first "
@@ -343,7 +344,7 @@ def _depends_finding(cleaned, answer, s, rows):
     rows.sort(key=lambda r: r["group"])
     return {"topic": f"depends:{answer}", "title": f"{aname}: the answer depends on {sname.lower()}",
             "text": f"The most common {aname.lower()} is not the same in every {sname.lower()} group: " + "; ".join(
-                f"{r['group']}: {r['top']} ({_pct(r['share'])} of {r['n']:,})" for r in rows) + ". A single overall answer hides this.",
+                f"{r['group']}: {r['top']} ({_pct(r['share'])} of {indian(r['n'])})" for r in rows) + ". A single overall answer hides this.",
             "chart": {"type": "bars", "title": f"Most common {aname.lower()} by {sname.lower()}",
                       "rows": [{"label": f"{r['group']} → {r['top']}", "value": r["share"], "shown": _pct(r["share"])} for r in rows]}}
 

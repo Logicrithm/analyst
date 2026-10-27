@@ -106,6 +106,11 @@ def _file_missing_codes(res, infos) -> None:
             info = by_name.get(name)
             if info is None or tok in info.missing_tokens:
                 continue
+            if tok.lower() == "none":
+                v = res.frame[name].astype("string").str.strip()
+                if v.str.fullmatch(r"\d{1,2}").fillna(False).sum() >= 0.3 * (v.notna() & (v != tok)).sum():
+                    info.evidence.append("'None' kept as an answer: next to small counts it means zero")
+                    continue                              # children: None, 1, 2 — 'None' is zero here
             info.missing_tokens = sorted(set(info.missing_tokens) | {tok})
             info.n_missing += n
             info.n_distinct = max(0, info.n_distinct - 1)
@@ -140,6 +145,13 @@ def _profile(name, text: pd.Series, typed: pd.Series | None, decimal: str, thous
     words = any(not symbol(v) for v in counts if v.lower() not in STRONG_NULLS)
     tokens = {v for v in counts if v.lower() in STRONG_NULLS or v == "?"
               or (v in WEAK_NULLS and symbol(v) and words)}
+    # 'None' next to small counts (children: None, 1, 2, 3) is an answer: zero, not a missing value.
+    small = [v for v in counts if v.strip().isdigit() and int(v.strip()) <= 20]
+    if small and any(v.lower() == "none" for v in tokens) and \
+            sum(counts[v] for v in small) >= 0.3 * sum(counts[v] for v in counts if v not in tokens):
+        kept = {v for v in tokens if v.lower() == "none"}
+        tokens -= kept
+        info.evidence.append(f"{sorted(kept)} kept as an answer: next to small counts it means zero")
     rest = [v for v in counts if v not in tokens]
     kind, parsed, fmt = _best_type(rest, counts, decimal, thousands)
     if text_only:
