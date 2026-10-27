@@ -30,7 +30,8 @@ def private_logs(tmp_path, monkeypatch):
     server.CACHE.clear()
 
 
-def test_switching_steps_does_not_redo_the_work():
+def test_switching_steps_does_not_redo_the_work(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "DISK", tmp_path)                # no saved copy: the first open does the work
     path = str(ROOT / "testdata" / "explore" / "files" / "d11_confounded.csv")
     answers = {"goal": "Do ice cream sales go with drownings?", "pii": "keep"}
     import time
@@ -132,7 +133,7 @@ def test_feedback_is_saved_listed_and_deleted():
 
 
 READ = ROOT / "testdata" / "files"
-LATER = {"goal", "analysis_type", "target", "grain", "population", "last_period", "leakage", "gaps"}
+LATER = {"goal", "analysis_type", "target", "grain", "population", "last_period", "leakage", "gaps", "after"}
 
 
 def test_every_question_has_a_deliberate_effect():

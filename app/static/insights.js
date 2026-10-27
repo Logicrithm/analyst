@@ -666,8 +666,9 @@ function reviewInsights(I) {
         [n(S.data.table.rows), "rows"]];
     }
   } else {
-    title = "What is in this file";
-    sub = `${n(R.rows)} rows · nothing chosen to explain, so the file is described`;
+    title = goal ? "What the file says about your question" : "What is in this file";
+    sub = goal ? `${n(R.rows)} rows · answered from the whole file (no single column to explain was chosen)`
+      : `${n(R.rows)} rows · nothing chosen to explain, so the file is described`;
     figs = [[n(R.rows), "rows"], [n(S.data.table.columns), "columns"]];
   }
   const leaks = (R.leaks || []);

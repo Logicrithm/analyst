@@ -18,7 +18,28 @@ def _target(cleaned):
     return t if t in cleaned.frame.columns else None
 
 
+def _unique_topics(pick: dict) -> dict:
+    """Two findings with the same topic (two 'depends on' splits, two links) made the page select the wrong
+    one: each topic is made unique."""
+    body = pick.get(pick.get("kind")) if isinstance(pick, dict) else None
+    if isinstance(body, dict):
+        for key in ("findings", "actions"):
+            seen = {}
+            for f in body.get(key) or []:
+                t = f.get("topic", "")
+                if t in seen:
+                    seen[t] += 1
+                    f["topic"] = f"{t}#{seen[t]}"
+                else:
+                    seen[t] = 1
+    return pick
+
+
 def choose(cleaned, featured=None, drivers=None, explored=None, sales=None) -> dict:
+    return _unique_topics(_choose(cleaned, featured, drivers, explored, sales))
+
+
+def _choose(cleaned, featured=None, drivers=None, explored=None, sales=None) -> dict:
     from .outcome import outcome_review
     from .sales import sales_review
     from .screen import screen
