@@ -29,6 +29,7 @@ import re
 
 import numpy as np
 import pandas as pd
+from .numfmt import indian
 
 FACTOR = 50.0            # this many times the median (or less than the median over it)
 TAIL = 5.0               # and this many times the 99th percentile (or under the 1st over 2 * TAIL)
@@ -101,8 +102,8 @@ def _hard(x: pd.Series):
 
 def _fmt(v, unit):
     if unit == "INR":
-        return f"₹{v / 1e7:,.2f} Cr" if v >= 1e7 else f"₹{v / 1e5:,.2f} L" if v >= 1e5 else f"₹{v:,.0f}"
-    s = f"{v:,.0f}" if v >= 100 else f"{v:,.3g}"
+        return f"₹{v / 1e7:,.2f} Cr" if v >= 1e7 else f"₹{v / 1e5:,.2f} L" if v >= 1e5 else f"₹{indian(v)}"
+    s = f"{indian(v)}" if v >= 100 else f"{v:,.3g}"
     return f"{s} {unit}" if unit else s
 
 
@@ -149,7 +150,7 @@ def screen(cleaned):
             return
         if n > MAX_SHARE * mask.size:
             rules.append({"kind": kind, "column": column, "rows": 0, "skipped": n,
-                          "why": f"{n:,} values are far from the rest: the column is heavy-tailed, so none is left out"})
+                          "why": f"{indian(n)} values are far from the rest: the column is heavy-tailed, so none is left out"})
             return
         ex = sorted({float(v) for v in values[mask]}, key=lambda v: -abs(math.log(v)) if v > 0 else 0)[:EXAMPLES]
         rules.append({"kind": kind, "column": column, "rows": n, "why": why,

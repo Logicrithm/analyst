@@ -24,6 +24,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .numfmt import indian, short
+
 SCHEMA_VERSION = 2
 MAX_FINDINGS = 5
 MAX_HELD = 5
@@ -67,7 +69,7 @@ def money(v):
         return f"₹{v / 1e7:,.2f} Cr"
     if a >= 1e5:
         return f"₹{v / 1e5:,.2f} L"
-    return f"₹{v:,.0f}"
+    return "₹" + indian(v)
 
 
 def _sign(v):
@@ -75,20 +77,20 @@ def _sign(v):
 
 
 FORMATS = {
-    "count": lambda v: f"{int(v):,}",
+    "count": lambda v: indian(int(v)),
     "pct": lambda v: f"{100 * v:.0f}%",
     "pct1": lambda v: f"{100 * v:.1f}%",
-    "num": lambda v: f"{v:,.0f}" if abs(v) >= 100 else f"{v:,.2f}",
+    "num": lambda v: short(v) if abs(v) >= 100 else indian(v, 2),
     "money": money,
     "text": lambda v: str(v),
     "signed": lambda v: f"{_sign(v)}{abs(v):.1f}%",
     "pct_times": lambda v: _times(1 + v / 100),                     # +5,700% reads as 58×, −54% as 0.46×
     "points": lambda v: f"{_sign(v)}{abs(v):.1f} points",           # an effect in percentage points
-    "signed_num": lambda v: f"{_sign(v)}{abs(v):,.0f}" if abs(v) >= 100 else f"{_sign(v)}{abs(v):,.2f}",
+    "signed_num": lambda v: f"{_sign(v)}{short(abs(v))}" if abs(v) >= 100 else f"{_sign(v)}{indian(abs(v), 2)}",
     "signed_money": lambda v: f"{_sign(v)}{money(abs(v))}",
     "times": lambda v: f"{v:.1f}×",
     "times2": lambda v: f"{v:.2f}×",
-    "val": lambda v: f"{v:.0f}" if 100 <= abs(v) < 10000 else f"{v:,.0f}" if abs(v) >= 10000 else f"{v:.3g}",
+    "val": lambda v: f"{v:.0f}" if 100 <= abs(v) < 10000 else short(v) if abs(v) >= 10000 else f"{v:.3g}",
 }
 
 
@@ -117,7 +119,7 @@ class Statement:
 
     def length(self, part, path):
         """How many items a list in the record has."""
-        shown = f"{len(resolve(self.records, part, path)):,}"
+        shown = f"{indian(len(resolve(self.records, part, path)))}"
         self.parts.append(shown)
         self.sources.append({"part": part, "path": path, "length": True, "shown": shown})
         return self
@@ -126,7 +128,7 @@ class Statement:
         """How many items of a list have item[key] == value (a count the test can redo)."""
         items = resolve(self.records, part, path)
         n = sum(1 for x in items if x.get(key) == value)
-        shown = f"{n:,}"
+        shown = f"{indian(n)}"
         self.parts.append(shown)
         self.sources.append({"part": part, "path": path, "count_of": [key, value], "shown": shown})
         return self
@@ -472,7 +474,8 @@ def _what_matters(R) -> list[dict]:
                        .say(" has the same value in every row, so it says nothing and is left out.").done())
             continue
         out.append(Statement(R, "detail").name("drivers", f"redundant.{i}.column").say(" and ")
-                   .name("drivers", f"redundant.{i}.said_by").say(" nearly always go together (in ")
+                   .name("drivers", f"redundant.{i}.said_by").say(" always go together (in " if r["share"] >= 0.995
+                                                                  else " nearly always go together (in ")
                    .fact("drivers", f"redundant.{i}.share", "pct").say(" of rows), so only ")
                    .name("drivers", f"redundant.{i}.said_by").say(" is compared.").done())
     g = D.get("groups")
@@ -951,7 +954,7 @@ def _glossary(sections) -> list[dict]:
 
 def _times(x: float) -> str:
     """A ratio as people say it: 57×, 3.4×, 0.45×."""
-    return f"{x:,.0f}×" if x >= 10 else f"{x:.1f}×" if x >= 1 else f"{x:.2f}×"
+    return f"{indian(x)}×" if x >= 10 else f"{x:.1f}×" if x >= 1 else f"{x:.2f}×"
 
 
 def sparse_columns(frame) -> list[str]:
@@ -1394,10 +1397,10 @@ CAUSE = re.compile(r"\b(caus(e|ed|es|ing)|leads? to|results? in|because of|due t
 
 def _expected(rep, src) -> str:
     if src.get("length"):
-        return f"{len(resolve(rep.records, src['part'], src['path'])):,}"
+        return f"{indian(len(resolve(rep.records, src['part'], src['path'])))}"
     if "count_of" in src:
         key, value = src["count_of"]
-        return f"{sum(1 for x in resolve(rep.records, src['part'], src['path']) if x.get(key) == value):,}"
+        return f"{indian(sum(1 for x in resolve(rep.records, src['part'], src['path']) if x.get(key) == value))}"
     v = resolve(rep.records, src["part"], src["path"])
     return _readable(v) if src["format"] == "name" else FORMATS[src["format"]](v)
 

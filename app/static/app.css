@@ -1111,3 +1111,6 @@ html.dark .busy.toast { background: none; }
   border-radius: 50%; border: 1.5px solid currentColor; font-size: 11px; line-height: 1; }
 .ph-guide ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 13.5px; line-height: 1.55; }
 .ph-guide li + li { margin-top: 4px; }
+
+.order-seq { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; min-height: 30px; align-items: center; }
+.order-seq .chip.on { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-line); border-radius: 999px; padding: 4px 10px; font-size: 13px; font-weight: 600; }

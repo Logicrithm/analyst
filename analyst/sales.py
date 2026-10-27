@@ -25,6 +25,7 @@ import re
 
 import numpy as np
 import pandas as pd
+from .numfmt import indian
 
 ROLE_WORDS = {
     "date": {"date", "time", "timestamp", "day", "created", "invoicedate", "orderdate", "billdate", "when", "dt"},
@@ -147,9 +148,9 @@ def _money(v, cur):
     a = abs(v)
     sign = "−" if v < 0 else ""
     if cur == "₹":
-        s = f"{a / 1e7:,.2f} Cr" if a >= 1e7 else f"{a / 1e5:,.2f} L" if a >= 1e5 else f"{a:,.0f}"
+        s = f"{a / 1e7:,.2f} Cr" if a >= 1e7 else f"{a / 1e5:,.2f} L" if a >= 1e5 else f"{indian(a)}"
         return f"{sign}₹{s}"
-    s = f"{a / 1e6:,.2f}M" if a >= 1e6 else f"{a / 1e3:,.0f}k" if a >= 1e4 else f"{a:,.0f}" if a >= 100 else f"{a:,.2f}"
+    s = f"{a / 1e6:,.2f}M" if a >= 1e6 else f"{indian(a / 1e3)}k" if a >= 1e4 else f"{indian(a)}" if a >= 100 else f"{a:,.2f}"
     return f"{sign}{cur or ''}{s}"
 
 
@@ -509,7 +510,7 @@ def _words_for(R, money):
                 s += ", from what people bought rather than from price changes"
                 bulk_moved = "bulk_a" in p and abs(p["bulk_b"] - p["bulk_a"]) >= 0.02 and p.get("bulk_discount", 0) >= 0.03
                 if bulk_moved and (p["bulk_b"] < p["bulk_a"]) == up:
-                    s += (f": {'fewer' if up else 'more'} items were bought in bulk lots of {p['bulk_at']:,.0f} or more "
+                    s += (f": {'fewer' if up else 'more'} items were bought in bulk lots of {indian(p['bulk_at'])} or more "
                           f"({_pct(p['bulk_a'])} → {_pct(p['bulk_b'])} of items), and bulk lots sell about "
                           f"{_pct(p['bulk_discount'])} cheaper")
             s += "."
@@ -533,9 +534,9 @@ def _words_for(R, money):
                         "text": f"{_pct(se['top3_share'])} of the year's sales arrive in those three months."})
     c = R.get("customers")
     if c:
-        s = f"Out of {c['n']:,} customers, a small group carries the business."
+        s = f"Out of {indian(c['n'])} customers, a small group carries the business."
         if "kept" in c:
-            s = (f"Out of {c['n']:,} customers, {_pct(c['kept'])} of the earlier period's customers bought again, and "
+            s = (f"Out of {indian(c['n'])} customers, {_pct(c['kept'])} of the earlier period's customers bought again, and "
                  f"they brought {_pct(c['kept_sales_share'])} of the later period's sales.")
         if c.get("no_id_share", 0) > 0.05:
             s += f" ({_pct(c['no_id_share'])} of sales lines have no customer, so they are not in these numbers.)"
@@ -548,7 +549,7 @@ def _words_for(R, money):
     pr = R.get("products")
     if pr:
         top = pr["top"][0]
-        F.append({"topic": "products", "title": f"{pr['for_80']:,} of {pr['n']:,} products make 80% of sales",
+        F.append({"topic": "products", "title": f"{indian(pr['for_80'])} of {indian(pr['n'])} products make 80% of sales",
                   "text": f"That is {_pct(pr['for_80'] / pr['n'])} of the range. The best seller is {top['name']} "
                           f"({money(top['sales'])})."})
     rg = R.get("regions")
@@ -584,7 +585,7 @@ def _words_for(R, money):
         if R.get("mistakes"):
             mk = R["mistakes"]
             s += (" The biggest were orders placed and cancelled in full, most likely typing errors: "
-                  + "; ".join(f"{x['name']} ({x['units']:,} items, {money(x['value'])})" for x in mk[:2]) + ".")
+                  + "; ".join(f"{x['name']} ({indian(x['units'])} items, {money(x['value'])})" for x in mk[:2]) + ".")
             Act.append({"title": "Add a check for unusually large orders.",
                         "text": f"{len(mk)} mistyped bulk order{'s' if len(mk) > 1 else ''} worth "
                                 f"{money(sum(x['value'] for x in mk))} were placed and cancelled. A warning on very large "
