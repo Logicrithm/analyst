@@ -40,7 +40,8 @@ _LIKERT = {"very dissatisfied", "dissatisfied", "satisfied", "very satisfied", "
            "agree", "strongly agree", "never", "rarely", "sometimes", "often", "always"}
 _OUTCOME_WORDS = {"target", "label", "outcome", "result", "churn", "churned", "converted", "conversion", "default",
                   "defaulted", "survived", "fraud", "approved", "approval", "status", "diagnosis", "attrition",
-                  "clicked", "purchased", "won", "class", "y"}
+                  "clicked", "purchased", "won", "class", "y", "success", "successful", "summit", "summited",
+                  "passed", "pass", "winner", "admitted", "retained", "completed", "left", "quit"}
 # Word starts that name an outcome in any form: fraudulent, refused, cancelled, readmitted.
 _OUTCOME_STEMS = ("fraud", "churn", "default", "convert", "surviv", "approv", "attrit", "reject", "refus",
                   "cancel", "diagnos", "readmit", "purchas")
@@ -387,6 +388,21 @@ def _grain(info, by_name):
 COORDINATE = re.compile(r"^(lat|latitude|lon|lng|long|longitude)$|[_ ](lat|latitude|lon|lng|longitude)$", re.I)
 
 
+def _rarely_filled(rows) -> set:
+    """Filled for under 15% of rows, or a yes/no true for under 3%: what happened to a few rows."""
+    out = set()
+    for c in rows.columns:
+        v = rows[c].astype("string").str.strip()
+        has = v.notna() & ~v.str.lower().isin(["", "na", "n/a", "nan", "none", "null", "-"])
+        if has.mean() < 0.15:
+            out.add(c)
+            continue
+        vc = v[has].str.lower().value_counts(normalize=True)
+        if len(vc) == 2 and vc.iloc[-1] < 0.03:
+            out.add(c)
+    return out
+
+
 def fixed_per_thing(info, rows) -> set:
     """Columns that only describe where or what a row is: coordinates, and in a table of one row per thing per
     period (a state each day), numbers that never change within a thing (its latitude, its area). They are facts
@@ -410,7 +426,7 @@ def _targets(info, rows, by_name):
     names = list(rows.columns)
     scored = []
     quantities = [c for c in names if _sem(by_name, c) in QUANTITY_LABELS and c not in info.key]
-    fixed = fixed_per_thing(info, rows)
+    fixed = fixed_per_thing(info, rows) | _rarely_filled(rows)   # death height, died: never the thing to explain
     quantities = [c for c in quantities if c not in fixed]
     for i, c in enumerate(names):
         sem = _sem(by_name, c)
@@ -455,7 +471,7 @@ def _targets(info, rows, by_name):
     guesses = []
     for i, c in enumerate(names):
         sem = _sem(by_name, c)
-        if c in strong or c in info.key or sem in NEVER_TARGET or "leftover_index" in by_name[c].flags:
+        if c in strong or c in info.key or sem in NEVER_TARGET or "leftover_index" in by_name[c].flags or c in fixed:
             continue
         score, why = 0.0, []
         if i == len(names) - 1:

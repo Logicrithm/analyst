@@ -114,3 +114,30 @@ def test_where_a_place_is_is_never_the_thing_to_explain():
                          "cases": range(15)})
     info = SimpleNamespace(kind="panel", key=["date", "state"], time_column="date")
     assert fixed_per_thing(info, rows) == {"area_sqkm", "geo_lat"}
+
+
+def test_columns_filled_after_the_outcome_are_named_and_can_be_kept(tmp_path):
+    rng = np.random.default_rng(9)
+    n = 600
+    success = rng.random(n) < 0.4
+    df = pd.DataFrame({"oxygen": np.where(rng.random(n) < np.where(success, 0.7, 0.3), "yes", "no"),
+                       "age": rng.integers(20, 60, n),
+                       "highpoint": np.where(success, rng.uniform(7000, 8800, n),
+                                             np.where(rng.random(n) < 0.5, rng.uniform(5000, 8500, n), np.nan)).round(),
+                       "success": np.where(success, "yes", "no")})
+    from analyst.after import after_outcome
+    assert [c for c, _ in after_outcome(df.astype(object), "success")] == ["highpoint"]
+    out = _clean(df, tmp_path, {"goal": "What goes with success?", "target": "success"})
+    asked = {q["id"]: q for q in out.intake["person"]["asked"]}
+    assert "highpoint" in asked["after"]["question"]
+    f = features_cleaned(out)
+    assert next(p for p in f.plan if p["column"] == "highpoint")["use"] == "left out"
+    kept = features_cleaned(_clean(df, tmp_path, {"goal": "x", "target": "success", "after": "no"}, "k.csv"))
+    assert next(p for p in kept.plan if p["column"] == "highpoint")["use"] == "feature"     # the person's call
+
+
+def test_the_report_explains_its_own_words():
+    from analyst.report import _glossary
+    words = _glossary([{"items": [{"text": "At the same contract, fibre goes with +13 points (95% range +9 to +17)."}]}])
+    names = [w["text"].split(":")[0] for w in words]
+    assert names[:3] == ["Like for like", "95% range", "Points"] and "Running total" not in names

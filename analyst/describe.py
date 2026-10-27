@@ -196,8 +196,19 @@ def describe_review(cleaned, explored=None) -> dict | None:
             eff = f.get("effect") or {}
             how = (f" (strength {abs(eff['value']):.2f} on a 0 to 1 scale, {f.get('n', 0):,} rows)"
                    if isinstance(eff.get("value"), (int, float)) else "")
-            F.append({"topic": "link", "title": head, "text": f"{head}{how}. A link, not proof that one causes the other."})
+            F.append({"topic": "link", "title": head,
+                      "text": f"Counted on {f.get('n', 0):,} rows. A link, not proof that one causes the other."})
             picked += 1
+    if goal and F:                                       # what answers the question first, who is in it after
+        col_of = lambda f: f["topic"].split(":", 1)[-1].split("#")[0]
+        score = lambda f: len(_col_words(col_of(f)) & goal) + (0.6 if f["topic"].startswith("answer:") else 0.5 if
+                                                               f["topic"].startswith(("depends:", "biggest:")) else 0)
+        F.sort(key=lambda f: (f["topic"] == "link", -score(f)))
+        deps = [f for f in F if f["topic"].startswith("depends:")]
+        for d in deps:                                   # each split stays right under the answer it qualifies
+            F.remove(d)
+            at = next((i for i, f in enumerate(F) if f["topic"] == "answer:" + col_of(d)), len(F) - 1)
+            F.insert(at + 1, d)
     return R if F else None
 
 

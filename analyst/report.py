@@ -135,8 +135,26 @@ class Statement:
         return {"text": "".join(self.parts), "sources": self.sources, "kind": self.kind}
 
 
+SHOWN_NAMES: dict = {}          # cleaned name -> the file's own header in words ('internetservice' -> 'internet service')
+
+
 def _readable(v) -> str:
-    return re.sub(r"_+", " ", str(v)).strip()
+    s = str(v)
+    if s in ("True", "False"):
+        return "yes" if s == "True" else "no"
+    if s in SHOWN_NAMES:
+        return SHOWN_NAMES[s]
+    return re.sub(r"_+", " ", s).strip()
+
+
+def _remember_names(cleaned) -> None:
+    SHOWN_NAMES.clear()                                  # this file's names only: another file's can't leak in
+    for clean, src in (getattr(cleaned, "names", None) or {}).items():
+        if isinstance(src, str) and clean != src:
+            words = re.sub(r"([a-z])([A-Z])", r"\1 \2", src)
+            words = re.sub(r"\s*\((in|per|as)\b[^)]*\)", "", words)
+            words = re.sub(r"[_\s]+", " ", words).strip()
+            SHOWN_NAMES[clean] = words.lower() if not re.search(r"[A-Z]{2,}", words) else words
 
 
 def _unit_format(records, column):
@@ -662,7 +680,8 @@ def _done(R) -> list[dict]:
                    .say(" suggested fixes that need a person's judgement were applied, with a yes.").done())
     if c["counts"]["flags"]:
         out.append(Statement(R).fact("cleaning", "counts.flags", "count")
-                   .say(" unusual values were flagged in the cleaned files and left as they are.").done())
+                   .say(" unusual value was flagged in the cleaned files and left as it is." if c["counts"]["flags"] == 1
+                        else " unusual values were flagged in the cleaned files and left as they are.").done())
     for i, q in enumerate(c["open_questions"][:MAX_QUESTIONS]):
         out.append(Statement(R, "open").say("Left at its default, not confirmed: ")
                    .fact("cleaning", f"open_questions.{i}.question", "text").done())
@@ -779,7 +798,7 @@ SALES_SECTIONS = [("The answer", _sales_answer), ("What we found", _sales_found)
                   ("Limits and next steps", _sales_limits),
                   ("What matters most", _what_matters), ("Fair comparisons", _fair), ("Can it be predicted", _model),
                   ("Can you trust it", _trust), ("Other links in the data", _links), ("What was done to it", _done)]
-SALES_DETAILS = {"What matters most", "Fair comparisons", "Can it be predicted", "Can you trust it",
+SALES_DETAILS = {"Words used in this report", "What matters most", "Fair comparisons", "Can it be predicted", "Can you trust it",
                  "Other links in the data", "What was done to it"}
 
 def _review_answer(key):
@@ -846,14 +865,14 @@ TIME_SECTIONS = [("The answer", _review_answer("time")), ("What we found", _revi
 DESCRIBE_SECTIONS = [("The answer", _review_answer("describe")), ("What we found", _review_found("describe")),
                      ("Is the data fit to use", _review_data), ("Limits and next steps", _review_limits),
                      ("Other links in the data", _links), ("What was done to it", _done)]
-REVIEW_DETAILS = {"Fair comparisons", "What matters most", "Can it be predicted", "Can you trust it",
+REVIEW_DETAILS = {"Words used in this report", "Fair comparisons", "What matters most", "Can it be predicted", "Can you trust it",
                   "Other links in the data", "What was done to it"}
 MODEL_SECTIONS = {"Can it be predicted", "Can you trust it"}      # only when a model was asked for
 
 SECTIONS = [("The answer", _answer), ("Is the data fit to use", _data), ("What matters most", _what_matters),
             ("Fair comparisons", _fair), ("Can it be predicted", _model), ("Can you trust it", _trust),
             ("Limits and next steps", _limits), ("Other links in the data", _links), ("What was done to it", _done)]
-DETAILS = {"Other links in the data", "What was done to it"}       # folded away in the page, kept in full
+DETAILS = {"Words used in this report", "Other links in the data", "What was done to it"}       # folded away in the page, kept in full
 
 
 def build_report(records: dict) -> Report:
@@ -881,8 +900,53 @@ def build_report(records: dict) -> Report:
         sections = [(t, fn(R)) for t, fn in TIME_SECTIONS]
     else:
         sections = [(t, fn(R)) for t, fn in SECTIONS]
-    return Report(title=title, sections=[{"title": t, "items": items} for t, items in sections if items],
+    sections = [(t, items) for t, items in sections if items]
+    words = _glossary([{"items": items} for _, items in sections])
+    if words:
+        sections.append((GLOSSARY_TITLE, words))
+    return Report(title=title, sections=[{"title": t, "items": items} for t, items in sections],
                   records=R, verdict=(R.get("review") or {}).get("verdict") if kind == "none" else None)
+
+
+# Words the report uses, in plain terms. Only the ones that appear in a report are listed at its end.
+GLOSSARY_TITLE = "Words used in this report"
+GLOSSARY = [
+    (r"like for like|held equal|with the same|at the same|fair comparison", "Like for like",
+     "comparing rows that are the same in the other columns (the same group, the same size), so the difference left "
+     "belongs to this column, not to what usually comes with it."),
+    (r"95% range", "95% range", "the range the real value very likely lies in. If it runs from below zero to above "
+     "zero, the difference may just be chance, and the report says “not a clear difference”."),
+    (r"\bpoints\b", "Points", "percentage points: going from thirty percent to forty percent is ten points (not "
+     "ten percent)."),
+    (r"\btypical\b|middle value|middle one", "Typical (middle) value", "half the rows are above it and half below. "
+     "Unlike the average, a few huge values don't pull it up."),
+    (r"\baverage\b", "Average", "all values added up and divided by how many there are."),
+    (r"\brate\b", "Rate", "the share of rows where the answer is yes."),
+    (r"running total", "Running total", "a number that only adds up over time (cases so far). Its latest value "
+     "is the total; adding up every row would count the same cases again and again."),
+    (r"gives? the answer away|left out because they give|filled in only after", "Gives the answer away",
+     "a column filled in once the result was known. Using it would look clever "
+     "and explain nothing."),
+    (r"\bexplains?\b", "Explains a share", "how much of the ups and downs in the outcome a column accounts for, "
+     "checked on rows it was not worked out from."),
+    (r"not proof of cause|a link, not", "A link, not a cause", "two things that go together. Something not "
+     "in the file may be behind both."),
+    (r"×", "× (times)", "how many times as much: 2× is double, 0.5× is half."),
+    (r"rows it never saw|rows the .{0,20}not (see|made)|held[- ]out|training rows", "Rows it never saw",
+     "rows kept aside while the analysis learned, and used only to check it. A result that holds on them is "
+     "not just memorised."),
+    (r"left out of the analysis|cannot be right|set aside", "Set aside", "rows kept in your cleaned file but not "
+     "counted, because a value in them is far off from everything else (often a typing slip)."),
+]
+
+
+def _glossary(sections) -> list[dict]:
+    text = " ".join(it["text"] for s in sections for it in s["items"]).lower()
+    out = []
+    for pattern, word, meaning in GLOSSARY:
+        if re.search(pattern, text, re.I):
+            out.append({"kind": "detail", "text": f"{word}: {meaning}", "sources": []})
+    return out
 
 
 def _times(x: float) -> str:
@@ -936,6 +1000,7 @@ def records_of(cleaned, explored=None, featured=None, modelled=None, reviewed=No
     from .features_output import summary as features_summary
     from .model import model_record
     from .review import summary as review_summary
+    _remember_names(cleaned)
     R = {"intake": json.loads(json.dumps(cleaned.intake, default=str)), "cleaning": cleaning_record(cleaned)}
     screened = getattr(getattr(featured, "cleaned", None), "screen", None) or \
         getattr(getattr(explored, "cleaned", None), "screen", None)
@@ -1124,7 +1189,7 @@ def _dots(rows, fmt, caption, legend) -> str:
     lo, hi = min(vals), max(vals)
     span = (hi - lo) or 1
     lo, hi = lo - 0.06 * span, hi + 0.06 * span
-    W, left, right, row = 680, 230, 70, 34
+    W, left, right, row = 720, 230, 118, 34          # room for '+57.4 points' at the right
     H = 28 + row * len(rows)
     x = lambda v: left + (v - lo) / (hi - lo) * (W - left - right)
     parts = [f'<line class="zero" x1="{x(0):.1f}" x2="{x(0):.1f}" y1="14" y2="{H - 4}"/>',
@@ -1237,13 +1302,13 @@ def _review_found_html(R) -> str:
         O = R["outcome"]
         if O["kind"] == "classes":                     # several answers: the answer each group mostly is
             for g in O["groups"][:3]:
-                out += _bars([(f"{r['group']} → {r['kind']}", r["value"], f"{opct(r['value'])} · {r['rows']:,} rows")
+                out += _bars([(f"{r['group']} → {r['kind']}", r["value"], opct(r["value"]))
                               for r in g["rows"]], f"Most common {O['target_name'].lower()} by {g['name'].lower()}")
             return out
         show = (lambda v: opct(v)) if O["kind"] == "rate" else (lambda v: ofmt(v, O.get("unit")))
         what = f"{O['target_name']} rate" if O["kind"] == "rate" else f"Typical {O['target_name'].lower()}"
         for g in O["groups"][:3]:
-            out += _bars([(str(r["group"]), r["value"], f"{show(r['value'])} · {r['rows']:,} rows") for r in g["rows"]],
+            out += _bars([(str(r["group"]), r["value"], show(r["value"])) for r in g["rows"]],
                          f"{what} by {g['name'].lower()}")
     elif kind == "time":
         from .outcome import _fmt as tfmt
@@ -1343,6 +1408,8 @@ def untraced(rep: Report) -> list[str]:
     cols = [c["name"] for c in (rep.records.get("intake") or {}).get("columns", []) if isinstance(c, dict) and "name" in c]
     names = sorted({v for c in cols for v in (str(c), str(c).replace("_", " ")) if re.search(r"\d", v)}, key=len, reverse=True)
     for s in rep.sections:
+        if s["title"] == GLOSSARY_TITLE:
+            continue                                     # definitions, not findings: their numbers are examples
         for it in s["items"]:
             text = it["text"]
             # numbers the report itself fixes (a 95% range, within 20%, a 30-row floor) are part of the wording;

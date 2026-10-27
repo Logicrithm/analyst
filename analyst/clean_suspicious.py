@@ -199,6 +199,8 @@ def _entity_conflicts(out, record=None):
         that share per a, group sizes). None when a doesn't repeat enough to say."""
         if a not in usable or b not in usable:
             return None
+        if frame[a].notna().mean() < 0.5:
+            return None                                   # a cause of death (empty for 99%) can't decide anyone's sex
         if (a, b) in memo:
             return memo[(a, b)]
         result = None
@@ -371,6 +373,8 @@ def _short_forms(out, record):
             continue
         longs = {}
         for v in counts:
+            if re.search(r"[/,;|]", v):
+                continue                                  # 'UK/Kenya' is two values in one cell, not UK's long form
             words = [w for w in re.findall(r"[A-Za-z]+", v) if w.lower() not in SHORT_SKIP]
             if len(words) >= 2 and all(len(w) >= 2 for w in words):          # 'R&D' itself is not a long name
                 longs.setdefault(_initials(v), []).append(v)

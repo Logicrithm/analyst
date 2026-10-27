@@ -306,6 +306,8 @@ def open_ended_groups(frame, flags, roles) -> pd.DataFrame:
 def explore_cleaned(cleaned) -> Explored:
     from .screen import screen
     cleaned = screen(cleaned)            # rows with an impossible value are left out of the analysis (screen.py)
+    from .report import _remember_names
+    _remember_names(cleaned)
     record = cleaned.intake
     frame = cleaned.frame.reset_index(drop=True)
     means = meanings(cleaned)
@@ -355,8 +357,12 @@ def explore_cleaned(cleaned) -> Explored:
             else "Only a few extreme rows make it look linked: compared by rank, there is no clear link." if swamped
             else "Not clear enough once every test is counted: it could be chance." if not f["significant"]
             else "Real, but too small to matter.")
-        f["summary"] = words(f, roles, cleaned.units)
-        f["headline"] = headline(f, roles, cleaned.units)
+        # written with the file's own headers in words ('online security', not 'onlinesecurity')
+        fd = {**f, "columns": [shown(c) for c in f["columns"]]}
+        roles_d = {shown(k): v for k, v in roles.items()}
+        units_d = {shown(k): v for k, v in (cleaned.units or {}).items()}
+        f["summary"] = words(fd, roles_d, units_d)
+        f["headline"] = headline(fd, roles_d, units_d)
         f["notes"] = [caveat_text(c, f) for c in f["caveats"] if c["kind"] not in BLOCKING]
 
     results.sort(key=lambda f: (not f["reported"], f["kind"] == "missing_with", not f["about_goal"], -strength(f)))
@@ -495,6 +501,11 @@ def _readable(text: str) -> str:
     """A headline reads as a sentence: 'stone_size and ...' -> 'Stone size and ...'."""
     text = text.replace("_", " ")
     return text[:1].upper() + text[1:]
+
+
+def shown(c) -> str:
+    from .report import SHOWN_NAMES
+    return SHOWN_NAMES.get(str(c), str(c))
 
 
 def headline(f, roles, units) -> str:

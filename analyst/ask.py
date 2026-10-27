@@ -210,6 +210,19 @@ def interview(res, cols, info, ask) -> Answers:
         if out.target == "none":
             out.target = None
 
+    # 3b. Once the outcome is known: columns that look filled in after it, said by name so the person can
+    # keep them if they were in fact known before (the analysis leaves them out otherwise).
+    if out.target and res.frame is not None:
+        from .after import after_outcome
+        found = after_outcome(res.frame, out.target)
+        if found:
+            listed = "; ".join(f"{c} ({why})" for c, why in found[:8]) + (f"; and {len(found) - 8} more" if len(found) > 8 else "")
+            out.followups["after"] = put(Question(
+                "after", f"These columns look filled in only after '{out.target}' was known, so they are left out of "
+                         f"what explains it: {listed}. Leave them out?",
+                "a column filled in after the outcome gives the answer away and hides what really matters",
+                options=["yes", "no"], default="yes"))
+
     # 4. What one row is.
     out.grain_confirmed = put(Question(
         "grain", f"Each row seems to be: {info.grain}. Is that right?",

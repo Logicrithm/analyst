@@ -64,7 +64,7 @@ def features(path, answers: dict | None = None) -> Featured:
 
 # ---------------------------------------------------------------- 1. the plan
 
-def plan_columns(frame, means, profile, target, leakage, keep_personal) -> list[dict]:
+def plan_columns(frame, means, profile, target, leakage, keep_personal, keep_after=False) -> list[dict]:
     plan = []
     for col in frame.columns:
         m, p = means.get(col), profile.get(col, {})
@@ -75,12 +75,12 @@ def plan_columns(frame, means, profile, target, leakage, keep_personal) -> list[
             plan.append({**entry, "use": "left out", "why": "recorded after the outcome (you confirmed it gives the answer away)"}); continue
         if not p.get("n"):
             plan.append({**entry, "use": "left out", "why": "no values"}); continue
-        if p.get("n", 0) < 0.15 * len(frame):
+        if p.get("n", 0) < 0.15 * len(frame) and not keep_after:
             # death height, cause of death: filled only for the few rows where something happened, usually
             # after the outcome; as a driver it mostly says 'something happened'
             plan.append({**entry, "use": "left out", "why": f"filled in for only {p['n'] / len(frame):.0%} of rows: it "
                                                             "describes the few rows where something happened"}); continue
-        if (p.get("type") == "yes/no" or m == "boolean") and col != target:
+        if (p.get("type") == "yes/no" or m == "boolean") and col != target and not keep_after:
             vc = frame[col].dropna().astype(str).value_counts(normalize=True)
             if len(vc) == 2 and vc.iloc[-1] < 0.03:
                 # died, injured: true for a few rows, and what happened during the outcome rather than before it
@@ -396,7 +396,7 @@ def derived_leaks(table: pd.DataFrame, y: pd.Series, units: dict, target: str, c
     return unique
 
 
-def single_leaks(frame, plan, target, train) -> list[tuple[str, str]]:
+def single_leaks(frame, plan, target, train, keep_after=False) -> list[tuple[str, str]]:
     """Columns that alone predict the target (nearly) perfectly on the training rows: almost always recorded
     after the outcome (a refund flag when predicting churn). Real drivers are never that clean."""
     rows = frame.iloc[np.asarray(train)].reset_index(drop=True)
@@ -413,7 +413,7 @@ def single_leaks(frame, plan, target, train) -> list[tuple[str, str]]:
             # Empty exactly when the outcome is one answer: the highest point a climber reached is blank for
             # every climber who turned back. Filled in after the outcome, so it gives the answer away.
             empty = rel.labels(rows[col]).isna() & y_lab.notna()
-            if 0.05 <= empty.mean() <= 0.95:
+            if 0.05 <= empty.mean() <= 0.95 and not keep_after:
                 e_share = y_lab[empty].value_counts(normalize=True)
                 f_share = y_lab[~empty & y_lab.notna()].value_counts(normalize=True)
                 if len(e_share) and e_share.iloc[0] >= 0.99 and f_share.get(e_share.index[0], 0) <= e_share.iloc[0] - 0.2:
@@ -492,7 +492,8 @@ def features_cleaned(cleaned) -> Featured:
     leak_answer = (person.get("followups") or {}).get("leakage", "yes")
     leakage = {_clean_name(cleaned, c) for c in ds.get("leakage_columns", [])} if leak_answer == "yes" else set()
     pii = person.get("pii") or {}
-    plan = plan_columns(frame, means, profile, target, leakage, pii.get("handling") == "keep")
+    keep_after = (person.get("followups") or {}).get("after") == "no"     # the person said they were known before
+    plan = plan_columns(frame, means, profile, target, leakage, pii.get("handling") == "keep", keep_after)
     for a, b in (getattr(cleaned, "screen", None) or {}).get("pairs", []):   # two definitions of one thing
         used = {p["column"] for p in plan if p["use"] == "feature" and p.get("how") == "number"}
         if a in used and b in used:
@@ -514,7 +515,7 @@ def features_cleaned(cleaned) -> Featured:
         notes.append("No outcome was chosen, so the recipe was fitted on every row. Choose what to predict in "
                      "'Your answers' to keep test rows unseen.")
     if target:                                            # one column that alone gives the answer away
-        for col, why in single_leaks(frame, plan, target, train):
+        for col, why in single_leaks(frame, plan, target, train, keep_after):
             for item in plan:
                 if item["column"] == col:
                     item.update(use="left out", why=f"likely leak: {why}")

@@ -500,9 +500,17 @@ function goHome() {
 
 // ================================================================ the file
 
+// Answers given for a file are kept in this browser, so opening the file again starts where you left off.
+function savedAnswers(f) {
+  try { return JSON.parse(localStorage.getItem("answers:" + f.path) || "{}") || {}; } catch (e) { return {}; }
+}
+function keepAnswers() {
+  try { if (S.file) localStorage.setItem("answers:" + S.file.path, JSON.stringify(S.answers)); } catch (e) { /* private window */ }
+}
+
 function openFile(f) {
   ANIMATE.view = null;
-  Object.assign(S, { file: f, sheet: "", answers: {}, data: null, view: "overview", colFilter: "all", colSearch: "", onlyChanged: false,
+  Object.assign(S, { file: f, sheet: "", answers: savedAnswers(f), data: null, view: "overview", colFilter: "all", colSearch: "", onlyChanged: false,
                      pending: new Set(), lastChange: null, qIndex: 0, cleanTab: "table", kindFilter: null, tableMode: "diff",
                      showAllRows: false, findTab: null, findSel: null, progress: null, sent: null, ins: null, loading: {} });
   clearInterval(watchProgress.timer);
@@ -524,6 +532,7 @@ async function analyze(save, explore, feats, modelling, reviewing, reporting) {
     : S.data ? "Updating with your answers… you can keep using the pages meanwhile" : `Reading ${S.file.name}…`);
   try {
     const sent = JSON.parse(JSON.stringify(S.answers));
+    keepAnswers();
     S.data = await api("/api/analyze", { path: S.file.path, sheet: S.sheet, answers: sent, save, explore, features: feats, model: modelling, review: reviewing, report: reporting });
     if (!S.sheet && S.data.file.sheet) S.sheet = S.data.file.sheet;
     S.sent = sent;
@@ -638,8 +647,9 @@ function render() {
 // The sidebar: what each step holds, and which ones the background job is still making.
 function refreshNav() {
   const d = S.data;
-  const answered0 = d.questions.filter((x) => x.id in S.answers || x.confirmed).length;
-  const done = { overview: true, columns: true, questions: answered0 === d.questions.length,
+  const mainQ = d.questions.filter((x) => !ADVANCED_Q.includes(x.id));        // the same count on every page
+  const answered0 = mainQ.filter((x) => x.id in S.answers || x.confirmed).length;
+  const done = { overview: true, columns: true, questions: answered0 === mainQ.length,
     cleaning: !d.decisions.some((x) => !(x.id in S.answers)), insights: !!(d.insights && d.insights.kind !== "none"), findings: !!d.explore, features: !!d.features,
     model: !!(d.model && !d.model.error), review: !!(d.review && !d.review.error), report: !!d.report, download: !!d.saved };
   document.querySelectorAll(".step").forEach((b) => {
@@ -652,8 +662,7 @@ function refreshNav() {
   $("progBar").style.width = `${(100 * count / total).toFixed(1)}%`;
   $("barMeta").textContent = `${n(d.table.rows)} rows · ${d.columns.length} columns`;
   $("stepColumns").textContent = `${d.columns.length} columns explained`;
-  const answered = d.questions.filter((x) => x.id in S.answers || x.confirmed).length;
-  $("stepQuestions").textContent = `${answered} of ${d.questions.length} answered`;
+  $("stepQuestions").textContent = `${answered0} of ${mainQ.length} answered`;
   const pending = d.decisions.filter((x) => !(x.id in S.answers)).length;
   const tidied = d.steps.some((s) => STEP[s.step] && s.done !== false);
   $("stepCleaning").textContent = pending ? `${pending} need${pending === 1 ? "s" : ""} your decision`
@@ -697,7 +706,8 @@ const GUIDE = {
     "Start here: write what you want to find out and pick the column it is about (or none)."],
   insights: ["The answers, one finding per line on the left. Click one to see its chart and the numbers behind it.",
     "“Holds when compared like for like” means the gap stays when rows that are otherwise the same are compared.",
-    "These are links in the data, not proof of cause: something not recorded may be behind them."],
+    "These are links in the data, not proof of cause: something not recorded may be behind them.",
+    "Words like “points”, “95% range” and “like for like” are explained at the end of the report."],
   columns: ["Every column in plain words: what kind of thing it holds, its usual values, and how many are empty.",
     "Click a column to see everything about it. A wrong type here (a code read as a number) is worth telling us."],
   questions: ["Only what the data can't tell by itself. A suggestion is already picked; change it only if it's wrong.",
@@ -796,6 +806,7 @@ function describe(d) {
     const m = r.measures.slice(0, 3).map((c) => {
       const p = c.profile;
       return (p.zeros || 0) > p.n / 2 ? `${q(c.name)} (mostly 0, up to ${fmtNum(p.max, c.unit)})`
+        : /^(year|yr)s?$/i.test(String(c.name)) ? `${q(c.name)} (from ${Math.round(p.min)} to ${Math.round(p.max)})`
         : `${q(c.name)} (usually around ${fmtNum(p.median, c.unit)}, from ${fmtNum(p.min, c.unit)} to ${fmtNum(p.max, c.unit)})`;
     });
     const more = r.measures.length > 3 ? ` and ${plural(r.measures.length - 3, "more number", "more numbers")}` : "";
@@ -957,7 +968,7 @@ function attentionItems(d, attn) {
     const [title, sub] = decisionTitle(x);
     items.push({ ic: "alert", tone: "warn", t: title, s: sub, btn: "Decide", go: () => go("cleaning") });
   }
-  const open = d.questions.filter((x) => !(x.id in S.answers) && !x.confirmed).length;
+  const open = d.questions.filter((x) => !ADVANCED_Q.includes(x.id) && !(x.id in S.answers) && !x.confirmed).length;
   if (open) items.push({ ic: "info", tone: "accent", t: plural(open, "question to answer", "questions to answer"),
     s: "Your goal and a few things the data can't tell me", btn: "Answer", go: () => go("questions") });
   for (const [, text] of attn) items.push({ ic: "alert", tone: "orange", t: text, s: "" });
@@ -1391,12 +1402,28 @@ function plainQuestion(x) {
   if (x.id === "target") return "Which column matters most to you?";
   if (x.id === "population") return "Is this every record there is, or only part of them?";
   if (x.id === "sheet") return "Which sheet should be analysed?";
-  if (x.id === "grain") return "What does one row stand for?";
+  if (x.id === "grain") {
+    const g = (m.match(/seems to be: (.*?)\. Is that right\?/) || [])[1] || "";
+    return /^not clear/.test(g) ? "No column tells the rows apart, so each row is taken as one record. Is that right?"
+      : g ? `Is each row ${g.replace(/^one row per /, "one ").replace(/_/g, " ")}?` : "What does one row stand for?";
+  }
   if (x.id === "duplicates") {
     const k = m.match(/^(\d+) rows/);
     const but = m.match(/except (?:the row number )?'([^']+)'/);
     return !k ? m : but ? `${n(+k[1])} rows repeat another row exactly, apart from “${but[1]}”. Remove the repeats?`
       : `${n(+k[1])} rows are exact copies of another row. Remove the copies?`;
+  }
+  if (x.id === "after") {
+    const t = m.match(/after '([^']+)'/), list = m.split(": ").slice(1).join(": ").replace(/\. Leave them out\?$/, "");
+    const cols = list.split("; ").map((c) => words(c.replace(/\s*\(.*$/, ""))).filter((c) => !/^and \d+ more$/.test(c));
+    const extra = (list.match(/and (\d+) more/) || [])[1];
+    const shown = cols.slice(0, 4).join(", ") + (cols.length > 4 || extra ? ` and ${(cols.length - 4 > 0 ? cols.length - 4 : 0) + (+extra || 0)} more` : "");
+    return `These columns seem to be filled in only after “${words(t ? t[1] : "the outcome")}” was known: ${shown}. Leave them out of what explains it?`;
+  }
+  if (x.id.startsWith("missing_codes:")) {
+    const codes = x.id.slice(14).split(",").map((c) => `“${c}”`).join(" or ");
+    const cols = (m.match(/\(([^)]*)\)/) || [])[1] || "";
+    return `In ${cols.replace(/'/g, "").split(", ").map(words).join(", ")}, does ${codes} mean “no value”?`;
   }
   if (x.id.startsWith("missing:")) {
     const v = m.match(/\[(.*)\]/), col = x.id.slice(8);
@@ -1413,6 +1440,8 @@ function plainWhy(x) {
     : "There's no ID column, so two identical rows could be two real, identical records, or one row saved twice. Look at the examples below.";
   if (x.id === "grain") return "Usually you can leave this as it is.";
   if (x.id === "target") return "Insights explain this column: what moves it up and down.";
+  if (x.id === "after") return "A column filled in after the result (like the height a climber reached) gives the answer away and hides what really matters. Say no only if these were known beforehand.";
+  if (x.id.startsWith("missing_codes:")) return "The same code shows up in many columns, which is how files usually mark an empty cell.";
   if (x.id.startsWith("missing:")) return "Some files write “?” or “-” where nothing was known. Saying yes treats those as empty instead of as real values.";
   return cap(x.why);
 }
@@ -1485,7 +1514,8 @@ function columnSentence(c) {
   if (p.type === "yes/no" || t.meaning === "boolean") return `Yes or no: yes for ${pct(p.true_share ?? p.mean ?? 0)} of rows.${empty}`;
   if (p.type === "number" && !p.note) {
     const what = { currency: "Money", percentage: "A percentage", count: "A count" }[t.meaning] || (u ? `A measurement in ${u}` : "A number");
-    return `${what}: usually ${fmtNum(p.median, u)}, from ${fmtNum(p.min, u)} to ${fmtNum(p.max, u)}.${empty}`;
+    const yr = /^(year|yr)s?$/i.test(String(c.name || "")), f_ = (v) => yr ? String(Math.round(v)) : fmtNum(v, u);   // 2004, not 2,004
+    return `${what}: usually ${f_(p.median)}, from ${f_(p.min)} to ${f_(p.max)}.${empty}`;
   }
   if (t.meaning === "ordinal" && c.levels) return `Ranked: ${c.levels.join(" < ")}.${empty}`;
   if (t.family === "text") {
@@ -1524,7 +1554,7 @@ function decisionTitle(x) {
   if (x.id.startsWith("typo:")) {
     const e = (x.examples || [])[0];
     return [e ? `${q(e.before)} looks like a misspelling of ${q(e.after)}` : "Fix a likely misspelling",
-      `In ${col}, ${plural(k, "row", "rows")}. Yes changes ${plural(k, "it", "them")}; no keeps the file's spelling.`];
+      `In ${col}, ${plural(k, "row", "rows")}. Yes changes ${k === 1 ? "it" : "them"}; no keeps the file's spelling.`];
   }
   if (x.id.startsWith("short:")) {
     const e = (x.examples || [])[0];
@@ -1622,7 +1652,8 @@ const CLEAN_TABS = [["table", "Before → after"], ["where", "Where in the file"
 function cleaning() {
   const d = S.data, tab = S.cleanTab || "table";
   const byKind = {};
-  d.fixes.groups.forEach((g) => { const k = kindOf(g.rule); byKind[k] = (byKind[k] || 0) + g.count; });
+  // values read in their real type ('1,200' as a number) are listed, not counted: the same count as Overview and the report
+  d.fixes.groups.forEach((g) => { if (g.mapping) return; const k = kindOf(g.rule); byKind[k] = (byKind[k] || 0) + g.count; });
   const total = Object.values(byKind).reduce((a, b) => a + b, 0);
   const pending = d.decisions.filter((x) => !(x.id in S.answers));
   const removed = d.reading.rows_read - d.table.rows;
@@ -2283,7 +2314,8 @@ function reportFrame(html) {
   frame.addEventListener("load", () => {
     try {
       const doc = frame.contentDocument;
-      const fit = () => { frame.style.height = doc.documentElement.scrollHeight + 20 + "px"; };
+      // the content's own height: the page's scrollHeight is never less than the frame, so it only ever grew
+      const fit = () => { frame.style.height = Math.ceil(doc.body.getBoundingClientRect().height) + 48 + "px"; };
       fit();
       new ResizeObserver(fit).observe(doc.body);          // opening a folded section makes it taller
     } catch (e) { /* keep the minimum height */ }
