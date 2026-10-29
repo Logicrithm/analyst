@@ -1,0 +1,226 @@
+[
+ {
+  "file": "himalaya",
+  "finding": "Success rate: 38.2%",
+  "meaning": "About 4 in 10 people on these Himalayan expeditions (climbers and their support staff) reached the summit. The groups below are compared against this 4-in-10 figure.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "himalaya",
+  "finding": "Oxygen used: highest for yes (78%), lowest for no (26%)",
+  "meaning": "About 8 in 10 people who used bottled oxygen reached the summit, against about 1 in 4 of those who did not. This holds for climbers and staff alike, but it is a link, not proof: people with oxygen may also have had bigger, better-funded teams.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "himalaya",
+  "finding": "Expedition role: highest for H-A Assistant (75%), lowest for BC Manager (0.3%); the largest group, Climber (58% of rows): 32%",
+  "meaning": "Hired high-altitude assistants (local support staff who carry loads up the mountain) reached the top about 3 times in 4, ordinary climbers about 1 time in 3. Base-camp managers almost never summit because their job is to stay at base camp, not because they fail.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "himalaya",
+  "finding": "Citizenship: highest for Nepal (63%), lowest for Czechoslovakia (14%)",
+  "meaning": "Climbers from Nepal reached the summit about 6 times in 10, far more than any other country; people from Czechoslovakia did it only about 1 time in 7. Many of the Nepali rows are hired guides and porters who climb for a living, so this mostly reflects their job, not nationality alone.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "telco_churn",
+  "finding": "Churn rate: 26.5%",
+  "meaning": "About 1 in 4 phone and internet customers left the company. The groups below show who leaves much more or much less than this.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "telco_churn",
+  "finding": "Contract: highest for Month-to-month (43%), lowest for Two year (2.8%)",
+  "meaning": "Customers on a month-to-month plan left far more often (more than 4 in 10) than those on a two-year contract (fewer than 3 in 100). Long contracts may keep people, but people who already planned to stay are also the ones who sign them, so this does not prove the contract itself stops them leaving.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "telco_churn",
+  "finding": "Tenure: churn rate 54% when under 6, against 6.7% when 60 and over",
+  "meaning": "More than half of customers in their first 6 months left, against fewer than 1 in 10 of those who had stayed 60 months (5 years) or more. Even among customers on the same kind of plan, the newest ones leave most, so the first months are the riskiest.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "telco_churn",
+  "finding": "Internet service: highest for Fiber optic (42%), lowest for No (7.4%)",
+  "meaning": "Fiber-optic internet customers left about 4 times in 10, against fewer than 1 in 10 for customers with no internet service at all. This holds even among people on the same contract type, but the data cannot say why.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "coffee_survey",
+  "finding": "Coffee personal preference: D scores highest (3.38), C lowest (3.06)",
+  "meaning": "When tasters rated four coffees (A, B, C, D) on a 1-to-5 liking scale, Coffee D got the best average (3.38) and C the lowest (3.06). The gap is small, and the next items show that different groups of people prefer different coffees.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "coffee_survey",
+  "finding": "Prefer overall: Coffee D (37%) — but it depends on expertise and gender",
+  "meaning": "Asked to pick a single favorite, about 4 in 10 of the people who answered chose Coffee D, about 2 in 10 chose A and about 2 in 10 chose C. D is the overall winner, but not for everyone: the answer changes for women and for less experienced coffee drinkers.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "coffee_survey",
+  "finding": "Prefer overall: the answer depends on gender",
+  "meaning": "Men most often picked Coffee D (about 4 in 10 of them), while women most often picked Coffee B (fewer than 3 in 10). So \"Coffee D is the favorite\" mostly describes the men, who were about three-quarters of the people answering.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "coffee_survey",
+  "finding": "Prefer overall: the answer depends on expertise",
+  "meaning": "People who rated their own coffee knowledge low (1 to 5 out of 10) were split between B and D, while the most expert (8 to 10) clearly picked D, about half of them. The more people know about coffee, the more they lean toward D.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "india_covid",
+  "finding": "Total confirmed cases: 19,64,536 by 2020-08-06",
+  "meaning": "By 6 August 2020, India had 19,64,536 confirmed COVID cases in total across 35 states and territories. This is the running total at the last date in the file, not a sum of daily rows.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "india_covid",
+  "finding": "Fastest growth in Jul 2020: Andhra Pradesh, Karnataka, Bihar",
+  "meaning": "In July 2020, new cases jumped about 11 times over June in Andhra Pradesh, about 9 times in Karnataka and about 6 times in Bihar, while India as a whole went up about 3 times. These three states were spreading much faster than the country overall that month.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "india_covid",
+  "finding": "Most confirmed cases: Maharashtra 4,68,265, Tamil Nadu 2,73,460, Andhra Pradesh 1,86,461",
+  "meaning": "Maharashtra had the most cases (about 1 in 4 of India's total), followed by Tamil Nadu and Andhra Pradesh. Five states (adding Karnataka and Delhi) held well over half of all cases.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "india_covid",
+  "finding": "Busiest month: Jul 2020",
+  "meaning": "July 2020 had the most new cases of any month: 10,79,034. August is left out because the data stops on 6 August, so that month is incomplete.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "titanic",
+  "finding": "Survived rate: 38.4%",
+  "meaning": "About 4 in 10 Titanic passengers in this list survived. The groups below show who survived much more or much less often than this.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "titanic",
+  "finding": "Who: highest for woman (76%), lowest for man (16%)",
+  "meaning": "About 3 in 4 women survived, but only about 1 in 6 men. This matches the \"women and children first\" rule used for the lifeboats, and it is the biggest difference in the data.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "titanic",
+  "finding": "Sibsp: survived rate 47% when 1 and over, against 35% when under 1",
+  "meaning": "Passengers travelling with at least one brother, sister, husband or wife on board survived a bit more often (about half) than those without one (about a third). The gap is fairly small, though it still shows when similar passengers are compared.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "titanic",
+  "finding": "Also linked, but much less once the rest is the same: fare, class, deck",
+  "meaning": "First-class passengers survived far more often than third-class ones (about 6 in 10 against about 1 in 4), but much of that gap is because more first-class passengers were women and children. Even after allowing for that, first class still did better; the cabin-deck comparison should be dropped, since the deck is known for only a small share of passengers.",
+  "show": true,
+  "reason": "Show the class part only; the deck part is based on few passengers and the fare part repeats class."
+ },
+ {
+  "file": "salary_survey",
+  "finding": "Typical annual salary: $79,000",
+  "meaning": "Half of the people in this US salary survey earn less than $79,000 a year and half earn more; the middle half earn between about $57,000 and $112,000. Only salaries given in US dollars are used, because amounts in different currencies cannot be compared directly.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "salary_survey",
+  "finding": "Job title: highest for Senior Software Engineer ($1,55,000), lowest for Administrative Assistant ($41,883)",
+  "meaning": "Senior software engineers typically earn about $155,000, almost four times the typical administrative assistant ($41,883). Job title is one of the biggest differences in pay in this survey.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "salary_survey",
+  "finding": "Industry: highest for Computing or Tech ($1,23,000), lowest for Retail ($53,000)",
+  "meaning": "People working in computing or tech typically earn about $123,000, more than double those in retail ($53,000). Industry and job title overlap (tech has many engineers), so this gap is not all down to the industry itself.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "salary_survey",
+  "finding": "Years of experience in field: highest for 21 - 30 years ($1,04,000), lowest for 1 year or less ($56,000)",
+  "meaning": "People with 21 to 30 years in their field typically earn about $104,000, against about $56,000 for those with a year or less. Pay rises with experience even among people with the same job title.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "penguins_species",
+  "finding": "Species: Adelie 44%, Gentoo 36%, Chinstrap 20%",
+  "meaning": "Of the 344 penguins measured, Adelie is the most common kind (about 4 in 10), then Gentoo, then Chinstrap.",
+  "show": false,
+  "reason": "Just a head count; it does not answer what tells the kinds apart, and the next item already gives the 'guess the most common' figure."
+ },
+ {
+  "file": "penguins_species",
+  "finding": "A simple rule gets 93% right",
+  "meaning": "Three questions sort penguins correctly about 9 times in 10: is the flipper longer than 206 mm (then Gentoo); if not, is the beak longer than 44.83 mm (then Chinstrap); otherwise Adelie. It was tested on penguins it had not seen before, and simply guessing the most common kind would be right fewer than half the time.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "penguins_species",
+  "finding": "Flipper length mm: Gentoo is 81% of 200 and over; Adelie is 75% of under 200",
+  "meaning": "Penguins with flippers 200 mm or longer are mostly Gentoo (about 8 in 10), while those with shorter flippers are mostly Adelie (3 in 4). Flipper length alone separates Gentoo from the others well, but not Adelie from Chinstrap.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "penguins_species",
+  "finding": "Island: Adelie is 100% of Torgersen; Gentoo is 74% of Biscoe",
+  "meaning": "Every penguin on Torgersen island was an Adelie, and about 3 in 4 on Biscoe island were Gentoo. This tells you where each kind was found, not something about the bird itself, so it only helps for penguins from these islands.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "superstore",
+  "finding": "Sales grew (+20.3%)",
+  "meaning": "Sales in the last 12 months were about one-fifth higher than in the 12 months before ($722k against $600k). The growth came from more orders, not bigger ones: the average order actually got smaller, from $463 to $435.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "superstore",
+  "finding": "September, November and December bring 43% of the year",
+  "meaning": "September, November and December together bring in more than 4 of every 10 dollars of a year's sales; November alone is about 6 times February, the slowest month. Stock and staff need to be ready for the autumn and year-end rush.",
+  "show": true,
+  "reason": ""
+ },
+ {
+  "file": "superstore",
+  "finding": "The top 10% of customers bring 31% of sales",
+  "meaning": "The best 1 in 10 customers bring about 3 in 10 dollars of sales.",
+  "show": false,
+  "reason": "The headline and the details describe two different things (top customers vs repeat customers); fix before showing."
+ },
+ {
+  "file": "superstore",
+  "finding": "412 of 1,861 products make 80% of sales",
+  "meaning": "About 1 in 5 of the products (412 of 1,861) bring in 8 of every 10 dollars of sales; the single best seller is a Canon copier ($62k). The other four-fifths of the range bring in only one-fifth of the money, so it is worth checking which of them are worth keeping.",
+  "show": true,
+  "reason": ""
+ }
+]

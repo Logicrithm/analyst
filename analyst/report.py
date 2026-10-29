@@ -818,8 +818,19 @@ def _review_answer(key):
 
 
 def _review_found(key):
-    return lambda R: [Statement(R, "finding").fact(key, f"findings.{i}.title", "text").say(". ")
-                      .fact(key, f"findings.{i}.text", "text").done() for i in range(len(R[key]["findings"]))]
+    """Each finding: its headline and what it means; the exact numbers after it, in a smaller line."""
+    def fn(R):
+        out = []
+        for i, f in enumerate(R[key]["findings"]):
+            if f.get("meaning"):
+                out.append(Statement(R, "finding").fact(key, f"findings.{i}.title", "text").say(". ")
+                           .fact(key, f"findings.{i}.meaning", "text").done())
+                out.append(Statement(R, "detail").say("The numbers: ").fact(key, f"findings.{i}.text", "text").done())
+            else:
+                out.append(Statement(R, "finding").fact(key, f"findings.{i}.title", "text").say(". ")
+                           .fact(key, f"findings.{i}.text", "text").done())
+        return out
+    return fn
 
 
 def _review_actions(key):
