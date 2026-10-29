@@ -73,18 +73,19 @@ def check(before: str, after: str) -> list[str]:
 
 
 def main() -> int:
+    import copy
     import real_exam as E
+    from analyst.explain import explain_with_model, gate, model_ready
     ap = argparse.ArgumentParser()
     ap.add_argument("names", nargs="*")
     ap.add_argument("--model", default="qwen2.5:7b")
     args = ap.parse_args()
-    try:
-        urllib.request.urlopen("http://localhost:11434/api/tags", timeout=5)
-    except OSError:
+    if not model_ready(5):
         print("Ollama is not running. Start it (open the Ollama app, or run 'ollama serve') and try again.")
         return 1
     names = args.names or list(E.EXAM)
     rows, start = [], time.time()
+    cache = ROOT / "output" / "explain_cache.json"
     for name in names:
         spec = E.EXAM[name]
         path = E.fetch(name, spec)
@@ -92,40 +93,44 @@ def main() -> int:
             continue
         rep = E.analysis(path, {**spec["answers"], "pii": "keep"})
         R = rep.records
-        body = R.get(R.get("pick") or "") or {}
-        goal = spec["answers"].get("goal", "")
-        for f in body.get("findings", []):
-            finding = f"{f['title']}. {f['text']}"
-            t = time.time()
-            try:
-                after = rewrite(args.model, goal, finding)
-            except OSError as exc:
-                after = f"(the model did not answer: {exc})"
-            flags = check(finding, after)
-            rows.append({"file": name, "before": finding, "after": after, "flags": flags, "s": round(time.time() - t, 1)})
-            print(f"{name}: {'OK ' if not flags else 'CHECK'} {', '.join(flags)}")
-    ok = sum(1 for r in rows if not r["flags"])
+        kind = R.get("pick")
+        if not R.get(kind):
+            continue
+        pick = {"kind": kind, kind: copy.deepcopy(R[kind])}
+        built = [f.get("meaning") for f in pick[kind].get("findings", [])]
+        t = time.time()
+        done = explain_with_model(pick, spec["answers"].get("goal"), args.model, cache)
+        refused = {r["finding"]: r for r in done["refused"]}
+        for f, b in zip(pick[kind].get("findings", []), built):
+            r = refused.get(f["title"])
+            rows.append({"file": name, "fact": f"{f['title']}. {f['text']}", "built_in": b or "",
+                         "model": r["answer"] if r else (f.get("meaning") if f.get("meaning_by") else ""),
+                         "flags": [r["why"]] if r else []})
+        print(f"{name}: {done['kept']} kept, {len(done['refused'])} stopped by the gate ({time.time() - t:.0f}s)")
+    ok = sum(1 for r in rows if r["model"] and not r["flags"])
     out = ROOT / "output" / "wording_trial.html"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(_page(rows, args.model, ok, time.time() - start), encoding="utf-8")
     (ROOT / "output" / "wording_trial.json").write_text(json.dumps(rows, indent=1, ensure_ascii=False), encoding="utf-8")
-    print(f"\n{ok} of {len(rows)} rewrites keep every number and add none. Page: {out}")
+    print(f"\n{ok} of {len(rows)} explanations passed the gate. Page: {out}")
     return 0
 
 
 def _page(rows, model, ok, secs) -> str:
     e = html.escape
     items = "".join(
-        f'<tr class="{"ok" if not r["flags"] else "bad"}"><td class="f">{e(r["file"])}</td><td>{e(r["before"])}</td>'
-        f'<td>{e(r["after"])}</td><td class="c">{e("; ".join(r["flags"]) or "numbers kept")}</td></tr>' for r in rows)
-    return f"""<!doctype html><meta charset="utf-8"><title>Wording trial</title>
+        f'<tr class="{"bad" if r["flags"] else "ok"}"><td class="f">{e(r["file"])}</td><td>{e(r["fact"])}</td>'
+        f'<td>{e(r["built_in"])}</td><td>{e(r["model"])}</td>'
+        f'<td class="c">{e("; ".join(r["flags"]) or ("passed" if r["model"] else "-"))}</td></tr>' for r in rows)
+    return f"""<!doctype html><meta charset="utf-8"><title>Explanation trial</title>
 <style>body{{font:15px/1.5 system-ui,sans-serif;margin:24px;color:#1d2433}}table{{border-collapse:collapse;width:100%}}
 td,th{{border-top:1px solid #e6e8ec;padding:10px;vertical-align:top;text-align:left}}th{{font-size:13px;color:#667}}
 td.f{{color:#667;white-space:nowrap}}tr.bad td.c{{color:#b25e09;font-weight:600}}tr.ok td.c{{color:#067a3c}}
-td:nth-child(2),td:nth-child(3){{width:38%}}</style>
-<h1>Wording trial</h1><p>Model: {e(model)} · {ok} of {len(rows)} rewrites keep every number and add none ·
-{secs / 60:.0f} minutes. Nothing was blocked: this page shows how the model behaves, so the gate can be designed from it.</p>
-<table><tr><th>File</th><th>Now</th><th>Rewritten</th><th>Number check</th></tr>{items}</table>"""
+td:nth-child(2),td:nth-child(3),td:nth-child(4){{width:28%}}</style>
+<h1>Explanation trial</h1><p>Model: {e(model)} · {ok} of {len(rows)} explanations passed the gate ·
+{secs / 60:.0f} minutes. The gate stops a sentence with a number the facts don't have, a claim of cause, or too many
+words; the page shows every answer, stopped or not, so the gate can be judged too.</p>
+<table><tr><th>File</th><th>The fact</th><th>Built-in meaning</th><th>Model's meaning</th><th>Gate</th></tr>{items}</table>"""
 
 
 if __name__ == "__main__":

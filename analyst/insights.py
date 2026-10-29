@@ -36,7 +36,9 @@ def _unique_topics(pick: dict) -> dict:
 
 
 def choose(cleaned, featured=None, drivers=None, explored=None, sales=None) -> dict:
-    return _unique_topics(_choose(cleaned, featured, drivers, explored, sales))
+    from .explain import explain
+    goal = ((cleaned.intake or {}).get("person") or {}).get("goal")
+    return explain(_unique_topics(_choose(cleaned, featured, drivers, explored, sales)), goal)
 
 
 def _choose(cleaned, featured=None, drivers=None, explored=None, sales=None) -> dict:

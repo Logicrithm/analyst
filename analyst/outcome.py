@@ -301,6 +301,7 @@ def outcome_review(f, D: dict | None) -> dict | None:
         g["fair"] = _fair(D, col, display(cleaned, D["main"]) if D and D.get("main") else None)
         groups.append(g)
     R["groups"] = groups
+    R["main_name"] = display(cleaned, D["main"]).lower() if D and D.get("main") else None
     R["findings"], R["actions"] = _words(R)
     for p in f.plan:                                     # free text: the words that go with a higher or lower outcome
         if p.get("meaning") == "text" and p.get("use") == "left out" and p["column"] in frame.columns:

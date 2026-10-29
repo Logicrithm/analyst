@@ -621,8 +621,12 @@ function reviewInsights(I) {
     fill(stage,
       el("div", { class: "ins-kicker" }, insIcon(topicIcon(f.topic), 15), kicker),
       el("h3", { class: "ins-title", text: f.title }),
-      el("p", { class: "ins-text", text: f.text }),
-      el("div", { class: "ins-visual" }, f.chart ? drawChart(f.chart) : null));
+      f.meaning ? el("div", { class: "ins-meaning" },
+        el("div", { class: "ins-meaning-h", text: "What this means" }),
+        el("p", { text: f.meaning }),
+        f.meaning_by ? el("div", { class: "ins-meaning-by", text: "Written by the local language model, checked against the numbers" }) : null) : null,
+      el("div", { class: "ins-visual" }, f.chart ? drawChart(f.chart) : null),
+      el("p", { class: "ins-text" + (f.meaning ? " small-print" : ""), text: (f.meaning ? "The numbers: " : "") + f.text }));
   };
   F.forEach((f) => rail.append(el("button", { class: "ins-pick", role: "tab", "data-topic": f.topic, onclick: () => { st.topic = f.topic; drawStage(); } },
     el("span", { class: "ins-pick-ic" }, insIcon(topicIcon(f.topic), 16)),
