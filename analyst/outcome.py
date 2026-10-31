@@ -284,7 +284,11 @@ def outcome_review(f, D: dict | None) -> dict | None:
                 rows = [r for r in rows if r in ends or r["group"] in common]
         if len(rows) < 2:
             continue
-        hi_, lo_ = max(rows, key=lambda r: r["value"]), min(rows, key=lambda r: r["value"])
+        # the headline's highest and lowest come from groups big enough to matter (2% of rows), when there are
+        # two: base-camp managers (0.5%) are real, but not what the answer is about
+        main_rows = [r for r in rows if r["rows"] >= 0.02 * R["known"]] if kind == "category" else rows
+        main_rows = main_rows if len(main_rows) >= 2 else rows
+        hi_, lo_ = max(main_rows, key=lambda r: r["value"]), min(main_rows, key=lambda r: r["value"])
         if hi_["value"] == lo_["value"]:
             continue                                     # every group the same: nothing to say
         g = {"column": col, "name": display(cleaned, col), "kind": kind, "share": shares.get(col, 0.0), "rows": rows,
@@ -300,6 +304,7 @@ def outcome_review(f, D: dict | None) -> dict | None:
                     break
         g["fair"] = _fair(D, col, display(cleaned, D["main"]) if D and D.get("main") else None)
         groups.append(g)
+    _mostly(R, frame, groups, y, [p["column"] for p in f.plan if p.get("use") == "feature"], cleaned)
     R["groups"] = groups
     R["main_name"] = display(cleaned, D["main"]).lower() if D and D.get("main") else None
     R["findings"], R["actions"] = _words(R)
@@ -392,6 +397,41 @@ def _same_rows(frame, cols) -> dict:
 def _effect_words(v, D):
     scale = (D or {}).get("scale")
     return f"{abs(v):.1f} points" if scale == "yes/no" else f"{abs(v):.0f}%" if scale == "log" else _fmt(abs(v))
+
+
+def _mostly(R, frame, groups, y, used, cleaned) -> None:
+    """When the top group is mostly one kind of another column that also goes with the outcome (Nepal's
+    climbers are mostly hired staff, and hired staff succeed far more), say so: the gap may be about that."""
+    yv = np.asarray(y, dtype=float)
+    overall = np.nanmean(yv)
+    for g in groups:
+        if g["kind"] != "category":
+            continue
+        lab = rel.labels(frame[g["column"]]).map(_lab).to_numpy(dtype=object)
+        inside = lab == g["high"]["group"]
+        if inside.sum() < MIN_GROUP:
+            continue
+        best = None
+        for c in used:
+            if c == g["column"] or c not in frame.columns:
+                continue
+            other = rel.labels(frame[c]).map(_lab)
+            if other.nunique() > 12:
+                continue
+            ov = other.to_numpy(dtype=object)
+            pair = pd.DataFrame({"g": lab, "o": ov}).dropna()
+            decided = len(pair) and pair.groupby(["g", "o"]).size().groupby(level=0).max().sum() / len(pair) >= 0.95
+            for level, share_all in other.value_counts(normalize=True).items():
+                share_in = float(np.mean(ov[inside] == level))
+                rate = np.nanmean(yv[ov == level]) if (ov == level).sum() >= MIN_GROUP else overall
+                lift = abs(rate - overall) / (abs(overall) or 1)
+                if decided and share_in >= 0.98:
+                    continue                              # 'woman' is always female: a copy, not a hidden reason
+                if share_in >= 0.6 and share_in >= 2 * share_all and lift >= 0.2 and (best is None or share_in > best[2]):
+                    best = (c, level, share_in)
+        if best:
+            c, level, share_in = best
+            g["mostly"] = {"column": c, "name": display(cleaned, c), "level": str(level), "share": share_in}
 
 
 def _gives_away(why) -> bool:
@@ -493,6 +533,10 @@ def _words(R):
         at = (lambda grp: f"when {g['name'].lower()} is {grp}") if g["kind"] == "number" else (lambda grp: f"for {grp}")
         text = (f"{lead}: {show(hi['value'])} {at(hi['group'])} ({indian(hi['rows'])} rows), against "
                 f"{show(lo['value'])} {at(lo['group'])} ({indian(lo['rows'])} rows).")
+        if g.get("mostly"):
+            m = g["mostly"]
+            text += (f" But {_pct(m['share'])} of the {hi['group']} rows have {m['name'].lower()} = {_word(m['level'])}, "
+                     f"which also goes with {t.lower()}: part of this gap may be about that.")
         if (g.get("kinds") or 0) > MAX_LEVELS + 2:
             text += (f" Shown: the {MAX_LEVELS // 2} highest, the {MAX_LEVELS // 2} lowest and the 3 most common of the "
                      + (f"{indian(g['kinds'])} most common {g['name'].lower()} groups." if g.get("capped") else
@@ -623,7 +667,9 @@ def _classes_review(f, frame, target, lab, kinds, R):
             rows.append({"group": str(level), "kind": str(vc.index[0]), "value": float(vc.iloc[0]), "rows": int(len(part)),
                          "mix": {str(k): float(s) for k, s in vc.items()}})
         if len(rows) >= 2:
-            groups.append({"column": col, "name": display(cleaned, col), "strength": v, "rows": rows})
+            from .explore import meanings
+            groups.append({"column": col, "name": display(cleaned, col), "strength": v, "rows": rows,
+                           "place": meanings(cleaned).get(col) == "geo" or bool(re.search(r"island|site|location|region|place", col, re.I))})
     R["groups"] = groups
     F = [{"topic": "overall", "title": f"{R['target_name']}: " + ", ".join(f"{c['kind']} {_pct(c['share'])}" for c in R["classes"][:4]),
           "text": f"{indian(R['known'])} rows, {len(R['classes'])} kinds of {R['target_name'].lower()}"
@@ -644,7 +690,9 @@ def _classes_review(f, frame, target, lab, kinds, R):
                       f"{r['group']}: " + ", ".join(f"{k} {_pct(v)}" for k, v in list(r["mix"].items())[:3]) + f" ({indian(r['rows'])} rows)"
                       for r in g["rows"][:6]) + "."
                           + (f" {clean_split} of its {len(g['rows'])} groups are almost all one kind: it tells the kinds apart well."
-                             if clean_split >= 2 else ""),
+                             if clean_split >= 2 else "")
+                          + (f" {g['name']} is where they were recorded: it says where each kind is found, not something "
+                             "about the kind itself." if g.get("place") else ""),
                   "chart": {"type": "bars", "title": f"Most common {R['target_name'].lower()} in each {g['name'].lower()} group",
                             "rows": [{"label": f"{r['group']} → {r['kind']}", "value": r["value"], "shown": _pct(r["value"]),
                                       "n": r["rows"]} for r in g["rows"]]}})
