@@ -303,16 +303,36 @@ def model_ready(timeout: float = 2.0) -> bool:
         return False
 
 
-def _ask(model: str, prompt: str) -> str:
-    body = json.dumps({"model": model, "prompt": prompt, "stream": False,
+def _ask(model: str, prompt: str, timeout: float = 600) -> str:
+    body = json.dumps({"model": model, "prompt": prompt, "stream": False, "keep_alive": "30m",
                        "options": {"temperature": 0.2, "num_predict": 160}}).encode()
     req = urllib.request.Request(OLLAMA, data=body, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=180) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read())["response"].strip().strip('"')
 
 
-def explain_with_model(pick: dict, goal: str | None, model: str, cache: Path, codes: dict | None = None) -> dict:
-    """Ask the local model for each finding's meaning; keep only answers that pass the gate. Returns counts."""
+def warm_up(model: str) -> float:
+    """Load the model into memory once (the first answer waits for this: 10 s to a few minutes). Returns seconds."""
+    import time
+    t = time.time()
+    _ask(model, "Say OK.", timeout=900)
+    return time.time() - t
+
+
+def _save(store: dict, cache: Path) -> None:
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps(store, ensure_ascii=False, indent=0), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def explain_with_model(pick: dict, goal: str | None, model: str, cache: Path, codes: dict | None = None,
+                       progress=None) -> dict:
+    """Ask the local model for each finding's meaning; keep only answers that pass the gate. Returns counts.
+    Each answer is saved as soon as it arrives, so a stopped run carries on where it left off next time.
+    progress(i, n, title, seconds_or_None) is called after each finding (None: it came from the saved answers)."""
+    import time
     kind = pick.get("kind")
     body = pick.get(kind) if kind else None
     done = {"asked": 0, "kept": 0, "refused": []}
@@ -322,18 +342,25 @@ def explain_with_model(pick: dict, goal: str | None, model: str, cache: Path, co
         store = json.loads(cache.read_text(encoding="utf-8")) if cache.exists() else {}
     except (OSError, ValueError):
         store = {}
-    for f in body.get("findings", []):
+    findings = body.get("findings", [])
+    for i, f in enumerate(findings, 1):
         col = f["topic"].split(":")[-1].split("#")[0]
         hints = ", ".join(f"{v} = {plain_value(col, v)}" for v in (codes or {}).get(col, [])[:8]) or "none given"
         prompt = PROMPT.format(goal=goal or "(none given)", finding=f["title"], text=f["text"],
                                meaning=f.get("meaning") or "(none)", codes=hints)
         key = hashlib.sha256(f"{model}\n{prompt}".encode()).hexdigest()[:20]
+        took = None
         if key not in store:
+            t = time.time()
             try:
                 store[key] = _ask(model, prompt)
             except OSError:
                 break                                      # the model stopped answering: built-in meanings stay
+            took = time.time() - t
             done["asked"] += 1
+            _save(store, cache)
+        if progress:
+            progress(i, len(findings), f["title"], took)
         answer = store[key]
         why = gate(answer, f"{f['title']} {f['text']} {f.get('meaning') or ''}")
         if why is None:
@@ -341,9 +368,5 @@ def explain_with_model(pick: dict, goal: str | None, model: str, cache: Path, co
             done["kept"] += 1
         else:
             done["refused"].append({"finding": f["title"], "answer": answer, "why": why})
-    try:
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_text(json.dumps(store, ensure_ascii=False, indent=0), encoding="utf-8")
-    except OSError:
-        pass
+    _save(store, cache)
     return done

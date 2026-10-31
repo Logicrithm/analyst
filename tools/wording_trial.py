@@ -74,14 +74,22 @@ def check(before: str, after: str) -> list[str]:
 
 def main() -> int:
     import copy
+    import warnings
+    warnings.filterwarnings("ignore", category=RuntimeWarning)      # a constant column's correlation: harmless
     import real_exam as E
-    from analyst.explain import explain_with_model, gate, model_ready
+    from analyst.explain import explain_with_model, gate, model_ready, warm_up
     ap = argparse.ArgumentParser()
     ap.add_argument("names", nargs="*")
     ap.add_argument("--model", default="qwen2.5:7b")
     args = ap.parse_args()
     if not model_ready(5):
         print("Ollama is not running. Start it (open the Ollama app, or run 'ollama serve') and try again.")
+        return 1
+    print(f"Loading {args.model} into memory (first time can take a minute or more)...", flush=True)
+    try:
+        print(f"  ready in {warm_up(args.model):.0f}s", flush=True)
+    except OSError as e:
+        print(f"The model did not answer: {e}. Check 'ollama list' shows {args.model}.")
         return 1
     names = args.names or list(E.EXAM)
     rows, start = [], time.time()
@@ -91,6 +99,7 @@ def main() -> int:
         path = E.fetch(name, spec)
         if path is None:
             continue
+        print(f"\n{name}: analysing the file...", flush=True)
         rep = E.analysis(path, {**spec["answers"], "pii": "keep"})
         R = rep.records
         kind = R.get("pick")
@@ -99,14 +108,16 @@ def main() -> int:
         pick = {"kind": kind, kind: copy.deepcopy(R[kind])}
         built = [f.get("meaning") for f in pick[kind].get("findings", [])]
         t = time.time()
-        done = explain_with_model(pick, spec["answers"].get("goal"), args.model, cache)
+        def show(i, n, title, took):
+            print(f"  {i}/{n} {title[:60]}  " + (f"{took:.0f}s" if took is not None else "(saved earlier)"), flush=True)
+        done = explain_with_model(pick, spec["answers"].get("goal"), args.model, cache, progress=show)
         refused = {r["finding"]: r for r in done["refused"]}
         for f, b in zip(pick[kind].get("findings", []), built):
             r = refused.get(f["title"])
             rows.append({"file": name, "fact": f"{f['title']}. {f['text']}", "built_in": b or "",
                          "model": r["answer"] if r else (f.get("meaning") if f.get("meaning_by") else ""),
                          "flags": [r["why"]] if r else []})
-        print(f"{name}: {done['kept']} kept, {len(done['refused'])} stopped by the gate ({time.time() - t:.0f}s)")
+        print(f"  {name}: {done['kept']} kept, {len(done['refused'])} stopped by the gate ({time.time() - t:.0f}s)")
     ok = sum(1 for r in rows if r["model"] and not r["flags"])
     out = ROOT / "output" / "wording_trial.html"
     out.parent.mkdir(parents=True, exist_ok=True)
