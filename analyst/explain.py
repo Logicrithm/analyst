@@ -25,7 +25,7 @@ from pathlib import Path
 
 CODES = {  # well-known codes, by what the column holds
     "sex": {"m": "men", "f": "women", "male": "men", "female": "women"},
-    "gender": {"m": "men", "f": "women", "male": "men", "female": "women"},
+    "gender": {"m": "men", "f": "women", "male": "men", "female": "women", "non-binary": "non-binary people"},
 }
 YES = {"yes", "true", "1", "y"}
 NO = {"no", "false", "0", "n"}
@@ -58,6 +58,15 @@ def _where(name: str, column: str, value) -> str:
     return f"where {name.lower()} is {v}"
 
 
+def _mostly_plain(g) -> str:
+    m = g.get("mostly")
+    if not m:
+        return ""
+    many = "nearly all" if m["share"] >= 0.95 else f"{_about(m['share'])} in 10"
+    return (f" Careful: most of the {g['high']['group']} cases ({many}) have {m['name'].lower()} = "
+            f"{m['level']}, so the difference may be more about that than about {g['name'].lower()}.")
+
+
 def _fair_plain(g, main_name) -> str:
     f = g.get("fair")
     if not f:
@@ -87,13 +96,26 @@ def _outcome_meanings(O) -> None:
             what = f"are marked {t}" if str(O["yes"]).lower() in YES else f"have {t} = {O['yes']}"
             f["meaning"] = (f"{_about(hi['value']).capitalize()} of every 10 cases {_where(g['name'], g['column'], hi['group'])} "
                             f"{what}, against {_about(lo['value'])} in 10 {_where(g['name'], g['column'], lo['group'])}."
-                            + _fair_plain(g, main))
+                            + _fair_plain(g, main) + _mostly_plain(g))
         elif g and O["kind"] == "value" and g["kind"] in ("category", "number") and lo_ok(g):
             hi, lo = g["high"], g["low"]
             ratio = hi["value"] / lo["value"]
             f["meaning"] = (f"The typical {t} is {_fmt(hi['value'], unit)} {_where(g['name'], g['column'], hi['group'])}, "
                             f"against {_fmt(lo['value'], unit)} {_where(g['name'], g['column'], lo['group'])}"
                             + (f": about {ratio:.1f} times as much." if ratio >= 1.15 else ".") + _fair_plain(g, main))
+        elif O["kind"] == "classes" and f["topic"] == "overall" and O.get("classes"):
+            c = O["classes"]
+            f["meaning"] = (f"The most common {t} is {c[0]['kind']} ({_about(c[0]['share'])} in 10), then "
+                            + ", ".join(x["kind"] for x in c[1:3]) + ".")
+        elif O["kind"] == "classes" and g and g.get("rows"):
+            pure = [r for r in g["rows"] if r["value"] >= 0.9]
+            r0 = pure[0] if pure else max(g["rows"], key=lambda r: r["value"])
+            f["meaning"] = (f"{g['name']} goes a long way to telling the kinds apart: where it is {r0['group']}, "
+                            
+                            + ("all of them are" if r0["value"] >= 0.97 else f"{_about(r0['value'])} in 10 are")
+                            + f" {r0['kind']}."
+                            + (f" {g['name']} is where they were recorded, so this tells you where each kind is found, "
+                               "not something about the kind itself." if g.get("place") else ""))
         elif f["topic"] == "rule":
             f["meaning"] = ("Two quick checks on the measurements tell the kinds apart most of the time: "
                             "the rule above was tested on rows it was not made from.")
@@ -111,7 +133,94 @@ def explain(pick: dict, goal: str | None = None) -> dict:
         return pick
     if kind == "outcome":
         _outcome_meanings(body)
+    elif kind == "time":
+        _time_meanings(body)
+    elif kind == "describe":
+        _describe_meanings(body)
     return pick
+
+
+def _in10(share: float) -> str:
+    return f"{_about(share)} in 10"
+
+
+def _time_meanings(T) -> None:
+    from .outcome import _fmt
+    things = T.get("things") or "groups"
+    series = {s["column"]: s for s in T.get("series", [])}
+    for f in T.get("findings", []):
+        kind, _, col = f["topic"].partition(":")
+        col = col.split("#")[0]
+        s = series.get(col)
+        if not s:
+            continue
+        name = re.sub(r"^(total|cumulative)\s+", "", s["name"].lower()) if s.get("running") else s["name"].lower()
+        if s.get("running") and re.fullmatch(r"[a-z]+", name) and not name.endswith("s"):
+            name += "s"                                   # 40,699 deaths, not 'death'
+        unit = s.get("unit")
+        if kind == "total" and s.get("total"):
+            f["meaning"] = (f"By the last date in the file, {_fmt(s['total'], unit)} {name} had been counted across "
+                            f"all {T['entities']} {things}. Each place's latest count is used, because the file "
+                            "keeps a running count rather than new numbers each day.")
+        elif kind == "leaders" and s.get("leaders"):
+            top = s["leaders"]
+            if s.get("running") and s.get("total"):
+                f["meaning"] = (f"{top[0]['entity']} alone has {_in10(top[0]['value'] / s['total'])} of all {name}, "
+                                f"followed by {top[1]['entity']} and {top[2]['entity']}." if len(top) > 2 else
+                                f"{top[0]['entity']} has the most {name}.")
+            else:
+                low = s.get("laggards") or []
+                f["meaning"] = (f"In the latest period {top[0]['entity']} has the highest {name}"
+                                + (f" and {low[-1]['entity'] if low else ''} the lowest." if low else "."))
+        elif kind == "fastest" and s.get("fastest"):
+            fa = s["fastest"]
+            r = fa["rows"][0]
+            f["meaning"] = (f"From one month to the next, new {name} in {r['entity']} grew about "
+                            f"{r['times']:.0f} times over, while across all {things} they grew about "
+                            f"{fa['all']:.0f} times: {r['entity']} was where it was spreading fastest.")
+        elif kind == "peak":
+            f["meaning"] = f"{f['title'].split(': ', 1)[-1]} had more new {name} than any other full month in the file."
+        elif kind == "trend" and s.get("by_period"):
+            a, b = s["by_period"][0], s["by_period"][-1]
+            who = f"For a typical one of the {things}, " if s.get("agg") == "median" else "In total, "
+            f["meaning"] = (f"{who}{name} went from {_fmt(a['value'], unit)} in {a['period']} to "
+                            f"{_fmt(b['value'], unit)} in {b['period']}.")
+        elif kind == "season" and s.get("season"):
+            se = s["season"]
+            f["meaning"] = (f"Every year {name} tends to be highest in {se['high']} and lowest in {se['low']}, "
+                            "so compare a month with the same month of other years, not with the month before.")
+
+
+def _describe_meanings(D) -> None:
+    for f in D.get("findings", []):
+        kind, _, col = f["topic"].partition(":")
+        rows = (f.get("chart") or {}).get("rows") or []
+        if not rows:
+            continue
+        if kind == "answer":
+            top = rows[0]
+            f["meaning"] = (f"The most common answer is {top['label']}: {_in10(top['value'])} people gave it."
+                            + (f" Next comes {rows[1]['label']}." if len(rows) > 1 else ""))
+        elif kind == "depends":
+            parts = [r["label"].split(" → ") for r in rows if " → " in r["label"]]
+            seg = f["title"].split(" depends on ")[-1].strip().rstrip(".")
+            who = lambda g: (plain_value(seg, g) if plain_value(seg, g) != g else
+                             f"people with {seg} {g}" if re.match(r"^[\d<>]", g) else f"{g} people").capitalize()
+            if len(parts) >= 2:
+                f["meaning"] = (f"Different groups prefer different things. {who(parts[0][0])} mostly chose "
+                                f"{parts[0][1]}, while {who(parts[-1][0]).lower()} mostly chose {parts[-1][1]}. "
+                                "One overall winner would hide this.")
+        elif kind == "family":
+            thing = f["title"].split(":")[0].lower()
+            f["meaning"] = (f"Comparing average {thing} scores, {rows[0]['label']} came out best "
+                            f"and {rows[-1]['label']} worst.")
+        elif kind == "biggest":
+            total = sum(r["value"] for r in rows) or 1
+            f["meaning"] = f"{rows[0]['label']} comes first, ahead of {rows[1]['label']}." if len(rows) > 1 else ""
+        elif kind == "parts":
+            f["meaning"] = f"The biggest part is {rows[0]['label']}: {_in10(rows[0]['value'])} of the total."
+        elif kind == "who":
+            f["meaning"] = f"The largest group is {rows[0]['label']}: {_in10(rows[0]['value'])} of the people in the file."
 
 
 # ---------------------------------------------------------------- with a local model
