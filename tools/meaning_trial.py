@@ -25,8 +25,7 @@ def main() -> int:
     warnings.filterwarnings("ignore")
     import real_exam as E
     from analyst.clean import clean
-    from analyst.explain import model_ready, warm_up
-    from analyst.meanings import _ask_json, _samples, built_in, check_guess, guess_prompt
+    from analyst.meanings import model_ready, warm_up, _ask_json, _samples, built_in, check_guess, guess_prompt
     ap = argparse.ArgumentParser()
     ap.add_argument("names", nargs="*")
     ap.add_argument("--model", default="qwen2.5:7b")

@@ -623,8 +623,7 @@ function reviewInsights(I) {
       el("h3", { class: "ins-title", text: f.title }),
       f.meaning ? el("div", { class: "ins-meaning" },
         el("div", { class: "ins-meaning-h", text: "What this means" }),
-        el("p", { text: f.meaning }),
-        f.meaning_by ? el("div", { class: "ins-meaning-by", text: "Written by the local language model, checked against the numbers" }) : null) : null,
+        el("p", { text: f.meaning })) : null,
       el("div", { class: "ins-visual" }, f.chart ? drawChart(f.chart) : null),
       el("p", { class: "ins-text" + (f.meaning ? " small-print" : ""), text: (f.meaning ? "The numbers: " : "") + f.text }));
   };

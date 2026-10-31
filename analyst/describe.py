@@ -198,7 +198,8 @@ def describe_review(cleaned, explored=None) -> dict | None:
             how = (f" (strength {abs(eff['value']):.2f} on a 0 to 1 scale, {indian(f.get('n', 0))} rows)"
                    if isinstance(eff.get("value"), (int, float)) else "")
             F.append({"topic": "link", "title": head,
-                      "text": f"Counted on {indian(f.get('n', 0))} rows. A link, not proof that one causes the other."})
+                      "text": f"Counted on {indian(f.get('n', 0))} rows."
+                              + ("" if picked else " A link, not proof that one causes the other.")})
             picked += 1
     if goal and F:                                       # what answers the question first, who is in it after
         col_of = lambda f: f["topic"].split(":", 1)[-1].split("#")[0]
@@ -336,15 +337,16 @@ def _depends(cleaned, frame, answer, segments):
         gap = max(r["shares"].get(r["first"], 0) - q["shares"].get(r["first"], 0) for r in rows for q in rows)
         if gap >= 0.1:
             found.append((gap, s, rows))
-    return [_depends_finding(cleaned, answer, s, rows) for _, s, rows in sorted(found, key=lambda t: -t[0])]
+    return [_depends_finding(cleaned, answer, s, rows, k == 0)
+            for k, (_, s, rows) in enumerate(sorted(found, key=lambda t: -t[0]))]
 
 
-def _depends_finding(cleaned, answer, s, rows):
+def _depends_finding(cleaned, answer, s, rows, first=True):
     sname, aname = display(cleaned, s), display(cleaned, answer)
     rows.sort(key=lambda r: r["group"])
     return {"topic": f"depends:{answer}", "title": f"{aname}: the answer depends on {sname.lower()}",
             "text": f"The most common {aname.lower()} is not the same in every {sname.lower()} group: " + "; ".join(
-                f"{r['group']}: {r['top']} ({_pct(r['share'])} of {indian(r['n'])})" for r in rows) + ". A single overall answer hides this.",
+                f"{r['group']}: {r['top']} ({_pct(r['share'])} of {indian(r['n'])})" for r in rows) + (". A single overall answer hides this." if first else "."),
             "chart": {"type": "bars", "title": f"Most common {aname.lower()} by {sname.lower()}",
                       "rows": [{"label": f"{r['group']} → {r['top']}", "value": r["share"], "shown": _pct(r["share"])} for r in rows]}}
 

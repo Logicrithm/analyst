@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 from . import explore_relations as rel
-from .numfmt import indian, short
+from .numfmt import indian, short, share
 
 MIN_GROUP = 30
 MAX_LEVELS = 10            # kinds shown per column; the rest are 'other'
@@ -277,6 +277,14 @@ def outcome_review(f, D: dict | None) -> dict | None:
                 if len(part) >= MIN_GROUP:
                     rows.append({"group": str(level), "value": stat(part), "rows": int(len(part))})
             kind = "category"
+            # only groups big enough to lead a headline are shown (2% of rows, or 500 rows): the chart and the
+            # headline then name the same highest and lowest. 385 base-camp managers out of 76,519 climbers are real,
+            # but not what the answer is about; 908 Mumbai flats are.
+            lead = min(0.02 * R["known"], 500)
+            if sum(r["rows"] >= lead for r in rows) >= 2:
+                small = sum(r["rows"] < lead for r in rows)
+                rows = [r for r in rows if r["rows"] >= lead]
+                many -= small
             rows.sort(key=lambda r: -r["value"])
             if len(rows) > MAX_LEVELS + 2:                # the highest and the lowest groups, and the 3 commonest
                 common = {r["group"] for r in sorted(rows, key=lambda r: -r["rows"])[:3]}
@@ -284,11 +292,7 @@ def outcome_review(f, D: dict | None) -> dict | None:
                 rows = [r for r in rows if r in ends or r["group"] in common]
         if len(rows) < 2:
             continue
-        # the headline's highest and lowest come from groups big enough to matter (2% of rows), when there are
-        # two: base-camp managers (0.5%) are real, but not what the answer is about
-        main_rows = [r for r in rows if r["rows"] >= 0.02 * R["known"]] if kind == "category" else rows
-        main_rows = main_rows if len(main_rows) >= 2 else rows
-        hi_, lo_ = max(main_rows, key=lambda r: r["value"]), min(main_rows, key=lambda r: r["value"])
+        hi_, lo_ = max(rows, key=lambda r: r["value"]), min(rows, key=lambda r: r["value"])
         if hi_["value"] == lo_["value"]:
             continue                                     # every group the same: nothing to say
         g = {"column": col, "name": display(cleaned, col), "kind": kind, "share": shares.get(col, 0.0), "rows": rows,
@@ -313,7 +317,8 @@ def outcome_review(f, D: dict | None) -> dict | None:
             w = text_words(frame[p["column"]], y)
             if w:
                 R.setdefault("words", []).append({"column": p["column"], "name": display(cleaned, p["column"]), **w})
-                R["findings"].insert(min(len(R["findings"]), 1 + len(groups)), _words_finding(R, R["words"][-1]))
+                R["findings"].insert(min(len(R["findings"]), 1 + len(groups)), _words_finding(R, R["words"][-1],
+                                                                                              len(R["words"]) == 1))
     return R
 
 
@@ -359,16 +364,18 @@ def text_words(text: pd.Series, y: pd.Series, top: int = 3) -> dict | None:
     return {"up": up, "down": down, "rows": int(N), "average": float(yy.mean())}
 
 
-def _words_finding(R, W):
+def _words_finding(R, W, first=True):
     t = R["target_name"]
     show = (lambda v: _pct(v)) if R["kind"] == "rate" else (lambda v: _fmt(round(v, 1) if abs(v) < 100 else v, R["unit"]))
     what = f"{t.lower()} rate" if R["kind"] == "rate" else f"average {t.lower()}"
     say = lambda w: f"'{w['word']}' {show(w['with'])} ({indian(w['rows'])} rows)"
     text = (f"Rows that use these words in {W['name'].lower()} have a higher {what}: "
-            + "; ".join(say(w) for w in W["up"]) + f". Against {show(W['average'])} for all {indian(W['rows'])} rows.")
+            + "; ".join(say(w) for w in W["up"]) + (f". Against {show(W['average'])} for all {indian(W['rows'])} rows."
+                                                     if first else "."))
     if W["down"]:
         text += " Lower: " + "; ".join(say(w) for w in W["down"]) + "."
-    text += " Words describe the rows; they show what goes with the outcome, not what causes it."
+    if first:
+        text += " Words describe the rows; they show what goes with the outcome, not what causes it."
     rows = [{"label": f"'{w['word']}'", "value": w["with"], "shown": show(w["with"]), "n": w["rows"]} for w in W["up"] + W["down"]]
     return {"topic": W["column"], "title": f"Words in {W['name'].lower()}: " + ", ".join(f"'{w['word']}'" for w in W["up"][:2])
             + (" higher; " + ", ".join(f"'{w['word']}'" for w in W["down"][:2]) + " lower" if W["down"] else " higher"),
@@ -477,7 +484,7 @@ def _chart(R, g, show):
 
 def _pct(v, d=None):
     if d is None:
-        d = 0 if v >= 0.1 or v == 0 else 1
+        return share(v)
     return f"{v * 100:.{d}f}%"
 
 
@@ -488,13 +495,13 @@ def _words(R):
     yes = R.get("yes")
     if R["kind"] == "rate":
         no = next((str(k) for k in kinds if str(k) != str(yes)), "no")
-        F.append({"topic": "overall", "title": f"{t} rate: {_pct(R['overall'], 1)}",
+        F.append({"topic": "overall", "title": f"{t} rate: {_pct(R['overall'])}",
                   "text": f"{indian(R['count'])} of {indian(R['known'])} rows have {t.lower()} = {R['yes']}. The findings below show "
                           "which groups are far above or below this.",
                   "chart": {"type": "bars", "title": f"Rows by {t.lower()}",
-                            "rows": [{"label": R["yes"], "value": R["count"], "shown": f"{indian(R['count'])} ({_pct(R['overall'], 1)})"},
+                            "rows": [{"label": R["yes"], "value": R["count"], "shown": f"{indian(R['count'])} ({_pct(R['overall'])})"},
                                      {"label": _word(no), "value": R["known"] - R["count"],
-                                      "shown": f"{indian(R['known'] - R['count'])} ({_pct(1 - R['overall'], 1)})"}]}})
+                                      "shown": f"{indian(R['known'] - R['count'])} ({_pct(1 - R['overall'])})"}]}})
     else:
         word = "Average" if R.get("stat") == "average" else "Typical"
         mid = "The average is" if R.get("stat") == "average" else "The middle value is"
@@ -589,7 +596,7 @@ def _words(R):
                       "text": f"{indian(pick['rows'])} rows have {g['name'].lower()} = {pick['group']}, with a {t.lower()} rate of "
                               f"{show(pick['value'])} against {_pct(overall)} overall: the {word} among the big groups"
                               + (f", and {g['fair'][1]}" if g.get("fair") and g["fair"][0] == "holds" else "")
-                              + ". The data shows a link, not proof of cause."})
+                              + "."})                    # 'a link, not proof of cause' is said once, under Limits
     if R.get("leaks"):
         A.append({"title": "Check the columns left out as answers.",
                   "text": "Left out because they give the answer away: " + ", ".join(x["name"] for x in R["leaks"]) +

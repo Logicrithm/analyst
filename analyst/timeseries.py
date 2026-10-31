@@ -257,7 +257,8 @@ def _series_words(s, grain, first=True):
             spread = np.std([y["value"] for y in s["yearly"] if y["full"]])
             verb = "rose" if d > 0.5 * spread and d > 0 else "fell" if d < -0.5 * spread and d < 0 else "held about steady"
             pace, times = "", f" ({'+' if d >= 0 else '−'}{_fmt(abs(d), unit)})"
-        few = f" With {len(full)} years, that is too short to call a lasting trend." if len(full) <= 5 else ""
+        few = (f" With {len(full)} years, that is too short to call a lasting trend."
+               if len(full) <= 5 and first else "")
         F.append({"topic": f"trend:{s['column']}", "title": f"{name} {verb}: {_fmt(g['from'], unit)} → {_fmt(g['to'], unit)}",
                   "text": f"The yearly {what} of {name.lower()} {verb} from {_fmt(g['from'], unit)} in {g['from_year']} to "
                           f"{_fmt(g['to'], unit)} in {g['to_year']}{times}{pace}.{few}",

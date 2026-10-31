@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 
 from . import explore_relations as rel
-from .numfmt import indian
+from .numfmt import indian, share
 from .explore_profile import profile_table
 from .meaning import header_words
 from .table import _EXPERIMENT_WORDS
@@ -429,7 +429,7 @@ def words(f, roles, units) -> str:
         if f.get("rates"):
             rs = sorted(_trusted(f["rates"]), key=lambda x: -x["rate"])
             head = f"{c[1]} is yes for " + ", ".join(
-                f"{x['rate']:.0%} of {_label(c[0], x['group'], roles)} ({indian(x['yes'])} of {indian(x['n'])})" for x in rs[:4])
+                f"{share(x['rate'])} of {_label(c[0], x['group'], roles)} ({indian(x['yes'])} of {indian(x['n'])})" for x in rs[:4])
             g = f["gap"]
             gap = f"a gap of {g['value'] * 100:.1f} points (95% interval {g['ci'][0] * 100:.1f} to {g['ci'][1] * 100:.1f})"
         else:
@@ -449,8 +449,8 @@ def words(f, roles, units) -> str:
     if k == "association":
         if f.get("rates"):
             rs = sorted(_trusted(f["rates"]), key=lambda x: -x["rate"])
-            return (f"{c[1]} goes with {c[0]}: yes for {rs[0]['rate']:.0%} of {c[0]} = {rs[0]['group']} ({indian(rs[0]['yes'])} of "
-                    f"{indian(rs[0]['n'])}) against {rs[-1]['rate']:.0%} of {c[0]} = {rs[-1]['group']} ({indian(rs[-1]['yes'])} of "
+            return (f"{c[1]} goes with {c[0]}: yes for {share(rs[0]['rate'])} of {c[0]} = {rs[0]['group']} ({indian(rs[0]['yes'])} of "
+                    f"{indian(rs[0]['n'])}) against {share(rs[-1]['rate'])} of {c[0]} = {rs[-1]['group']} ({indian(rs[-1]['yes'])} of "
                     f"{indian(rs[-1]['n'])}); Cramér's V {e['value']:.2f}{ci_text}.")
         m = f["most_over"]
         if "share" in m:                                 # the headline already gives the shares: say what else matters
@@ -472,7 +472,7 @@ def words(f, roles, units) -> str:
         rest = gs[1:]
         other = sum(x["missing"] for x in rest) / max(1, sum(x["n"] for x in rest))
         against = _label(c[1], rest[0]["group"], roles) if len(rest) == 1 else "the rest"
-        return (f"{c[0]} is empty for {gs[0]['rate']:.0%} of {_label(c[1], gs[0]['group'], roles)} against {other:.0%} of "
+        return (f"{c[0]} is empty for {share(gs[0]['rate'])} of {_label(c[1], gs[0]['group'], roles)} against {share(other)} of "
                 f"{against}, so anything worked out from {c[0]} leans away from that group.")
     return ""
 
@@ -524,7 +524,7 @@ def _headline(f, roles, units) -> str:
     if f.get("rates") and k in ("group_difference", "experiment_effect", "association"):
         rs = sorted(_trusted(f["rates"]), key=lambda x: -x["rate"])
         top, low = rs[0], rs[-1]
-        return f"{c[1]}: {top['rate']:.0%} for {_who(c[0], top['group'], roles)} vs {low['rate']:.0%} for {_who(c[0], low['group'], roles)}"
+        return f"{c[1]}: {share(top['rate'])} for {_who(c[0], top['group'], roles)} vs {share(low['rate'])} for {_who(c[0], low['group'], roles)}"
     if k in ("group_difference", "experiment_effect"):
         u = units.get(c[1])
         gs = {g["group"]: g for g in f["groups"]}
@@ -537,8 +537,8 @@ def _headline(f, roles, units) -> str:
     if k == "association":
         m = f["most_over"]
         if "share" in m:
-            return (f"{m['share']:.0%} of rows with {c[0]} '{m['row']}' have {c[1]} '{m['column']}', "
-                    f"against {m['overall']:.0%} of all rows")
+            return (f"{share(m['share'])} of rows with {c[0]} '{m['row']}' have {c[1]} '{m['column']}', "
+                    f"against {share(m['overall'])} of all rows")
         return f"{c[0]} and {c[1]} go together ({_who(c[0], m['row'], roles)} with {_who(c[1], m['column'], roles)})"
     if k == "trend":
         p = f["per_year"]
@@ -550,7 +550,7 @@ def _headline(f, roles, units) -> str:
         gs = sorted(_trusted(f["groups"]), key=lambda x: -x["rate"])
         rest = gs[1:]
         other = sum(x["missing"] for x in rest) / max(1, sum(x["n"] for x in rest))
-        return f"{c[0]} is missing more for {_who(c[1], gs[0]['group'], roles)}: {gs[0]['rate']:.0%} vs {other:.0%}"
+        return f"{c[0]} is missing more for {_who(c[1], gs[0]['group'], roles)}: {share(gs[0]['rate'])} vs {share(other)}"
     return f"{c[0]} and {c[1]}"
 
 
