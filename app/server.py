@@ -387,11 +387,11 @@ CACHE_SIZE = 3
 CACHE_LOCK = threading.RLock()
 BASE_LOCK = threading.Lock()            # one file is read and cleaned at a time: it is CPU-heavy
 LATER = {"goal", "analysis_type", "target", "grain", "population", "last_period", "leakage", "after"}   # don't change cleaning
-STEPS = ["insights", "explained", "explored", "featured", "report"]          # the analysis, made in the background
-NO_TARGET_STEPS = ["insights", "explained", "explored", "report"]           # without an outcome there is nothing to feature
+STEPS = ["insights", "explored", "featured", "report"]          # the analysis, made in the background
+NO_TARGET_STEPS = ["insights", "explored", "report"]           # without an outcome there is nothing to feature
 ON_DEMAND = ["modelled", "reviewed"]                           # a model only when someone opens its page
 ALL_STEPS = STEPS + ON_DEMAND
-STEP_WORDS = {"insights": "Insights", "explained": "Plain explanations", "explored": "Findings", "featured": "Features", "modelled": "Model", "reviewed": "Review",
+STEP_WORDS = {"insights": "Insights", "explored": "Findings", "featured": "Features", "modelled": "Model", "reviewed": "Review",
               "report": "Report"}
 LATEST: dict = {}                       # file -> the answers last asked about: older background work stops
 BACKGROUND_WAIT = 1.0                   # seconds: answers applied one after another start one background job
@@ -539,8 +539,7 @@ def ensure(state, step) -> None:
     """Make one step (and what it needs) once. The background job and a click on the page share the work:
     whoever comes second waits for the first and then uses its result."""
     needs = {"modelled": ["featured"], "reviewed": ["explored", "modelled"],
-             "explained": ["insights"],
-             "report": ["insights", "explained", "explored"] + (["featured"] if _has_target(state) else [])}
+             "report": ["insights", "explored"] + (["featured"] if _has_target(state) else [])}
     for before in needs.get(step, []):
         ensure(state, before)
     if step in state["done"]:
@@ -553,10 +552,6 @@ def ensure(state, step) -> None:
         try:
             if step == "insights":
                 state["insights_page"] = _insights(state)
-            elif step == "explained":
-                state["explained"] = _explain(state)
-                if state["explained"] is None:
-                    state["progress"][step] = "skipped"
             elif step == "explored":
                 state["explored"] = explore_cleaned(state["cleaned"])
                 state["explore_page"] = explore_page(state["explored"])
@@ -640,26 +635,6 @@ def _insights(state) -> dict:
         out["why"] = ("Nothing to explain yet: choose the column that matters most on the Overview."
                       if target is None else "That column can't be explained from this file.")
     return out
-
-
-MODEL = os.environ.get("ANALYST_MODEL", "qwen2.5:7b")       # a local model in Ollama; none running: built-in words
-
-
-def _explain(state):
-    """Each finding's meaning from the local model, when one is running; checked by the gate (analyst/explain.py).
-    The Insights page and the report then show the model's words where they passed."""
-    from analyst.explain import explain_with_model, model_ready
-    pick = state.get("pick") or {}
-    if not pick.get("kind") or not model_ready():
-        return None
-    frame = state["cleaned"].frame
-    codes = {c: [str(v) for v in frame[c].dropna().unique()[:12]] for c in frame.columns if frame[c].nunique() <= 12}
-    goal = state["record"]["person"].get("goal")
-    done = explain_with_model(pick, goal, MODEL, OUTPUT / "explain_cache.json", codes)
-    k = pick["kind"]
-    if state.get("insights_page") and pick.get(k):
-        state["insights_page"][k] = json.loads(json.dumps(pick[k], default=float))
-    return {"model": MODEL, **done}
 
 
 def _clean_target(state):

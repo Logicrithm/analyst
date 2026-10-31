@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .numfmt import indian, short
+from .numfmt import indian, short, share
 
 SCHEMA_VERSION = 2
 MAX_FINDINGS = 5
@@ -78,7 +78,7 @@ def _sign(v):
 
 FORMATS = {
     "count": lambda v: indian(int(v)),
-    "pct": lambda v: f"{100 * v:.0f}%",
+    "pct": share,
     "pct1": lambda v: f"{100 * v:.1f}%",
     "num": lambda v: short(v) if abs(v) >= 100 else indian(v, 2),
     "money": money,
@@ -489,8 +489,7 @@ def _what_matters(R) -> list[dict]:
                 st.say("the one compared with")
             else:
                 st.fact("drivers", f"groups.rows.{i}.fair", efmt)
-            out.append(st.say(" (typical ").fact("drivers", f"groups.rows.{i}.typical", vfmt).say(", ")
-                       .fact("drivers", f"groups.rows.{i}.rows", "count").say(" rows)").done())
+            out.append(st.say(".").done())            # counts and rates are in the findings, on all rows
         g = None
     if g:
         key, fmt = ("rate", "money" if D.get("unit") == "INR" else "num") if g["by"] == "rate" else ("typical", _value_format(D))
@@ -669,7 +668,7 @@ def _done(R) -> list[dict]:
         return []
     out = [Statement(R).fact("cleaning", "counts.changes", "count").say(" values were changed to a clean form "
            "(every change is listed in changes.csv, with the value before and after).").done()
-           if c["counts"]["changes"] else Statement(R).say("No values needed changing.").done()]
+           ] if c["counts"]["changes"] else []          # nothing changed: nothing to say
     for i, s in enumerate(c["steps"]):
         if s.get("step") == "duplicates" and s.get("done") and s.get("removed_rows"):
             out.append(Statement(R).length("cleaning", f"steps.{i}.removed_rows")
@@ -739,8 +738,18 @@ def _sales_answer(R) -> list[dict]:
 
 
 def _sales_found(R) -> list[dict]:
-    return [Statement(R, "finding").fact("sales", f"findings.{i}.title", "text").say(". ")
-            .fact("sales", f"findings.{i}.text", "text").done() for i in range(len(R["sales"]["findings"]))]
+    """Each finding once: the answer's own finding is not repeated, and a headline already in the answer is not
+    written again, only its details."""
+    S, out = R["sales"], []
+    shown = {x["text"].rstrip(".") for x in _sales_answer(R)}
+    for i, f in enumerate(S["findings"]):
+        if S.get("answer") and f["topic"] == S["answer"]["topic"]:
+            continue
+        st = Statement(R, "finding")
+        if f["title"].rstrip(".") not in shown:
+            st.fact("sales", f"findings.{i}.title", "text").say(". ")
+        out.append(st.fact("sales", f"findings.{i}.text", "text").done())
+    return out
 
 
 def _sales_actions(R) -> list[dict]:
@@ -804,31 +813,37 @@ SALES_SECTIONS = [("The answer", _sales_answer), ("What we found", _sales_found)
 SALES_DETAILS = {"Words used in this report", "What matters most", "Fair comparisons", "Can it be predicted", "Can you trust it",
                  "Other links in the data", "What was done to it"}
 
+ANSWER_FINDINGS = 4                  # headlines in 'The answer'; 'What we found' does not repeat them
+
+
 def _review_answer(key):
     def fn(R):
         S, out = R[key], []
         if R["intake"]["person"].get("goal"):
             out.append(Statement(R, "goal").say("Your question: ").fact("intake", "person.goal", "text").done())
         for i in range(len(S["findings"])):
-            out.append(Statement(R, "finding").fact(key, f"findings.{i}.title", "text").say(".").done())
-            if len(out) >= 5:
+            if i >= ANSWER_FINDINGS:
                 break
+            out.append(Statement(R, "finding").fact(key, f"findings.{i}.title", "text").say(".").done())
         return out
     return fn
 
 
 def _review_found(key):
-    """Each finding: its headline and what it means; the exact numbers after it, in a smaller line."""
+    """Each finding once: the headline is already in the answer above, so here its meaning, then the exact numbers in
+    a smaller line. A finding past the answer's first ones keeps its headline."""
     def fn(R):
         out = []
         for i, f in enumerate(R[key]["findings"]):
+            st = Statement(R, "finding")
+            if i >= ANSWER_FINDINGS:
+                st.fact(key, f"findings.{i}.title", "text").say(". ")
             if f.get("meaning"):
-                out.append(Statement(R, "finding").fact(key, f"findings.{i}.title", "text").say(". ")
-                           .fact(key, f"findings.{i}.meaning", "text").done())
-                out.append(Statement(R, "detail").say("The numbers: ").fact(key, f"findings.{i}.text", "text").done())
-            else:
-                out.append(Statement(R, "finding").fact(key, f"findings.{i}.title", "text").say(". ")
-                           .fact(key, f"findings.{i}.text", "text").done())
+                out.append(st.fact(key, f"findings.{i}.meaning", "text").done())
+                if f.get("text"):
+                    out.append(Statement(R, "detail").say("The numbers: ").fact(key, f"findings.{i}.text", "text").done())
+            elif i >= ANSWER_FINDINGS or f.get("text"):
+                out.append(st.fact(key, f"findings.{i}.text", "text").done())
         return out
     return fn
 
@@ -872,10 +887,10 @@ OUTCOME_SECTIONS = [("The answer", _review_answer("outcome")), ("What we found",
                     ("What we recommend", _review_actions("outcome")), ("Is the data fit to use", _review_data),
                     ("Limits and next steps", _review_limits), ("Fair comparisons", _fair),
                     ("What matters most", _what_matters), ("Can it be predicted", _model), ("Can you trust it", _trust),
-                    ("Other links in the data", _links), ("What was done to it", _done)]
+                    ("What was done to it", _done)]       # two-column links: the findings already cover the outcome
 TIME_SECTIONS = [("The answer", _review_answer("time")), ("What we found", _review_found("time")),
                  ("What we recommend", _review_actions("time")), ("Is the data fit to use", _review_data),
-                 ("Limits and next steps", _review_limits), ("Other links in the data", _links), ("What was done to it", _done)]
+                 ("Limits and next steps", _review_limits), ("What was done to it", _done)]
 DESCRIBE_SECTIONS = [("The answer", _review_answer("describe")), ("What we found", _review_found("describe")),
                      ("Is the data fit to use", _review_data), ("Limits and next steps", _review_limits),
                      ("Other links in the data", _links), ("What was done to it", _done)]
@@ -1203,7 +1218,9 @@ def _dots(rows, fmt, caption, legend) -> str:
     lo, hi = min(vals), max(vals)
     span = (hi - lo) or 1
     lo, hi = lo - 0.06 * span, hi + 0.06 * span
-    W, left, right, row = 720, 230, 118, 34          # room for '+57.4 points' at the right
+    longest = max(len(str(r[0])) for r in rows)
+    left = min(400, max(150, int(6.9 * longest) + 24))   # the longest label fits: 'payment method: Credit card (automatic)'
+    W, right, row = left + 490, 118, 34              # room for '+57.4 points' at the right
     H = 28 + row * len(rows)
     x = lambda v: left + (v - lo) / (hi - lo) * (W - left - right)
     parts = [f'<line class="zero" x1="{x(0):.1f}" x2="{x(0):.1f}" y1="14" y2="{H - 4}"/>',
@@ -1366,6 +1383,14 @@ def to_html(rep: Report) -> str:
         kind = R.get("pick") or ("sales" if R.get("sales") else "none")
         folded = SALES_DETAILS if kind == "sales" else REVIEW_DETAILS if kind in ("outcome", "time", "describe") else DETAILS
         if s["title"] in folded:
+            if chart and s["title"] != "What we found":
+                # the chart already shows each row: the same numbers in sentences sit one click further in
+                each = [i for i in s["items"] if i["kind"] == "detail" or i["text"].startswith("At ")]
+                rest = [i for i in s["items"] if i not in each]
+                body = _items_html(rest[:1]) + chart + _items_html(rest[1:]) + (
+                    f'<details class="inner"><summary>Show each row in words</summary>{_items_html(each)}</details>'
+                    if each else "")
+                chart = ""
             parts.append(f"<details><summary>{_e(s['title'])}</summary>{chart}{body}</details>")
             continue
         cls = ' class="answer"' if s["title"] == "The answer" else ""

@@ -117,7 +117,7 @@ def test_headlines_are_short_and_name_the_numbers(dev):
     from analyst.explore import _months
     assert [_months(m) for m in (["January", "November", "December"], ["May", "June", "July"], ["March"])] == ["Nov–Jan", "May–Jul", "Mar"]
     ab = next(f for f in dev["d06_experiment"].findings if f["kind"] == "experiment_effect")
-    assert ab["headline"] == "Converted: 14% for B vs 9% for A"
+    assert ab["headline"] == "Converted: 14% for B vs 8.7% for A"      # one rounding rule: a decimal under 10%
     for e in dev.values():
         for f in e.findings:
             assert f["headline"] and len(f["headline"]) <= 90 and "_" not in f["headline"].split(":")[0], f["headline"]

@@ -131,8 +131,8 @@ def test_a_column_that_gives_the_answer_away_is_not_the_answer(tmp_path):
     answer = [it for it in _items(rep, "The answer") if it["kind"] == "finding"]
     assert not [it for it in answer for col in leaks if col.replace("_", " ") in it["text"].lower()]
     assert rp.untraced(rep) == []
-    said = " ".join(it["text"] for it in _items(rep, "Other links in the data"))
-    assert "gives the answer away" in said
+    said = " ".join(it["text"] for it in _items(rep, "What we recommend"))    # said once, where the reader acts
+    assert "give the answer away" in said
 
 
 def test_removed_repeats_and_money_in_lakh():

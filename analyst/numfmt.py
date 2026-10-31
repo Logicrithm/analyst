@@ -3,8 +3,12 @@
     indian(1964536)        -> '19,64,536'
     indian(1234.5, 1)      -> '1,234.5'
     short(23456789)        -> '2.35 crore'     (only from one crore up; below that the full number is clearer)
+    share(0.265)           -> '27%'            (one rule everywhere: whole numbers from 10%, one decimal below)
+    share(0.028)           -> '2.8%'
 """
 from __future__ import annotations
+
+from decimal import ROUND_HALF_UP, Decimal
 
 
 def indian(v: float, decimals: int = 0) -> str:
@@ -29,3 +33,11 @@ def short(v: float) -> str:
     if a >= 1e7:
         return ("-" if v < 0 else "") + f"{a / 1e7:,.2f} crore"
     return indian(v)
+
+
+def share(v: float) -> str:
+    """A fraction as a percentage, rounded the same way wherever it appears (so 26.5% is never also '27%')."""
+    p = Decimal(repr(float(v) * 100))
+    if p == 0 or abs(p) >= Decimal("9.95"):
+        return f"{p.quantize(Decimal('1'), ROUND_HALF_UP)}%"
+    return f"{p.quantize(Decimal('0.1'), ROUND_HALF_UP).normalize():f}%"

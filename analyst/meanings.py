@@ -123,6 +123,24 @@ Answer with JSON only, in this shape:
  "unit": "<unit or empty>", "sure": true, "codes": {{"<value exactly as given>": "<meaning, at most 6 words>"}}}}]}}"""
 
 
+def model_ready(timeout: float = 2.0) -> bool:
+    try:
+        urllib.request.urlopen("http://localhost:11434/api/tags", timeout=timeout)
+        return True
+    except OSError:
+        return False
+
+
+def warm_up(model: str) -> float:
+    """Load the model into memory once (10 s to a few minutes). Returns seconds."""
+    import time
+    t = time.time()
+    body = json.dumps({"model": model, "prompt": "Say OK.", "stream": False, "keep_alive": "30m"}).encode()
+    req = urllib.request.Request(OLLAMA, data=body, headers={"Content-Type": "application/json"})
+    urllib.request.urlopen(req, timeout=900).read()
+    return time.time() - t
+
+
 def _ask_json(model: str, prompt: str, timeout: float = 600) -> dict:
     body = json.dumps({"model": model, "prompt": prompt, "stream": False, "format": "json", "keep_alive": "30m",
                        "options": {"temperature": 0, "num_predict": 1500}}).encode()
