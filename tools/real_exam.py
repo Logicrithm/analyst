@@ -151,6 +151,16 @@ EXAM = {
             ("paying by e-check is mostly a side effect", lambda R: _real(R, "paymentmethod") == "side"),
             ("tech support is mostly a side effect", lambda R: _real(R, "techsupport") == "side"),
             ("contract is real, but smaller than it looks", lambda R: _real(R, "contract") in ("real", "partly")),
+            # step 4: what if 1 in 5 monthly customers moved to a one-year plan (hand-checked: 2,220 still here;
+            # 41 to 140 fewer leavers; a professional's estimate, 93 then halved, falls inside)
+            ("the contract what-if reaches the 2,220 monthly customers still here, 41 to 140 fewer leavers",
+             lambda R: any(w["column"] == "contract" and w["reach"] == 2220 and round(w["low"]) == 41
+                           and round(w["high"]) == 140 for w in R["outcome"].get("whatif") or [])),
+            ("moving fibre customers to DSL is shown to lose money: their bills fall more than churn saves",
+             lambda R: any(w["column"] == "internetservice" and w.get("value_moved", 0) + w.get("value_high", 0) < 0
+                           for w in R["outcome"].get("whatif") or [])),
+            ("no action is offered on a side effect (tech support, payment method)",
+             lambda R: not {w["column"] for w in R["outcome"].get("whatif") or []} & {"techsupport", "paymentmethod"}),
         ]},
     "telco_said": {                       # step 3b: the same file, with the person's own words about it
         "url": None, "path": ROOT / "external" / "real_exam" / "telco_churn.csv",
@@ -172,6 +182,9 @@ EXAM = {
         "facts": [
             ("16.1% of employees left", lambda R: abs(R["outcome"]["overall"] - 0.161) < 0.002),
             ("overtime: about 31% left against 10%", lambda R: abs(_ov(R, "overtime", "yes") - 0.305) < 0.01),
+            ("overtime is offered as something to change; age and gender never are",
+             lambda R: "overtime" in {w["column"] for w in R["outcome"].get("whatif") or []}
+             and not {w["column"] for w in R["outcome"].get("whatif") or []} & {"age", "gender", "maritalstatus"}),
             ("a numeric job level is never written as 'yes'",
              lambda R: all((g.get("mostly") or {}).get("level") not in ("yes", "no") or g["mostly"]["column"] != "joblevel"
                            for g in R["outcome"]["groups"])),

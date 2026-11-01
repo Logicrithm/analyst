@@ -874,7 +874,7 @@ def _review_found(key, more=False):
                 st.fact(key, f"findings.{i}.title", "text").say(". ")
             if f.get("meaning"):
                 out.append(st.fact(key, f"findings.{i}.meaning", "text").done())
-                if f.get("text"):
+                if f.get("text") and f["topic"] != "real":       # 'real': its chart shows these numbers, row by row
                     out.append(Statement(R, "detail").say("The numbers: ").fact(key, f"findings.{i}.text", "text").done())
             elif i >= ANSWER_FINDINGS or f.get("text"):
                 out.append(st.fact(key, f"findings.{i}.text", "text").done())

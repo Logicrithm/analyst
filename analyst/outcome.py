@@ -327,6 +327,12 @@ def outcome_review(f, D: dict | None) -> dict | None:
     if yesno:
         _impact(R, frame, y, groups, row_labels, cleaned, target, {x["column"] for x in leaks}, S["currency"])
         R["real"] = _real(D, groups, cleaned, named)
+        asked = {a["id"]: a for a in (rec.get("person") or {}).get("asked") or []}
+        from .meanings import _match
+        cant = {c for c in (_match(w.strip(), cleaned.names or {}) for w in
+                            re.split(r"[,;\n]", str(fu.get("cant_change") or ""))) if c}
+        R["whatif"] = _whatif(R, D, groups, row_labels, y, cant, frame)
+        R["cant_change_said"] = bool((asked.get("cant_change") or {}).get("confirmed"))
     R["findings"], R["actions"] = _words(R)
     for p in f.plan:                                     # free text: the words that go with a higher or lower outcome
         if p.get("meaning") == "text" and p.get("use") == "left out" and p["column"] in frame.columns:
@@ -639,6 +645,70 @@ def _real_finding(R, real) -> dict:
                                 "a_shown": pts(r["raw"]), "b_shown": pts(r["fair"])} for r in real]}}
 
 
+REVENUE = re.compile(r"charge|bill|revenue|sales|fee|payment|price|amount|spend|value", re.I)   # money a row brings in
+MOVE = 0.2                 # 'if 1 in 5 of them moved': a modest share, the same for every what-if
+
+
+def _whatif(R, D, groups, row_labels, y, cant, frame) -> list[dict]:
+    """For each real factor the person can change: the rows in its worst group that have not had the outcome yet,
+    and how many fewer (or more) would have it if 1 in 5 of them were in the next better group. A range: the low
+    end is the like-for-like gap (rows alike in everything else), the high end the gap at first sight. Only a
+    test can say where in the range the truth is."""
+    tone = R.get("tone")
+    if tone not in ("bad", "good") or not D:
+        return []
+    yv = y.to_numpy(dtype=float)
+    V = R.get("value")
+    val = rel.numbers(frame[V["column"]]) if V else None
+    out = []
+    G = D.get("groups") or {}
+    for r in R.get("real") or []:
+        if r["verdict"] not in ("real", "partly") or r["column"] in cant:
+            continue
+        g = next((g for g in groups if g["column"] == r["column"] and g["kind"] == "category"), None)
+        labs = row_labels.get(r["column"])
+        if g is None or labs is None:
+            continue
+        if r.get("main") and G.get("rows"):
+            fair = {_word(x["group"]): float(x["fair"]) for x in G["rows"]}
+        else:
+            fair = {_word(e["level"]): float(e["fair"]) for e in D.get("effects", []) if e["column"] == r["column"]
+                    and e.get("level") is not None}
+            ref = next((_word(e["reference"]) for e in D.get("effects", []) if e["column"] == r["column"]), None)
+            if ref is not None:
+                fair.setdefault(ref, 0.0)
+        rates = {_word(x["group"]): x["value"] for x in g["rows"] if _word(x["group"]) in fair}
+        lab_of = {_word(x["group"]): str(x["group"]) for x in g["rows"]}
+        if len(rates) < 2:
+            continue
+        worse = max if tone == "bad" else min
+        frm = worse(rates, key=rates.get)
+        better = [k for k in rates if (rates[k] < rates[frm] if tone == "bad" else rates[k] > rates[frm])]
+        if not better:
+            continue
+        to = min(better, key=lambda k: abs(rates[k] - rates[frm]))           # the next step, not the far end
+        d_fair, d_raw = fair[to] - fair[frm], 100 * (rates[to] - rates[frm])
+        if d_fair * d_raw <= 0:
+            continue                                     # like for like it points the other way: no advice
+        reach_m = (labs == lab_of[frm]) & (yv == 0)
+        reach = int(reach_m.sum())
+        lo, hi = sorted((reach * MOVE * abs(d_fair) / 100, reach * MOVE * abs(d_raw) / 100))
+        if hi < max(5, 0.02 * R["count"]):
+            continue                                     # a handful of people: not worth a line
+        w = {"column": r["column"], "name": r["name"], "from": frm, "to": to, "reach": reach, "move": MOVE,
+             "low": lo, "high": hi, "fair": d_fair, "raw": d_raw}
+        if V and reach:
+            # what a moved row would be worth after the move: the 'to' group's value (a DSL bill, not a fibre bill)
+            each = float(np.nanmean(val[(labs == lab_of[to]) & (yv == 0)]))
+            was = float(np.nanmean(val[reach_m]))
+            moved = reach * MOVE
+            # the move itself changes what each moved row brings in: fibre to DSL is $34 less a month each
+            w.update(value_each=each, value_low=lo * each, value_high=hi * each, value_was=was,
+                     value_moved=moved * (each - was))
+        out.append(w)
+    return out
+
+
 def _segment(R, groups, row_labels, yv):
     """The two-column group with the most extra yes rows (rows x how far its rate is above the overall rate),
     kept only when its rate beats both of its parts alone by 5 points: monthly plan and fibre together, 55% left,
@@ -809,7 +879,8 @@ def _words(R):
             if pick["rows"] >= 0.05 * R["known"] and (best is None or gap * pick["rows"] > best[0]):
                 best = (gap * pick["rows"], g, pick)
         seg = R.get("segment")
-        if seg and R["tone"] == "bad" and seg["yes"] >= 0.3 * R["count"]:
+        if seg and R["tone"] == "bad" and seg["yes"] >= 0.3 * R["count"] and not R.get("whatif"):
+            # with what-ifs, the actions are those; the combination is already a finding
             # the combination holds more of the problem than any one group: the advice points at it, as the finding does
             a, b = f"{seg['a_name'].lower()} = {seg['a_group']}", f"{seg['b_name'].lower()} = {seg['b_group']}"
             A.append({"title": f"Start with the {n_} that have both {a} and {b}.",
@@ -817,7 +888,7 @@ def _words(R):
                               f"{_pct(overall)} overall, and they hold {indian(seg['yes'])} of the {indian(R['count'])} "
                               f"({_pct(seg['yes'] / R['count'])})."})
             best = None
-        if best:
+        if best and not R.get("whatif"):                 # what-ifs say it with a number: no general 'start with'
             _, g, pick = best
             word = "highest" if R["tone"] == "bad" else "lowest"
             A.append({"title": f"Start with {g['name'].lower()} = {pick['group']}.",
@@ -825,6 +896,39 @@ def _words(R):
                               f"{show(pick['value'])} against {_pct(overall)} overall: the {word} among the big groups"
                               + (f", and {g['fair'][1]}" if g.get("fair") and g["fair"][0] == "holds" else "")
                               + "."})                    # 'a link, not proof of cause' is said once, under Limits
+    did = R.get("did")
+    for k, w in enumerate(R.get("whatif") or []):
+        # one what-if per real factor that can be changed: who it reaches, and a range, never one confident number
+        V = R.get("value")
+        fewer = "fewer" if R.get("tone") == "bad" else "more"
+        happen = f"have {did}" if did else f"have {t.lower()} = {R['yes']}"
+        flag = str(w["from"]).lower() in ("yes", "no") and str(w["to"]).lower() in ("yes", "no")
+        moved = (f"no longer had {w['name'].lower()}" if flag and str(w["from"]).lower() == "yes" else
+                 f"had {w['name'].lower()}" if flag else f"moved to {w['to']}")
+        not_yet = f"have not {did}" if did and R.get("tone") == "bad" else f"don't have {t.lower()} = {R['yes']}"
+        lead = "" if R.get("cant_change_said") else f"If {w['name'].lower()} is something you can change: "
+        lo, hi = round(w["low"]), round(w["high"])
+        span = f"about {indian(lo)}" if lo == hi else f"between about {indian(lo)} and {indian(hi)}"
+        who = (f"with {w['name'].lower()}" if flag and str(w["from"]).lower() == "yes" else
+               f"without {w['name'].lower()}" if flag else f"with {w['name'].lower()} {w['from']}")
+        text = (f"{lead}{indian(w['reach'])} {n_} {who} {not_yet}. If 1 in 5 of them {moved}, {span} {fewer} {n_} "
+                f"would {happen}")
+        if V and "value_low" in w and REVENUE.search(f"{V['column']} {V['name']}"):
+            text += (f"; at the {w['to']} average {V['name'].lower()} of {_fmt(w['value_each'], V['unit'])}, that is "
+                     f"{_fmt(w['value_low'], V['unit'])} to {_fmt(w['value_high'], V['unit'])}"
+                     + (" a month" if re.search(r"month", f"{V['column']} {V['name']}", re.I) else ""))
+            if w.get("value_moved", 0) < -0.1 * w["value_low"]:
+                net_hi = w["value_high"] + w["value_moved"]
+                text += (f". But the {indian(round(w['reach'] * MOVE))} who move would each bring in "
+                         f"{_fmt(w['value_each'], V['unit'])} instead of {_fmt(w['value_was'], V['unit'])}: "
+                         f"{_fmt(-w['value_moved'], V['unit'])} less in all, "
+                         + ("more than the gain, so this move loses money" if net_hi < 0 else
+                            "which eats into the gain"))
+        text += (". The low end compares " + n_ + " alike in everything else; the high end is the gap at first sight. "
+                 "Try any change on a random half first: only that shows the real number." if k == 0 else ".")
+        title = (f"{w['name']}: fewer {n_} {who}." if flag else f"{w['name']}: move {n_} from {w['from']} to {w['to']}.")
+        A.append({"title": title, "text": text,
+                  "lever": w["column"]})
     if R.get("leaks"):
         A.append({"title": "Check the columns left out as answers.",
                   "text": "Left out because they give the answer away: " + ", ".join(x["name"] for x in R["leaks"]) +
