@@ -438,10 +438,19 @@ def _data(R) -> list[dict]:
     if c:
         t = c["table"]
         gaps = [i for i, col in enumerate(t["columns"]) if col["missing"]]
+        explained = {b["column"] for b in R.get("blanks") or []}
         if gaps:
             worst = max(gaps, key=lambda i: t["columns"][i]["missing"])
-            out.append(Statement(R).say("Most gaps: ").fact("cleaning", f"table.columns.{worst}.name", "text")
-                       .say(", empty in ").fact("cleaning", f"table.columns.{worst}.missing", "count").say(" rows.").done())
+            if t["columns"][worst]["name"] not in explained:
+                out.append(Statement(R).say("Most gaps: ").fact("cleaning", f"table.columns.{worst}.name", "text")
+                           .say(", empty in ").fact("cleaning", f"table.columns.{worst}.missing", "count").say(" rows.").done())
+        for i, b in enumerate(R.get("blanks") or []):
+            # empty only where another column has one value: explained, not missing (new customers, not yet billed)
+            out.append(Statement(R, "detail").fact("blanks", f"{i}.name", "text").say(" is empty in ")
+                       .fact("blanks", f"{i}.rows", "count").say(" rows, and all of them have ")
+                       .fact("blanks", f"{i}.other_name", "text").say(" = ").fact("blanks", f"{i}.value", "text")
+                       .say(" (every row with that value)." if b["every"] else ".")
+                       .say(" So the blanks belong to that one group, not to gaps spread across the file.").done())
         if c["open_questions"]:
             out.append(Statement(R, "open").fact("cleaning", "counts.not_confirmed", "count")
                        .say(" cleaning questions were left at their suggestion; they are listed under "
@@ -823,6 +832,9 @@ def _review_answer(key):
         S, out = R[key], []
         if R["intake"]["person"].get("goal"):
             out.append(Statement(R, "goal").say("Your question: ").fact("intake", "person.goal", "text").done())
+        if key == "outcome" and S.get("did") and (R["intake"]["person"].get("followups") or {}).get("outcome_means"):
+            out.append(Statement(R, "goal").name("outcome", "target").say(" = ").fact("outcome", "yes", "text")
+                       .say(" means, in your words: ").fact("intake", "person.followups.outcome_means", "text").say(".").done())
         for i in range(len(S["findings"])):
             if i >= ANSWER_FINDINGS:
                 break
@@ -938,7 +950,9 @@ def build_report(records: dict) -> Report:
         title = "What your sales data says"
         sections = [(t, fn(R)) for t, fn in SALES_SECTIONS]
     elif kind == "outcome":
-        title = f"What goes with {R['outcome']['target_name'].lower()}"
+        O_ = R["outcome"]
+        title = (f"Which {O_['noun']} {O_['did']}, and what goes with it" if O_.get("noun") and O_.get("did")
+                 else f"What goes with {O_['target_name'].lower()}")
         sections = [(t, fn(R)) for t, fn in OUTCOME_SECTIONS if t not in MODEL_SECTIONS or R.get("model")]
     elif kind == "describe":
         title = f"What is in {name}"
@@ -1054,6 +1068,9 @@ def records_of(cleaned, explored=None, featured=None, modelled=None, reviewed=No
     from .review import summary as review_summary
     _remember_names(cleaned)
     R = {"intake": json.loads(json.dumps(cleaned.intake, default=str)), "cleaning": cleaning_record(cleaned)}
+    from .blanks import blank_notes
+    R["blanks"] = [{**b, "name": _readable(b["column"]), "other_name": _readable(b["other"])}
+                   for b in blank_notes(cleaned.frame)]
     screened = getattr(getattr(featured, "cleaned", None), "screen", None) or \
         getattr(getattr(explored, "cleaned", None), "screen", None)
     if screened:

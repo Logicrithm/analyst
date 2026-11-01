@@ -1327,6 +1327,11 @@ function questionBlock(x, compact) {
       el("div", { class: "quick" },
         el("button", { class: "btn secondary small", text: "Start again", onclick: () => { chosen.length = 0; draw(); } }),
         el("button", { class: "btn secondary small", text: "They have no order", onclick: () => { chosen.length = 0; setAnswer(x.id, "none"); draw(); } })));
+  } else if (x.id === "codebook") {
+    control = el("textarea", { class: "big-input", rows: 5, value: current,
+      placeholder: "tenure: months the customer stayed\nMonthlyCharges: in dollars\npclass: ticket class, 1 = first, 2 = second, 3 = third",
+      onchange: (e) => setAnswer(x.id, e.target.value.trim()) });
+    control.value = current || "";
   } else if (!x.options || !x.options.length) {
     const input = el("input", { type: "text", class: "big-input", value: current,
       placeholder: x.id === "goal" ? "e.g. Why did sales drop in the South last quarter?" : "Type your answer",
@@ -1437,6 +1442,11 @@ function plainQuestion(x) {
   if (x.id === "analysis_type") return "What kind of answer are you looking for?";
   if (x.id === "goal") return "What do you want to find out?";
   if (x.id === "target") return "Which column matters most to you?";
+  if (x.id === "outcome_means") {
+    const t = m.match(/when '([^']+)'/);
+    return `In your own words, what does it mean when “${t ? words(t[1]) : "the outcome"}” is yes? (optional)`;
+  }
+  if (x.id === "codebook") return "Do you have a description of the columns? (optional)";
   if (x.id === "population") return "Is this every record there is, or only part of them?";
   if (x.id === "sheet") return "Which sheet should be analysed?";
   if (x.id === "grain") {
@@ -1474,6 +1484,8 @@ function plainQuestion(x) {
 function plainWhy(x) {
   if (x.id === "analysis_type") return "My suggestion comes from the words in your goal.";
   if (x.id === "goal") return "Your question decides which findings come first.";
+  if (x.id === "outcome_means") return "For example “the customer left”. The report then says “customers who left” instead of naming a column.";
+  if (x.id === "codebook") return "Paste the data dictionary, or write one column per line, like “tenure: months the customer stayed”. Units, currencies and codes come only from what you write here or from the column names, never from a guess.";
   if (x.id === "population") return "If it's only part, the results describe that part; they may not hold for everyone.";
   if (x.id === "duplicates") return /except/.test(x.question || "") ? "Every column matches except the row number, so these are most likely the same record saved twice. Look at the examples below."
     : "There's no ID column, so two identical rows could be two real, identical records, or one row saved twice. Look at the examples below.";
@@ -1486,7 +1498,7 @@ function plainWhy(x) {
   if (x.id.startsWith("missing:")) return "Some files write “?” or “-” where nothing was known. Saying yes treats those as empty instead of as real values.";
   return cap(x.why);
 }
-const ADVANCED_Q = ["analysis_type", "grain"];
+const ADVANCED_Q = ["analysis_type", "grain", "codebook"];
 // Real rows from the file for the questions that need them.
 function questionExamples(x) {
   const d = S.data;

@@ -57,16 +57,45 @@ def _where(name: str, column: str, value, number=False) -> str:
     return f"where {name.lower()} is {v}"
 
 
-def _mostly_plain(g) -> str:
+def _with_unit(v: str, unit: str) -> str:
+    """'under 6' + months -> 'under 6 months'; '60 and over' -> '60 months and over'."""
+    return v.replace(" and over", f" {unit} and over") if " and over" in v else f"{v} {unit}"
+
+
+def _who(O, g, value) -> str:
+    """The people (or things) in a group, as a reader says it: 'customers with contract Month-to-month',
+    'customers with tenure under 6 months', 'women'. The noun is the person's ('one row per customer'); 'cases'
+    when a row is not one thing."""
+    noun = O.get("noun") or "cases"
+    v = str(value).strip()
+    name = g["name"]
+    m = re.fullmatch(r"(.*) \(([^)]+)\)", name)
+    base, unit = (m.group(1), m.group(2)) if m else (name, None)
+    if g["kind"] == "number":
+        return f"{noun} with {base.lower()} {_with_unit(v, unit) if unit else v}"
+    code = (O.get("codes") or {}).get(g["column"], {}).get(v)
+    if code:
+        return f"{noun} with {base.lower()} {code}"
+    if v.lower() in YES:
+        return f"{noun} with {base.lower()} = yes"
+    if v.lower() in NO:
+        return f"{noun} with {base.lower()} = no"
+    shown = plain_value(g["column"], v)
+    if shown != v:
+        return shown
+    return f"{noun} with {base.lower()} {v}"
+
+
+def _mostly_plain(g, noun="cases") -> str:
     m = g.get("mostly")
     if not m:
         return ""
     many = "nearly all" if m["share"] >= 0.95 else f"{_about(m['share'])} in 10"
-    return (f" Careful: most of the {g['high']['group']} cases ({many}) have {m['name'].lower()} = "
+    return (f" Careful: most of the {g['high']['group']} {noun} ({many}) have {m['name'].lower()} = "
             f"{m['level']}, so the difference may be more about that than about {g['name'].lower()}.")
 
 
-def _fair_plain(g, main_name, first=True) -> str:
+def _fair_plain(g, main_name, first=True, noun="cases") -> str:
     """Said in full once; later findings name their own column, so no sentence is repeated word for word."""
     f = g.get("fair")
     if not f:
@@ -74,11 +103,11 @@ def _fair_plain(g, main_name, first=True) -> str:
     name = g["name"].lower()
     if f[0] == "holds":
         if not main_name:
-            return " The gap stays when otherwise similar cases are compared."
-        return (f" Comparing only cases with the same {main_name}, the gap is still there, so it is not just "
-                f"down to {main_name}." if first else f" The {name} gap also stays among cases with the same {main_name}.")
+            return f" The gap stays when otherwise similar {noun} are compared."
+        return (f" Comparing only {noun} with the same {main_name}, the gap is still there, so it is not just "
+                f"down to {main_name}." if first else f" The {name} gap also stays among {noun} with the same {main_name}.")
     if f[0] == "mixed":
-        return (f" But most of the {name} gap comes from {main_name}: among cases with the same {main_name}, much of "
+        return (f" But most of the {name} gap comes from {main_name}: among {noun} with the same {main_name}, much of "
                 "it goes away.")
     return f" Whether {name} matters on its own is not clear from this data."
 
@@ -87,10 +116,14 @@ def _outcome_meanings(O) -> None:
     from .outcome import _fmt, _pct
     t, unit = O["target_name"].lower(), O.get("unit")
     main = O.get("main_name")
+    noun, did = O.get("noun") or "cases", O.get("did")
     groups = {g["column"]: g for g in O.get("groups", [])}
     said = []
+    yes_words = str(O.get("yes", "")).lower() in YES
+    what = did or (f"are marked {t}" if yes_words else f"have {t} = {O.get('yes')}")
+    who_all = f"{noun} who {did}" if did else (f"{noun} marked {t}" if yes_words else f"{noun} with {t} = {O.get('yes')}")
     def fair(g):
-        out = _fair_plain(g, main, first=not said)
+        out = _fair_plain(g, main, first=not said, noun=noun)
         if out:
             said.append(g["column"])
             sentence = g["fair"][1][:1].upper() + g["fair"][1][1:] + "."
@@ -99,8 +132,7 @@ def _outcome_meanings(O) -> None:
     for f in O.get("findings", []):
         g = groups.get(f["topic"].split("#")[0])
         if f["topic"] == "overall" and O["kind"] == "rate":
-            f["meaning"] = (f"Out of every 10 cases in this file, {_about(O['overall'])} "
-                            + (f"are marked {t}. " if str(O["yes"]).lower() in YES else f"have {t} = {O['yes']}. ") +
+            f["meaning"] = (f"Out of every 10 {noun} in this file, {_about(O['overall'])} {what}. "
                             "The findings below show where that is much higher or lower.")
             f["text"] = re.sub(r"\s*The findings below show\s+which groups are far above or below this\.", "", f["text"])
             V = O.get("value")
@@ -109,27 +141,22 @@ def _outcome_meanings(O) -> None:
                                                     f"in 10 of all {V['name'].lower()}. The findings below")
         elif g and O["kind"] == "rate" and g["kind"] in ("category", "number"):
             hi, lo = g["high"], g["low"]
-            what = f"are marked {t}" if str(O["yes"]).lower() in YES else f"have {t} = {O['yes']}"
             imp = g.get("impact")
-            label = (f"{g['name'].lower()} {hi['group']}" if g["kind"] == "number" or str(hi["group"]).lower() in YES | NO
-                     else plain_value(g["column"], hi["group"]))
-            held = (f" {label[:1].upper() + label[1:]} cases are {_about(imp['share'])} in 10 of all cases marked {t}."
-                    if imp and imp["yes"] and str(O["yes"]).lower() in YES else "")      # the exact count: in the numbers
-            num = g["kind"] == "number"
-            f["meaning"] = (f"{_of10(hi['value'])} cases {_where(g['name'], g['column'], hi['group'], num)} "
-                            f"{what}, against {_about(lo['value'])} in 10 {_where(g['name'], g['column'], lo['group'], num)}."
-                            + held + fair(g) + _mostly_plain(g))
+            hi_who, lo_who = _who(O, g, hi["group"]), _who(O, g, lo["group"])
+            held = (f" {hi_who[:1].upper() + hi_who[1:]} are {_about(imp['share'])} in 10 of all {who_all}."
+                    if imp and imp["yes"] and (did or yes_words) else "")      # the exact count: in the numbers
+            f["meaning"] = (f"{_of10(hi['value'])} {hi_who} {what}, against {_about(lo['value'])} in 10 {lo_who}."
+                            + held + fair(g) + _mostly_plain(g, noun))
         elif f["topic"] == "real" and O.get("real"):
-            f["meaning"] = _real_plain(O["real"], main, t)
+            f["meaning"] = _real_plain(O["real"], main, t, noun)
         elif f["topic"].startswith("segment:") and O.get("segment"):
             sg = O["segment"]
-            what = f"are marked {t}" if str(O["yes"]).lower() in YES else f"have {t} = {O['yes']}"
             a, b = _about(sg["a_rate"]), _about(sg["b_rate"])
             alone = f"{a} in 10 for each" if a == b else f"{a} and {b.replace('about ', '')} in 10"
             held = sg["yes"] / O["count"]
-            f["meaning"] = (f"Where both are true, {_of10(sg['rate']).lower()} cases {what}: more than for either one "
+            f["meaning"] = (f"Where both are true, {_of10(sg['rate']).lower()} {noun} {what}: more than for either one "
                             f"on its own ({alone}). "
-                            + (f"This is the group to look at first: it holds {_about(held)} in 10 of all of them."
+                            + (f"This is the group to look at first: it holds {_about(held)} in 10 of all {who_all}."
                                if held >= 0.3 and O.get("tone") == "bad" else f"It holds {_about(held)} in 10 of them."))
         elif g and O["kind"] == "value" and g["kind"] in ("category", "number") and lo_ok(g):
             hi, lo = g["high"], g["low"]
@@ -155,7 +182,7 @@ def _outcome_meanings(O) -> None:
                             "the rule above was tested on rows it was not made from.")
 
 
-def _real_plain(real, main, t) -> str:
+def _real_plain(real, main, t, noun="cases") -> str:
     """Some gaps are real; others only come along with something else. One sentence per verdict, round numbers."""
     out = ["Some of these gaps are real; others only come along with something else."]
     names = lambda rs: ", ".join(r["name"].lower() for r in rs)
@@ -167,12 +194,12 @@ def _real_plain(real, main, t) -> str:
     if part:
         r = part[0]
         out.append(f"Real, but smaller than it looks: {names(part)} (for {r['name'].lower()}, about "
-                   f"{round(abs(r['raw']))} points at first sight, about {round(abs(r['fair']))} among cases alike in "
+                   f"{round(abs(r['raw']))} points at first sight, about {round(abs(r['fair']))} among {noun} alike in "
                    "everything else).")
     if side:
         with_ = main if main and all(r.get("via_main") for r in side) else "other things in the file"
         left = max(round(abs(r["fair"])) for r in side)
-        out.append(f"Mostly a side effect: {names(side)}. Among cases alike in everything else, at most {left} points "
+        out.append(f"Mostly a side effect: {names(side)}. Among {noun} alike in everything else, at most {left} points "
                    f"are left; they mostly come with {with_}.")
     flips = [r for r in real if r["verdict"] == "flips"]
     if flips:

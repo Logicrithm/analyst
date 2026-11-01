@@ -45,7 +45,8 @@ def test_fixed_questions_first_and_follow_ups_only_for_raised_flags(exp):
     ids = [a["id"] for a in answers.asked]
     assert ids[:2] == ["goal", "analysis_type"] and "grain" in ids and "population" in ids
     flags = set(res.flags) | info.flags | set().union(*(c.flags for c in cols))
-    followups = {i.split(":")[0] + (":" if ":" in i else "") for i in answers.followups}
+    followups = {i.split(":")[0] + (":" if ":" in i else "") for i in answers.followups
+                 if i not in ("outcome_means", "codebook")}      # always asked (and optional), not raised by a flag
     assert followups == {FOLLOWUP_FOR_FLAG[f] for f in flags if f in FOLLOWUP_FOR_FLAG}
     assert ("pii" in ids) == any((c.semantic or "").startswith("pii_") for c in cols)
 

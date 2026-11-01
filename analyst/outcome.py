@@ -166,13 +166,21 @@ def outcome_review(f, D: dict | None) -> dict | None:
     target = f.target_name
     if target not in frame.columns:
         return None
-    unit = (cleaned.units or {}).get(target)
+    from .meanings import did_of, noun_of, said
+    rec = getattr(cleaned, "intake", None) or {}
+    fu = (rec.get("person") or {}).get("followups") or {}
+    S = said(cleaned, fu.get("codebook"))                # the person's words: units, currencies, codes
+    unit = (cleaned.units or {}).get(target) or S["currency"].get(target)
+    named = lambda c: display(cleaned, c) + (f" ({S['units'][c]})" if c in S["units"] else "")
     lab = rel.labels(frame[target])
     num = rel.numbers(frame[target])
     kinds = sorted({_lab(v) for v in lab} - {None}) if np.isnan(num).all() else sorted(set(np.unique(num[~np.isnan(num)])))
     yesno = len(kinds) == 2
     tname = display(cleaned, target)
     R = {"target": target, "target_name": tname, "unit": unit, "rows": int(len(frame))}
+    R["noun"] = noun_of((rec.get("dataset") or {}).get("grain"))          # 'customers'
+    R["did"] = did_of(fu.get("outcome_means"), R["noun"]) if yesno else None   # 'left'
+    R["codes"] = S["codes"]
     if np.isnan(num).all() and len(kinds) >= 3:
         return _classes_review(f, frame, target, lab, kinds, R)
     if yesno:
@@ -300,7 +308,7 @@ def outcome_review(f, D: dict | None) -> dict | None:
         hi_, lo_ = max(rows, key=lambda r: r["value"]), min(rows, key=lambda r: r["value"])
         if hi_["value"] == lo_["value"]:
             continue                                     # every group the same: nothing to say
-        g = {"column": col, "name": display(cleaned, col), "kind": kind, "share": shares.get(col, 0.0), "rows": rows,
+        g = {"column": col, "name": named(col), "kind": kind, "share": shares.get(col, 0.0), "rows": rows,
              "high": hi_, "low": lo_, "kinds": many if kind == "category" else None, "capped": kind == "category" and capped,
              "time": bool(numeric and _is_year(xn[~np.isnan(xn)]))}
         if not yesno and kind == "category" and R["zero_share"] < 0.5:
@@ -317,8 +325,8 @@ def outcome_review(f, D: dict | None) -> dict | None:
     R["groups"] = groups
     R["main_name"] = display(cleaned, D["main"]).lower() if D and D.get("main") else None
     if yesno:
-        _impact(R, frame, y, groups, row_labels, cleaned, target, {x["column"] for x in leaks})
-        R["real"] = _real(D, groups, cleaned)
+        _impact(R, frame, y, groups, row_labels, cleaned, target, {x["column"] for x in leaks}, S["currency"])
+        R["real"] = _real(D, groups, cleaned, named)
     R["findings"], R["actions"] = _words(R)
     for p in f.plan:                                     # free text: the words that go with a higher or lower outcome
         if p.get("meaning") == "text" and p.get("use") == "left out" and p["column"] in frame.columns:
@@ -518,9 +526,10 @@ def _value_column(frame, cleaned, target, skip) -> str | None:
     return best[1] if best else None
 
 
-def _impact(R, frame, y, groups, row_labels, cleaned, target, skip) -> None:
+def _impact(R, frame, y, groups, row_labels, cleaned, target, skip, said_currency=None) -> None:
     """For a yes/no outcome: how many of the yes rows each finding's top group holds, and what they are worth;
     then the combination of two findings where the rate is highest beyond both on their own."""
+    said_currency = said_currency or {}
     yv = y.to_numpy(dtype=float)
     yes = yv == 1
     total = int(yes.sum())
@@ -531,7 +540,7 @@ def _impact(R, frame, y, groups, row_labels, cleaned, target, skip) -> None:
     if vcol:
         all_sum, yes_sum = float(np.nansum(val)), float(np.nansum(val[yes]))
         R["value"] = {"column": vcol, "name": display(cleaned, vcol), "unit": (cleaned.units or {}).get(vcol)
-                      or R.get("currency"), "yes": yes_sum, "all": all_sum, "share": yes_sum / all_sum if all_sum else None}
+                      or said_currency.get(vcol) or R.get("currency"), "yes": yes_sum, "all": all_sum, "share": yes_sum / all_sum if all_sum else None}
     for g in groups:
         labs = row_labels.get(g["column"])
         if labs is None or g["kind"] not in ("category", "number"):
@@ -556,7 +565,7 @@ def _verdict(raw: float, fair: float, clear: bool) -> str:
     return "real" if kept >= 0.5 else "partly"
 
 
-def _real(D, groups, cleaned, most: int = 6) -> list[dict]:
+def _real(D, groups, cleaned, named=None, most: int = 6) -> list[dict]:
     """For a yes/no outcome, each factor's gap at first sight (raw, all rows) against its gap among rows alike in
     everything else (drivers.py, the same rows held equal), in percentage points, with a verdict:
       real     at least half the gap is left       (two-year against monthly: 40 points, then 17)
@@ -577,7 +586,7 @@ def _real(D, groups, cleaned, most: int = 6) -> list[dict]:
             r = max(rows, key=lambda r: abs(r["fair"]))
             raw = 100 * (rates[main][str(r["group"])] - rates[main][ref])
             clear = r["low"] > 0 or r["high"] < 0
-            out.append({"column": main, "name": display(cleaned, main), "level": str(r["group"]), "reference": ref,
+            out.append({"column": main, "name": (named or (lambda c: display(cleaned, c)))(main), "level": str(r["group"]), "reference": ref,
                         "raw": raw, "fair": float(r["fair"]), "verdict": _verdict(raw, r["fair"], clear), "main": True})
             seen.add(main)
     by_col = {}
@@ -594,7 +603,7 @@ def _real(D, groups, cleaned, most: int = 6) -> list[dict]:
         if abs(e["raw"]) < 3:                              # nothing much at first sight: nothing to sort out
             continue
         seen.add(c)
-        out.append({"column": c, "name": display(cleaned, c), "level": _word(e["level"]), "reference": _word(e["reference"]),
+        out.append({"column": c, "name": (named or (lambda c: display(cleaned, c)))(c), "level": _word(e["level"]), "reference": _word(e["reference"]),
                     "raw": float(e["raw"]), "fair": float(e["fair"]), "verdict": _verdict(e["raw"], e["fair"], e["clear"]),
                     "via_main": c in via_main})
     return out
@@ -673,12 +682,13 @@ def _pct(v, d=None):
 def _words(R):
     F, A = [], []
     t, unit = R["target_name"], R["unit"]
+    n_ = R.get("noun") or "rows"                      # 'customers' when a row is one customer
     kinds = R.get("_kinds", [])
     yes = R.get("yes")
     if R["kind"] == "rate":
         no = next((str(k) for k in kinds if str(k) != str(yes)), "no")
         F.append({"topic": "overall", "title": f"{t} rate: {_pct(R['overall'])}",
-                  "text": f"{indian(R['count'])} of {indian(R['known'])} rows have {t.lower()} = {R['yes']}. The findings below show "
+                  "text": f"{indian(R['count'])} of {indian(R['known'])} {n_} have {t.lower()} = {R['yes']}. The findings below show "
                           "which groups are far above or below this.",
                   "chart": {"type": "bars", "title": f"Rows by {t.lower()}",
                             "rows": [{"label": R["yes"], "value": R["count"], "shown": f"{indian(R['count'])} ({_pct(R['overall'])})"},
@@ -692,7 +702,7 @@ def _words(R):
                           f"{_fmt(R['q25'], unit)} and {_fmt(R['q75'], unit)}."})
     V = R.get("value")
     if R["kind"] == "rate" and V and V.get("share") is not None:
-        F[0]["text"] += (f" Together these {indian(R['count'])} rows have {V['name'].lower()} of {_fmt(V['yes'], V['unit'])}: "
+        F[0]["text"] += (f" Together these {indian(R['count'])} {n_} have {V['name'].lower()} of {_fmt(V['yes'], V['unit'])}: "
                          f"{_pct(V['share'])} of the {_fmt(V['all'], V['unit'])} total.")
     if R["kind"] == "value" and R.get("_spread"):
         F[0]["chart"] = {"type": "columns", "title": f"How many rows, by {t.lower()}", "rows": R.pop("_spread")}
@@ -715,8 +725,8 @@ def _words(R):
             F.append({"topic": g["column"], "title": f"{g['name']}: {pshow(hi['value'])} in {hi['group']}, "
                       f"{pshow(lo['value'])} in {lo['group']}",
                       "text": f"Compared per {per}, because bigger ones cost more: {t.lower()} is {pshow(hi['value'])} in "
-                              f"{hi['group']} ({indian(hi['rows'])} rows) against {pshow(lo['value'])} in {lo['group']} "
-                              f"({indian(lo['rows'])} rows), about {hi['value'] / lo['value']:.1f}× apart. The typical {t.lower()} "
+                              f"{hi['group']} ({indian(hi['rows'])} {n_}) against {pshow(lo['value'])} in {lo['group']} "
+                              f"({indian(lo['rows'])} {n_}), about {hi['value'] / lo['value']:.1f}× apart. The typical {t.lower()} "
                               f"alone ({show(hi['typical'])} in {hi['group']}, {show(lo['typical'])} in {lo['group']}) mixes in size.",
                       "chart": {"type": "bars", "title": f"{t} per {per}, by {g['name'].lower()}", "sort": True,
                                 "rows": [{"label": r["group"], "value": r["value"], "shown": _fmt(r["value"], unit), "n": r["rows"]}
@@ -724,16 +734,16 @@ def _words(R):
             continue
         lead = f"{t} rate" if R["kind"] == "rate" else f"{'Average' if what == 'average' else 'Typical'} {t.lower()}"
         at = (lambda grp: f"when {g['name'].lower()} is {grp}") if g["kind"] == "number" else (lambda grp: f"for {grp}")
-        text = (f"{lead}: {show(hi['value'])} {at(hi['group'])} ({indian(hi['rows'])} rows), against "
-                f"{show(lo['value'])} {at(lo['group'])} ({indian(lo['rows'])} rows).")
+        text = (f"{lead}: {show(hi['value'])} {at(hi['group'])} ({indian(hi['rows'])} {n_}), against "
+                f"{show(lo['value'])} {at(lo['group'])} ({indian(lo['rows'])} {n_}).")
         imp = g.get("impact")
         if imp and imp["yes"]:
-            text += (f" The {hi['group']} rows hold {indian(imp['yes'])} of the {indian(imp['of'])} with {t.lower()} = "
+            text += (f" The {hi['group']} {n_} hold {indian(imp['yes'])} of the {indian(imp['of'])} with {t.lower()} = "
                      f"{R['yes']} ({_pct(imp['share'])})"
                      + (f", with {V['name'].lower()} of {_fmt(imp['value'], V['unit'])}." if V and "value" in imp else "."))
         if g.get("mostly"):
             m = g["mostly"]
-            text += (f" But {_pct(m['share'])} of the {hi['group']} rows have {m['name'].lower()} = {m['level']}, "
+            text += (f" But {_pct(m['share'])} of the {hi['group']} {n_} have {m['name'].lower()} = {m['level']}, "
                      f"which also goes with {t.lower()}: part of this gap may be about that.")
         if (g.get("kinds") or 0) > MAX_LEVELS + 2:
             text += (f" Shown: the {MAX_LEVELS // 2} highest, the {MAX_LEVELS // 2} lowest and the 3 most common of the "
@@ -753,8 +763,8 @@ def _words(R):
             # women are 79% of a salary survey: the headline names them, not only the two ends
             share = _pct(big["rows"] / R["known"])
             what_ = f"{t.lower()} rate" if R["kind"] == "rate" else f"{'average' if what == 'average' else 'typical'} {t.lower()}"
-            title += f"; the largest group, {big['group']} ({share} of rows): {show(big['value'])}"
-            text += f" The largest group is {big['group']} ({share} of rows, {indian(big['rows'])}), with a {what_} of {show(big['value'])}."
+            title += f"; the largest group, {big['group']} ({share} of {n_}): {show(big['value'])}"
+            text += f" The largest group is {big['group']} ({share} of {n_}, {indian(big['rows'])}), with a {what_} of {show(big['value'])}."
         F.append({"topic": g["column"], "title": title, "text": text, "chart": _chart(R, g, show)})
     seg = R.get("segment")
     if seg and R["kind"] == "rate":
@@ -762,7 +772,7 @@ def _words(R):
         a, b = part(seg["a_name"], seg["a_group"]), part(seg["b_name"], seg["b_group"])
         F.insert(min(len(F), 4), {
             "topic": f"segment:{seg['a']}+{seg['b']}", "title": f"Together: {a} and {b}, {t.lower()} rate {_pct(seg['rate'])}",
-            "text": f"{indian(seg['rows'])} rows have both {a} and {b}; {_pct(seg['rate'])} of them have {t.lower()} = "
+            "text": f"{indian(seg['rows'])} {n_} have both {a} and {b}; {_pct(seg['rate'])} of them have {t.lower()} = "
                     f"{R['yes']}, against {_pct(seg['a_rate'])} for {a} and {_pct(seg['b_rate'])} for {b} on their own. "
                     f"They hold {indian(seg['yes'])} of the {indian(R['count'])} ({_pct(seg['yes'] / R['count'])}).",
             "chart": {"type": "bars", "title": f"{t} rate: both together, and each on its own",
@@ -802,8 +812,8 @@ def _words(R):
         if seg and R["tone"] == "bad" and seg["yes"] >= 0.3 * R["count"]:
             # the combination holds more of the problem than any one group: the advice points at it, as the finding does
             a, b = f"{seg['a_name'].lower()} = {seg['a_group']}", f"{seg['b_name'].lower()} = {seg['b_group']}"
-            A.append({"title": f"Start with rows that have both {a} and {b}.",
-                      "text": f"{indian(seg['rows'])} rows have both, with a {t.lower()} rate of {_pct(seg['rate'])} against "
+            A.append({"title": f"Start with the {n_} that have both {a} and {b}.",
+                      "text": f"{indian(seg['rows'])} {n_} have both, with a {t.lower()} rate of {_pct(seg['rate'])} against "
                               f"{_pct(overall)} overall, and they hold {indian(seg['yes'])} of the {indian(R['count'])} "
                               f"({_pct(seg['yes'] / R['count'])})."})
             best = None
@@ -811,7 +821,7 @@ def _words(R):
             _, g, pick = best
             word = "highest" if R["tone"] == "bad" else "lowest"
             A.append({"title": f"Start with {g['name'].lower()} = {pick['group']}.",
-                      "text": f"{indian(pick['rows'])} rows have {g['name'].lower()} = {pick['group']}, with a {t.lower()} rate of "
+                      "text": f"{indian(pick['rows'])} {n_} have {g['name'].lower()} = {pick['group']}, with a {t.lower()} rate of "
                               f"{show(pick['value'])} against {_pct(overall)} overall: the {word} among the big groups"
                               + (f", and {g['fair'][1]}" if g.get("fair") and g["fair"][0] == "holds" else "")
                               + "."})                    # 'a link, not proof of cause' is said once, under Limits

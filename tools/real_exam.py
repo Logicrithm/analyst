@@ -152,6 +152,20 @@ EXAM = {
             ("tech support is mostly a side effect", lambda R: _real(R, "techsupport") == "side"),
             ("contract is real, but smaller than it looks", lambda R: _real(R, "contract") in ("real", "partly")),
         ]},
+    "telco_said": {                       # step 3b: the same file, with the person's own words about it
+        "url": None, "path": ROOT / "external" / "real_exam" / "telco_churn.csv",
+        "answers": {"goal": "Why do customers leave?", "target": "Churn", "outcome_means": "the customer left",
+                    "codebook": "tenure: Number of months the customer has stayed with the company\n"
+                                "MonthlyCharges: The amount charged to the customer monthly, in dollars"},
+        "facts": [
+            ("a row is a customer, and churn = yes is 'left'",
+             lambda R: R["outcome"].get("noun") == "customers" and R["outcome"].get("did") == "left"),
+            ("tenure is in months", lambda R: (_og(R, "tenure") or {}).get("name") == "Tenure (months)"),
+            ("the monthly charges are in dollars", lambda R: (R["outcome"].get("value") or {}).get("unit") == "USD"),
+            ("the 11 blank total charges are all tenure 0",
+             lambda R: any(b["column"] == "totalcharges" and b["other"] == "tenure" and b["value"] == "0" and b["rows"] == 11
+                           for b in R.get("blanks") or [])),
+        ]},
     "hr_attrition": {
         "url": "https://raw.githubusercontent.com/IBM/employee-attrition-aif360/master/data/emp_attrition.csv",
         "answers": {"goal": "Why do employees leave?", "target": "Attrition"},
