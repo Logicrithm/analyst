@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 
-TECHNICAL = {"Fair comparisons", "What matters most", "Other links in the data", "What was done to it",
+TECHNICAL = {"More findings", "Fair comparisons", "What matters most", "Other links in the data", "What was done to it",
              "Words used in this report", "How well it predicts", "Technical details"}
 JARGON = re.compile(r"cram[eé]r|false discovery|p-value|\bAUC\b|standard deviation|confidence interval|"
                     r"95% (?:range|interval)|coefficient|regression|statistically|significan|\bR²|\bR2\b|"
