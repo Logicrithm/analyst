@@ -332,6 +332,7 @@ def outcome_review(f, D: dict | None) -> dict | None:
         cant = {c for c in (_match(w.strip(), cleaned.names or {}) for w in
                             re.split(r"[,;\n]", str(fu.get("cant_change") or ""))) if c}
         R["whatif"] = _whatif(R, D, groups, row_labels, y, cant, frame)
+        _evidence(R, D, groups)
         R["cant_change_said"] = bool((asked.get("cant_change") or {}).get("confirmed"))
     R["findings"], R["actions"] = _words(R)
     for p in f.plan:                                     # free text: the words that go with a higher or lower outcome
@@ -593,7 +594,8 @@ def _real(D, groups, cleaned, named=None, most: int = 6) -> list[dict]:
             raw = 100 * (rates[main][str(r["group"])] - rates[main][ref])
             clear = r["low"] > 0 or r["high"] < 0
             out.append({"column": main, "name": (named or (lambda c: display(cleaned, c)))(main), "level": str(r["group"]), "reference": ref,
-                        "raw": raw, "fair": float(r["fair"]), "verdict": _verdict(raw, r["fair"], clear), "main": True})
+                        "raw": raw, "fair": float(r["fair"]), "verdict": _verdict(raw, r["fair"], clear), "main": True,
+                        "low": float(r["low"]), "high": float(r["high"])})
             seen.add(main)
     by_col = {}
     for e in D.get("effects", []):
@@ -611,17 +613,20 @@ def _real(D, groups, cleaned, named=None, most: int = 6) -> list[dict]:
         seen.add(c)
         out.append({"column": c, "name": (named or (lambda c: display(cleaned, c)))(c), "level": _word(e["level"]), "reference": _word(e["reference"]),
                     "raw": float(e["raw"]), "fair": float(e["fair"]), "verdict": _verdict(e["raw"], e["fair"], e["clear"]),
+                    "low": float(e["low"]), "high": float(e["high"]),
                     "via_main": c in via_main})
     return out
 
 
-VERDICT_WORDS = {"real": "real", "partly": "real, but smaller than it looks", "flips": "points the other way once alike",
-                 "unclear": "not clear once alike"}
+# 'Holds like for like' is a link that stays when the other columns are held equal: still not proof of cause
+VERDICT_WORDS = {"real": "holds like for like", "partly": "holds like for like, but smaller than it looks",
+                 "flips": "turns the other way like for like", "unclear": "not clear like for like"}
 
 
 def _verdict_words(r, main_name) -> str:
     if r["verdict"] == "side":
-        return f"mostly comes with {main_name}" if main_name and r.get("via_main") else "mostly comes with other columns"
+        return (f"mostly explained by {main_name}" if main_name and r.get("via_main")
+                else "mostly explained by other columns")
     return VERDICT_WORDS[r["verdict"]]
 
 
@@ -632,9 +637,9 @@ def _real_finding(R, real) -> dict:
              f"{_verdict_words(r, main)}" for r in real]
     hold = [r["name"].lower() for r in real if r["verdict"] in ("real", "partly")]
     side = [r["name"].lower() for r in real if r["verdict"] == "side"]
-    title = "Real or side effect: " + "; ".join(x for x in (
-        (", ".join(hold) + (" hold up" if len(hold) > 1 else " holds up")) if hold else "",
-        (", ".join(side) + (" mostly come with " if len(side) > 1 else " mostly comes with ")
+    title = "Like for like: " + "; ".join(x for x in (
+        (", ".join(hold) + (" hold" if len(hold) > 1 else " holds")) if hold else "",
+        (", ".join(side) + (" mostly explained by " if len(side) > 1 else " mostly explained by ")
          + (main if main and all(r.get("via_main") for r in real if r["verdict"] == "side") else "other columns"))
         if side else "") if x)
     return {"topic": "real", "title": title,
@@ -646,6 +651,25 @@ def _real_finding(R, real) -> dict:
 
 
 REVENUE = re.compile(r"charge|bill|revenue|sales|fee|payment|price|amount|spend|value", re.I)   # money a row brings in
+def _evidence(R, D, groups) -> None:
+    """How strong each finding is, in a word paired with numbers (a word alone is read too many ways):
+      strong       like for like, the gap is clear and at least 5 points even at the cautious end of its 95% range
+      suggestive   clear like for like, but the cautious end is under 5 points
+      weak         not clear like for like: the range reaches zero
+    g['evidence'] = {'level', 'low', 'high'} in points, the like-for-like range (rows alike in everything else)."""
+    real = {r["column"]: r for r in R.get("real") or []}
+    nums = {e["column"]: e for e in (D or {}).get("effects", []) if e["kind"] in ("number", "size")}
+    for g in groups:
+        r = real.get(g["column"]) or nums.get(g["column"])
+        if not r or r.get("low") is None:
+            continue
+        lo, hi = sorted((abs(r["low"]), abs(r["high"]))) if r["low"] * r["high"] > 0 else (0.0, max(abs(r["low"]), abs(r["high"])))
+        clear = r["low"] * r["high"] > 0
+        level = "weak" if not clear else "strong" if lo >= 5 else "suggestive"
+        g["evidence"] = {"level": level, "low": lo, "high": hi, "clear": clear,
+                         "from": r.get("from"), "to": r.get("to"), "level_name": r.get("level"), "reference": r.get("reference")}
+
+
 MOVE = 0.2                 # 'if 1 in 5 of them moved': a modest share, the same for every what-if
 
 
@@ -914,8 +938,8 @@ def _words(R):
         text = (f"{lead}{indian(w['reach'])} {n_} {who} {not_yet}. If 1 in 5 of them {moved}, {span} {fewer} {n_} "
                 f"would {happen}")
         if V and "value_low" in w and REVENUE.search(f"{V['column']} {V['name']}"):
-            text += (f"; at the {w['to']} average {V['name'].lower()} of {_fmt(w['value_each'], V['unit'])}, that is "
-                     f"{_fmt(w['value_low'], V['unit'])} to {_fmt(w['value_high'], V['unit'])}"
+            text += (f"; at the {w['to']} average {V['name'].lower()} of {_fmt(w['value_each'], V['unit'])}, that keeps "
+                     f"{_fmt(w['value_low'], V['unit'])} to {_fmt(w['value_high'], V['unit'])} in {V['name'].lower()}"
                      + (" a month" if re.search(r"month", f"{V['column']} {V['name']}", re.I) else ""))
             if w.get("value_moved", 0) < -0.1 * w["value_low"]:
                 net_hi = w["value_high"] + w["value_moved"]
@@ -926,7 +950,9 @@ def _words(R):
                             "which eats into the gain"))
         text += (". The low end compares " + n_ + " alike in everything else; the high end is the gap at first sight. "
                  "Try any change on a random half first: only that shows the real number." if k == 0 else ".")
-        title = (f"{w['name']}: fewer {n_} {who}." if flag else f"{w['name']}: move {n_} from {w['from']} to {w['to']}.")
+        loses = w.get("value_moved", 0) + w.get("value_high", 0) < 0
+        title = (f"Moving {n_} from {w['from']} to {w['to']} ({w['name'].lower()}): not worth it." if loses else
+                 f"{w['name']}: fewer {n_} {who}." if flag else f"{w['name']}: move {n_} from {w['from']} to {w['to']}.")
         A.append({"title": title, "text": text,
                   "lever": w["column"]})
     if R.get("leaks"):

@@ -51,7 +51,7 @@ def test_the_review_step_and_its_saved_record():
     saved = server.analyze(path, None, answers, save=True)
     assert {"review.json", "report.html", "report.md"} <= {f["name"] for f in saved["saved"]["files"]}
     rep = server.analyze(path, None, answers, reporting=True)["report"]
-    assert rep["sections"][0]["title"] == "The answer"         # the analysis report: no model verdict on top
+    assert rep["sections"][0]["title"] == "Summary"            # the analysis report: no model verdict on top
     none = server.analyze(str(FILES / "c04_categories.csv"), None, {}, reviewing=True)
     assert "error" in none["review"]                                    # no outcome chosen: said, not crashed
 

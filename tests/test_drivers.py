@@ -95,10 +95,10 @@ def test_the_model_is_compared_with_the_best_simple_rule(flats):
 def test_the_report_leads_with_what_matters_and_traces_every_number(flats):
     rep = rp.report(flats[0], answers=ANSWERS)
     assert rp.untraced(rep) == []
-    first = " ".join(it["text"] for s in rep.sections if s["title"] == "The answer" for it in s["items"])
+    first = " ".join(it["text"] for s in rep.sections if s["title"] == "Summary" for it in s["items"])
     assert "Mumbai" in first and "Bhiwadi" in first and "per" in first          # places compared per unit of size
     titles = [s["title"] for s in rep.sections]
-    assert titles[:2] == ["The answer", "What we found"] and "Fair comparisons" in titles      # no empty "recommend"
+    assert titles[:3] == ["Summary", "About the data", "What we found"] and "Fair comparisons" in titles
     page = rp.to_html(rep)
     assert "<details><summary>Fair comparisons</summary>" in page            # the details stay, folded away
 

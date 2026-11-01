@@ -86,6 +86,7 @@ FORMATS = {
     "signed": lambda v: f"{_sign(v)}{abs(v):.1f}%",
     "pct_times": lambda v: _times(1 + v / 100),                     # +5,700% reads as 58×, −54% as 0.46×
     "points": lambda v: f"{_sign(v)}{abs(v):.1f} points",           # an effect in percentage points
+    "pts": lambda v: f"{abs(v):.0f}",                               # a gap in whole points, no sign
     "signed_num": lambda v: f"{_sign(v)}{short(abs(v))}" if abs(v) >= 100 else f"{_sign(v)}{indian(abs(v), 2)}",
     "signed_money": lambda v: f"{_sign(v)}{money(abs(v))}",
     "times": lambda v: f"{v:.1f}×",
@@ -917,19 +918,149 @@ def _review_limits(R) -> list[dict]:
     return out
 
 
-OUTCOME_SECTIONS = [("The answer", _review_answer("outcome")), ("What we found", _review_found("outcome")),
-                    ("More findings", _review_found("outcome", more=True)),
-                    ("What we recommend", _review_actions("outcome")), ("Is the data fit to use", _review_data),
-                    ("Limits and next steps", _review_limits), ("Fair comparisons", _fair),
-                    ("What matters most", _what_matters), ("Can it be predicted", _model), ("Can you trust it", _trust),
-                    ("What was done to it", _done)]       # two-column links: the findings already cover the outcome
+# ---------------------------------------------------------------- the outcome report, answer first
+# Summary -> About the data -> What we found (ranked) -> Like for like -> What to do -> Limits and confidence ->
+# technical detail (folded). Each fact once; words like 'strong' always come with their numbers.
+
+EVIDENCE = {"strong": "Strong evidence", "suggestive": "Suggestive evidence", "weak": "Weak evidence"}
+
+
+def _summary(R) -> list[dict]:
+    S = R["outcome"].get("summary") or []
+    if not S:
+        return _review_answer("outcome")(R)
+    return [Statement(R, "summary").fact("outcome", f"summary.{i}", "text").done() for i in range(len(S))]
+
+
+def _about(R) -> list[dict]:
+    out = []
+    fu = (R["intake"]["person"].get("followups") or {})
+    if R["outcome"].get("did") and fu.get("outcome_means"):
+        out.append(Statement(R, "detail").name("outcome", "target").say(" = ").fact("outcome", "yes", "text")
+                   .say(" means, in your words: ").fact("intake", "person.followups.outcome_means", "text").say(".").done())
+    n = R["intake"]["dataset"].get("n_rows")
+    out += [x for x in _review_data(R)                   # 'used: 7,043 rows' says nothing when every row was used
+            if not (x["text"].startswith("Used for the analysis") and f"{indian(n)} rows" in x["text"])]
+    if not R["intake"]["dataset"].get("time_column"):
+        out.append(Statement(R, "detail").say("There are no dates: this shows who, not when, and no change over time.")
+                   .done())
+    return out
+
+
+def _evidence_line(R, gi) -> dict | None:
+    g = R["outcome"]["groups"][gi]
+    ev = g.get("evidence")
+    if not ev or R["outcome"].get("kind") != "rate":
+        return None
+    p = f"groups.{gi}.evidence"
+    st = Statement(R, "evidence").say(EVIDENCE[ev["level"]] + ": compared like for like, ")
+    if ev["clear"]:
+        st.say("the gap is still ").fact("outcome", f"{p}.low", "pts").say(" to ").fact("outcome", f"{p}.high", "pts")
+    else:
+        st.say("there may be no gap at all (between none and ").fact("outcome", f"{p}.high", "pts").say(")")
+    st.say(" points")
+    if ev.get("from") is not None and ev.get("to") is not None:
+        st.say(", comparing ").name("outcome", f"groups.{gi}.name").say(" ").fact("outcome", f"{p}.to", "val") \
+            .say(" with ").fact("outcome", f"{p}.from", "val")
+    return st.say(".").done()
+
+
+def _found_ranked(R) -> list[dict]:
+    """The main findings, each once: its meaning, how strong it is, its exact numbers. The like-for-like verdicts
+    have their own section."""
+    O = R["outcome"]
+    col_of = {g["column"]: i for i, g in enumerate(O["groups"])}
+    out = []
+    for i, f, rank in _ranked(O["findings"]):
+        if f["topic"] in ("real", "also") or not _main_finding(f, rank):
+            continue
+        if f["topic"] == "overall" and O.get("summary"):
+            continue                                     # the summary's first sentence says it
+        items = []
+        st = Statement(R, "finding")
+        if f["topic"].startswith("segment:"):
+            st.fact("outcome", f"findings.{i}.title", "text").say(". ")
+        if f.get("meaning"):
+            items.append(st.fact("outcome", f"findings.{i}.meaning", "text").done())
+        elif not O.get("summary") and i < ANSWER_FINDINGS:   # its headline is in the summary already
+            items.append(st.fact("outcome", f"findings.{i}.text", "text").done())
+        else:
+            items.append(st.fact("outcome", f"findings.{i}.title", "text").say(". ").fact("outcome", f"findings.{i}.text", "text").done())
+        gi = col_of.get(f["topic"])
+        ev = _evidence_line(R, gi) if gi is not None else None
+        if ev:
+            items.append(ev)
+        if f.get("meaning") and f.get("text"):
+            items.append(Statement(R, "detail").fact("outcome", f"findings.{i}.text", "text").done())
+        for it in items:
+            it["finding"] = i
+        out += items
+    return out
+
+
+def _like(R) -> list[dict]:
+    O = R["outcome"]
+    i = next((k for k, f in enumerate(O["findings"]) if f["topic"] == "real" and f.get("meaning")), None)
+    return [] if i is None else [Statement(R, "finding").fact("outcome", f"findings.{i}.meaning", "text").done()]
+
+
+def _todo(R) -> list[dict]:
+    """The actions, the surest big win first: what-ifs by their low end; one that loses money after them."""
+    O = R["outcome"]
+    acts = O.get("actions") or []
+    W = {w["column"]: w for w in O.get("whatif") or []}
+    def key(k):
+        w = W.get(acts[k].get("lever"))
+        if not w:
+            return (2, 0)
+        loses = w.get("value_moved", 0) + w.get("value_high", 0) < 0
+        return (1 if loses else 0, -w["low"])
+    out = []
+    for k in sorted(range(len(acts)), key=key):
+        it = Statement(R, "action").fact("outcome", f"actions.{k}.title", "text").say(" ") \
+            .fact("outcome", f"actions.{k}.text", "text").done()
+        w = W.get(acts[k].get("lever"))
+        it["loses"] = bool(w and w.get("value_moved", 0) + w.get("value_high", 0) < 0)
+        out.append(it)
+    return out
+
+
+def _limits_conf(R) -> list[dict]:
+    O = R["outcome"]
+    noun = O.get("noun") or "cases"
+    out = _review_limits(R)
+    out.append(Statement(R).say("How sure: 'strong evidence' means that when "
+                                f"{noun} alike in everything else are compared, even the cautious end of the gap's range "
+                                "is at least 5 points; 'weak' means it may be no gap at all.").done())
+    more = [f"trying a change on a random half of the {noun} and comparing after a few months"]
+    if not R["intake"]["dataset"].get("time_column"):
+        more.append("dates, to see change over time")
+    out.append(Statement(R).say("What would make this surer: " + "; ".join(more) + ".").done())
+    return out
+
+
+def _method(R) -> list[dict]:
+    O = R["outcome"]
+    return [Statement(R).say("Each finding compares groups on all ").fact("outcome", "known", "count")
+            .say(" rows, as counted. 'Like for like' comes from one model of every column at once (logistic "
+                 "regression for a yes/no outcome), which gives each column's gap with the others held equal, and "
+                 "its 95% range. The combination is the pair of groups with the most extra cases beyond both on "
+                 "their own. Scenarios move 1 in 5 of a group to the next better one and use both gaps as the range. "
+                 "Every number in this report is read from the analysis records saved with it.").done()]
+
+
+OUTCOME_SECTIONS = [("Summary", _summary), ("About the data", _about), ("What we found", _found_ranked),
+                    ("Like for like", _like), ("What to do", _todo), ("Limits and confidence", _limits_conf),
+                    ("How this was worked out", _method), ("More findings", _review_found("outcome", more=True)),
+                    ("Fair comparisons", _fair), ("What matters most", _what_matters), ("Can it be predicted", _model),
+                    ("Can you trust it", _trust), ("What was done to it", _done)]
 TIME_SECTIONS = [("The answer", _review_answer("time")), ("What we found", _review_found("time")),
                  ("What we recommend", _review_actions("time")), ("Is the data fit to use", _review_data),
                  ("Limits and next steps", _review_limits), ("What was done to it", _done)]
 DESCRIBE_SECTIONS = [("The answer", _review_answer("describe")), ("What we found", _review_found("describe")),
                      ("Is the data fit to use", _review_data), ("Limits and next steps", _review_limits),
                      ("Other links in the data", _links), ("What was done to it", _done)]
-REVIEW_DETAILS = {"More findings", "Words used in this report", "Fair comparisons", "What matters most", "Can it be predicted", "Can you trust it",
+REVIEW_DETAILS = {"How this was worked out", "More findings", "Words used in this report", "Fair comparisons", "What matters most", "Can it be predicted", "Can you trust it",
                   "Other links in the data", "What was done to it"}
 MODEL_SECTIONS = {"Can it be predicted", "Can you trust it"}      # only when a model was asked for
 
@@ -1238,7 +1369,7 @@ def _explained_html(R) -> str:
     D = R.get("drivers") or {}
     rows = [(_readable(e["column"]), e["share"], FORMATS["pct"](e["share"])) for e in D.get("explained", [])[:8]]
     return _bars(rows, f"How much of the ups and downs in {_readable(D.get('target', ''))} each column explains on its "
-                       "own, at first sight. Some of it only comes along with other columns: see 'Real or side effect' above")
+                       "own, at first sight. Some of it only comes along with other columns: see 'Like for like' above")
 
 
 def _groups_html(R) -> str:
@@ -1428,8 +1559,124 @@ def _items_html(items) -> str:
     return "<ul>" + "".join(out) + "</ul>"
 
 
+OUTCOME_CSS = """
+.o-meta{color:var(--muted);font-size:14px;margin:0 0 24px}.o-meta b{color:var(--ink);font-weight:600}
+.o-summary{background:var(--soft);border-radius:14px;padding:20px 22px;margin:0 0 8px}
+.o-summary p{margin:0 0 10px;font-size:16px}.o-summary p:last-child{margin:0}
+.o-note{font-size:14px;color:var(--muted);margin:0 0 8px}
+ul.o-about{list-style:none;padding:0;margin:0}ul.o-about li{padding:4px 0;font-size:15px}
+ol.o-found{list-style:none;padding:0;margin:0;counter-reset:f}
+ol.o-found>li{counter-increment:f;display:grid;grid-template-columns:34px 1fr;gap:4px 12px;padding:18px 0;
+border-bottom:1px solid var(--line)}
+ol.o-found>li::before{content:counter(f);font-size:15px;font-weight:700;color:var(--accent);background:var(--accent-soft);
+width:28px;height:28px;border-radius:50%;display:grid;place-items:center;margin-top:2px}
+.o-head{font-weight:600;font-size:16.5px;line-height:1.45;margin:0 0 8px}
+.o-ev{display:inline-block;font-size:13px;font-weight:600;padding:2px 10px;border-radius:999px;margin:0 0 8px}
+.o-ev.strong{color:var(--good);background:var(--good-bg)}.o-ev.suggestive{color:var(--warn);background:var(--warn-bg)}
+.o-ev.weak{color:var(--muted);background:var(--soft)}
+.o-nums{font-size:13.5px;color:var(--muted);margin:6px 0 0}
+.bar .track{position:relative}.bar .refl{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink);opacity:.35}
+.o-act{border:1px solid var(--line);border-radius:14px;padding:16px 20px;margin:12px 0}
+.o-act h3{margin:0 0 6px;font-size:16.5px}.o-act p{margin:0;font-size:14.5px;color:var(--muted)}
+.o-act.no{background:var(--soft)}.o-act.no h3{color:var(--muted)}
+.o-tech{margin-top:44px;padding-top:12px;border-top:1px solid var(--line)}
+"""
+
+
+def _bars_ref(c) -> str:
+    """A finding's own chart: one bar per group on one scale, with the overall line through all of them."""
+    rows = c.get("rows") or []
+    if not rows:
+        return ""
+    top = max([r["value"] for r in rows] + [c.get("ref") or 0]) or 1
+    ref = c.get("ref")
+    line = f'<span class="refl" style="left:{100 * ref / top:.1f}%"></span>' if ref is not None else ""
+    out = "".join(f'<div class="bar"><span title="{_e(r["label"])}">{_e(r["label"])}</span><div class="track">'
+                  f'<div class="fill" style="width:{max(0.5, 100 * r["value"] / top):.1f}%"></div>{line}</div>'
+                  f'<span>{_e(r["shown"])}</span></div>' for r in rows)
+    cap = _e(c.get("title", "")) + (f" · line: {_e(c.get('ref_label', 'overall'))} {_e(c.get('ref_shown', ''))}"
+                                     if ref is not None else "")
+    return f'<figure><figcaption>{cap}</figcaption>{out}</figure>'
+
+
+def _outcome_html(rep) -> str:
+    """The outcome report, answer first (see OUTCOME_SECTIONS)."""
+    R = rep.records
+    O = R["outcome"]
+    by = {s["title"]: s["items"] for s in rep.sections}
+    goal = R["intake"]["person"].get("goal")
+    parts = [f"<h1>{_e(rep.title)}</h1>",
+             f'<p class="o-meta">{_e(R["intake"]["file"]["name"])} · {indian(O["known"])} '
+             f'{_e(O.get("noun") or "rows")}' + (f' · Your question: <b>{_e(goal)}</b>' if goal else "") + "</p>"]
+    if by.get("Summary"):
+        parts.append('<div class="o-summary">' + "".join(f"<p>{_e(it['text'])}</p>" for it in by["Summary"]) + "</div>")
+        parts.append('<p class="o-note">Patterns in the data, not proof of cause. Try any change on a random half first.</p>')
+    if by.get("About the data"):
+        parts.append("<h2>About the data</h2><ul class='o-about'>" +
+                     "".join(f"<li>{_e(_cap(it['text']))}</li>" for it in by["About the data"]) + "</ul>")
+    found = by.get("What we found") or []
+    if found:
+        groups, order = {}, []
+        for it in found:
+            k = it.get("finding")
+            if k not in groups:
+                groups[k] = []
+                order.append(k)
+            groups[k].append(it)
+        lis = []
+        for k in order:
+            items = groups[k]
+            head = next((i for i in items if i["kind"] == "finding"), None)
+            ev = next((i for i in items if i["kind"] == "evidence"), None)
+            nums = [i for i in items if i["kind"] == "detail"]
+            f = O["findings"][k] if k is not None else {}
+            level = (next((g.get("evidence") for g in O["groups"] if g["column"] == f.get("topic")), None) or {}).get("level")
+            chart = _bars_ref(f["chart"]) if f.get("chart") and f["chart"].get("type") == "bars" else ""
+            lis.append("<li><div>" + (f'<p class="o-head">{_e(head["text"])}</p>' if head else "") +
+                       (f'<span class="o-ev {level}">{_e(ev["text"])}</span>' if ev else "") + chart +
+                       "".join(f'<p class="o-nums">{_e(i["text"])}</p>' for i in nums) + "</div></li>")
+        parts.append("<h2>What we found, most important first</h2><ol class='o-found'>" + "".join(lis) + "</ol>")
+    if by.get("Like for like"):
+        f = next((f for f in O["findings"] if f["topic"] == "real"), None)
+        parts.append("<h2>Like for like: which links hold?</h2>" +
+                     "".join(f"<p>{_e(it['text'])}</p>" for it in by["Like for like"]) +
+                     (_pairs(f["chart"]) if f and f.get("chart") else ""))
+    if by.get("What to do"):
+        cards = []
+        for it in by["What to do"]:
+            title, _, rest = it["text"].partition(". ")
+            cards.append(f'<div class="o-act{" no" if it.get("loses") else ""}"><h3>{_e(title)}</h3><p>{_e(rest)}</p></div>')
+        parts.append("<h2>What to do</h2>" + "".join(cards) +
+                     '<p class="o-note">Scenarios, not promises. Only things that can be changed are listed (age, region '
+                     "and the like are left out).</p>")
+    if by.get("Limits and confidence"):
+        parts.append("<h2>Limits and confidence</h2>" + "".join(f"<p>{_e(it['text'])}</p>" for it in by["Limits and confidence"]))
+    tech = [s for s in rep.sections if s["title"] not in MAIN_OUTCOME]
+    if tech:
+        parts.append('<div class="o-tech"><h2>Technical detail</h2>')
+        for s in tech:
+            chart = CHARTS.get(s["title"], lambda R: "")(R) if s["title"] != "What we found" else ""
+            each = [i for i in s["items"] if i["kind"] == "detail" or i["text"].startswith("At ")] if chart else []
+            rest = [i for i in s["items"] if i not in each]
+            body = _items_html(rest[:1]) + chart + _items_html(rest[1:]) + (
+                f'<details class="inner"><summary>Show each row in words</summary>{_items_html(each)}</details>' if each else "")
+            parts.append(f"<details><summary>{_e(s['title'])}</summary>{body}</details>")
+        parts.append("</div>")
+    parts.append("<footer>Made on this computer; nothing was sent anywhere. Every number comes from the analysis "
+                 "records saved alongside.</footer>")
+    return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            f"<title>{_e(rep.title)}</title><style>{CSS}{OUTCOME_CSS}</style></head><body><main>"
+            + "".join(parts) + "</main></body></html>")
+
+
+MAIN_OUTCOME = {"Summary", "About the data", "What we found", "Like for like", "What to do", "Limits and confidence"}
+
+
 def to_html(rep: Report) -> str:
     R = rep.records
+    if R.get("pick") == "outcome" and (R.get("outcome") or {}).get("summary"):
+        return _outcome_html(rep)
     parts = [f"<h1>{_e(rep.title)}</h1>",
              f'<p class="sub">{_e(R["intake"]["file"]["name"])} · made by the local analyst from the file and the answers '
              "given. Every number comes from the analysis records saved alongside.</p>"]
@@ -1511,7 +1758,7 @@ def untraced(rep: Report) -> list[str]:
             text = it["text"]
             # numbers the report itself fixes (a 95% range, within 20%, a 30-row floor) are part of the wording;
             # taken out first, so a sourced '9' can't be matched inside '95%'
-            fixed = lambda t: re.sub(r"(95% range|within 20%|under 30 rows|R squared)", " ", t)
+            fixed = lambda t: re.sub(r"(95% range|within 20%|under 30 rows|R squared|at least 5 points|1 in 5)", " ", t)
             text = fixed(text)
             for src in sorted(it["sources"], key=lambda x: -len(x["shown"])):     # '30' before '3'
                 expect = _expected(rep, src)
