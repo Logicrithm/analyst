@@ -119,6 +119,8 @@ def _outcome_meanings(O) -> None:
             f["meaning"] = (f"{_of10(hi['value'])} cases {_where(g['name'], g['column'], hi['group'], num)} "
                             f"{what}, against {_about(lo['value'])} in 10 {_where(g['name'], g['column'], lo['group'], num)}."
                             + held + fair(g) + _mostly_plain(g))
+        elif f["topic"] == "real" and O.get("real"):
+            f["meaning"] = _real_plain(O["real"], main, t)
         elif f["topic"].startswith("segment:") and O.get("segment"):
             sg = O["segment"]
             what = f"are marked {t}" if str(O["yes"]).lower() in YES else f"have {t} = {O['yes']}"
@@ -151,6 +153,31 @@ def _outcome_meanings(O) -> None:
         elif f["topic"] == "rule":
             f["meaning"] = ("Two quick checks on the measurements tell the kinds apart most of the time: "
                             "the rule above was tested on rows it was not made from.")
+
+
+def _real_plain(real, main, t) -> str:
+    """Some gaps are real; others only come along with something else. One sentence per verdict, round numbers."""
+    out = ["Some of these gaps are real; others only come along with something else."]
+    names = lambda rs: ", ".join(r["name"].lower() for r in rs)
+    real_ = [r for r in real if r["verdict"] == "real"]
+    part = [r for r in real if r["verdict"] == "partly"]
+    side = [r for r in real if r["verdict"] == "side"]
+    if real_:
+        out.append(f"Real, and about as big as it looks: {names(real_)}.")
+    if part:
+        r = part[0]
+        out.append(f"Real, but smaller than it looks: {names(part)} (for {r['name'].lower()}, about "
+                   f"{round(abs(r['raw']))} points at first sight, about {round(abs(r['fair']))} among cases alike in "
+                   "everything else).")
+    if side:
+        with_ = main if main and all(r.get("via_main") for r in side) else "other things in the file"
+        left = max(round(abs(r["fair"])) for r in side)
+        out.append(f"Mostly a side effect: {names(side)}. Among cases alike in everything else, at most {left} points "
+                   f"are left; they mostly come with {with_}.")
+    flips = [r for r in real if r["verdict"] == "flips"]
+    if flips:
+        out.append(f"Points the other way once cases are alike: {names(flips)}. The first-sight gap misleads.")
+    return " ".join(out)
 
 
 def lo_ok(g) -> bool:

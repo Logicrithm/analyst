@@ -318,6 +318,7 @@ def outcome_review(f, D: dict | None) -> dict | None:
     R["main_name"] = display(cleaned, D["main"]).lower() if D and D.get("main") else None
     if yesno:
         _impact(R, frame, y, groups, row_labels, cleaned, target, {x["column"] for x in leaks})
+        R["real"] = _real(D, groups, cleaned)
     R["findings"], R["actions"] = _words(R)
     for p in f.plan:                                     # free text: the words that go with a higher or lower outcome
         if p.get("meaning") == "text" and p.get("use") == "left out" and p["column"] in frame.columns:
@@ -543,6 +544,92 @@ def _impact(R, frame, y, groups, row_labels, cleaned, target, skip) -> None:
     R["segment"] = _segment(R, groups, row_labels, yv)
 
 
+def _verdict(raw: float, fair: float, clear: bool) -> str:
+    """How much of a first-sight gap is left among rows alike in everything else."""
+    if raw is None or abs(raw) < 1:
+        return "real" if clear else "unclear"
+    if clear and fair * raw < 0:
+        return "flips"
+    kept = fair / raw if fair * raw > 0 else 0.0
+    if not clear or kept < 0.25:
+        return "side"
+    return "real" if kept >= 0.5 else "partly"
+
+
+def _real(D, groups, cleaned, most: int = 6) -> list[dict]:
+    """For a yes/no outcome, each factor's gap at first sight (raw, all rows) against its gap among rows alike in
+    everything else (drivers.py, the same rows held equal), in percentage points, with a verdict:
+      real     at least half the gap is left       (two-year against monthly: 40 points, then 17)
+      partly   a quarter to a half is left
+      side     less than a quarter, or not clear    (e-check: 30 points, then 6: it comes with other columns)
+      flips    the gap points the other way once alike (streaming TV)
+    The main column's own rows come from its groups; the others from drivers' effects."""
+    if not D or D.get("scale") != "yes/no":
+        return []
+    out, seen = [], set()
+    main = D.get("main")
+    G = D.get("groups") or {}
+    rates = {g["column"]: {str(r["group"]): r["value"] for r in g["rows"]} for g in groups if g["kind"] == "category"}
+    if main and G.get("by") == "fair" and G.get("rows") and main in rates:
+        ref = str(G.get("reference"))
+        rows = [r for r in G["rows"] if not r.get("reference") and str(r["group"]) in rates[main] and ref in rates[main]]
+        if rows:
+            r = max(rows, key=lambda r: abs(r["fair"]))
+            raw = 100 * (rates[main][str(r["group"])] - rates[main][ref])
+            clear = r["low"] > 0 or r["high"] < 0
+            out.append({"column": main, "name": display(cleaned, main), "level": str(r["group"]), "reference": ref,
+                        "raw": raw, "fair": float(r["fair"]), "verdict": _verdict(raw, r["fair"], clear), "main": True})
+            seen.add(main)
+    by_col = {}
+    for e in D.get("effects", []):
+        if e["kind"] == "category" and e.get("raw") is not None and e["column"] not in seen:
+            if e["column"] not in by_col or abs(e["raw"]) > abs(by_col[e["column"]]["raw"]):
+                by_col[e["column"]] = e
+    via_main = {g["column"] for g in groups if g.get("fair") and g["fair"][0] == "mixed"}   # checked at the same main
+    order = [g["column"] for g in groups] + sorted(by_col, key=lambda c: -abs(by_col[c]["raw"]))
+    for c in order:
+        if c in seen or c not in by_col or len(out) >= most:
+            continue
+        e = by_col[c]
+        if abs(e["raw"]) < 3:                              # nothing much at first sight: nothing to sort out
+            continue
+        seen.add(c)
+        out.append({"column": c, "name": display(cleaned, c), "level": _word(e["level"]), "reference": _word(e["reference"]),
+                    "raw": float(e["raw"]), "fair": float(e["fair"]), "verdict": _verdict(e["raw"], e["fair"], e["clear"]),
+                    "via_main": c in via_main})
+    return out
+
+
+VERDICT_WORDS = {"real": "real", "partly": "real, but smaller than it looks", "flips": "points the other way once alike",
+                 "unclear": "not clear once alike"}
+
+
+def _verdict_words(r, main_name) -> str:
+    if r["verdict"] == "side":
+        return f"mostly comes with {main_name}" if main_name and r.get("via_main") else "mostly comes with other columns"
+    return VERDICT_WORDS[r["verdict"]]
+
+
+def _real_finding(R, real) -> dict:
+    main = R.get("main_name")
+    pts = lambda v: f"{'+' if v > 0 else '−' if v < 0 else ''}{abs(v):.0f} points"
+    lines = [f"{r['name']} ({r['level']} against {r['reference']}): {pts(r['raw'])} → {pts(r['fair'])}, "
+             f"{_verdict_words(r, main)}" for r in real]
+    hold = [r["name"].lower() for r in real if r["verdict"] in ("real", "partly")]
+    side = [r["name"].lower() for r in real if r["verdict"] == "side"]
+    title = "Real or side effect: " + "; ".join(x for x in (
+        (", ".join(hold) + (" hold up" if len(hold) > 1 else " holds up")) if hold else "",
+        (", ".join(side) + (" mostly come with " if len(side) > 1 else " mostly comes with ")
+         + (main if main and all(r.get("via_main") for r in real if r["verdict"] == "side") else "other columns"))
+        if side else "") if x)
+    return {"topic": "real", "title": title,
+            "text": "At first sight → among rows alike in everything else: " + "; ".join(lines) + ".",
+            "chart": {"type": "pairs", "title": f"Gap in {R['target_name'].lower()} rate, in points", "a": "At first sight",
+                      "b": "Among rows alike in everything else",
+                      "rows": [{"label": f"{r['name']}: {r['level']}", "a": abs(r["raw"]), "b": abs(r["fair"]) if r["fair"] * r["raw"] > 0 else 0.0,
+                                "a_shown": pts(r["raw"]), "b_shown": pts(r["fair"])} for r in real]}}
+
+
 def _segment(R, groups, row_labels, yv):
     """The two-column group with the most extra yes rows (rows x how far its rate is above the overall rate),
     kept only when its rate beats both of its parts alone by 5 points: monthly plan and fibre together, 55% left,
@@ -683,6 +770,10 @@ def _words(R):
                       "rows": [{"label": f"{a} and {b}", "value": seg["rate"], "shown": _pct(seg["rate"]), "n": seg["rows"]},
                                {"label": a, "value": seg["a_rate"], "shown": _pct(seg["a_rate"])},
                                {"label": b, "value": seg["b_rate"], "shown": _pct(seg["b_rate"])}]}})
+    real = R.get("real") or []
+    if len(real) >= 2:
+        F.append(_real_finding(R, real))
+        weak = []                                        # said here, line by line, instead of 'also linked'
     if weak:
         names = [g["name"].lower() for g in weak]
         def left(g):                                     # what is left like for like, when it is still clear

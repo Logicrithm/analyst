@@ -38,6 +38,11 @@ def _top(D, n=2):
 TIDY = "https://raw.githubusercontent.com/rfordatascience/tidytuesday/master/data/{}"
 
 
+def _real(R, column):
+    """The real-or-side-effect verdict for a column (outcome.py), or None."""
+    return next((r["verdict"] for r in R["outcome"].get("real") or [] if r["column"] == column), None)
+
+
 def _og(R, column):
     """An outcome group (outcome.py) by column."""
     return next((g for g in R["outcome"]["groups"] if g["column"] == column), None)
@@ -142,6 +147,10 @@ EXAM = {
             ("the worst combination is month-to-month with fibre: 2,128 customers, 55% left",
              lambda R: (R["outcome"].get("segment") or {}).get("rows") == 2128
              and {R["outcome"]["segment"]["a_group"], R["outcome"]["segment"]["b_group"]} == {"Month-to-month", "Fiber optic"}),
+            # step 3a: real or side effect, as the professional found (e-check 29 -> 7 points; contract real but smaller)
+            ("paying by e-check is mostly a side effect", lambda R: _real(R, "paymentmethod") == "side"),
+            ("tech support is mostly a side effect", lambda R: _real(R, "techsupport") == "side"),
+            ("contract is real, but smaller than it looks", lambda R: _real(R, "contract") in ("real", "partly")),
         ]},
     "hr_attrition": {
         "url": "https://raw.githubusercontent.com/IBM/employee-attrition-aif360/master/data/emp_attrition.csv",

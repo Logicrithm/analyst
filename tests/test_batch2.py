@@ -141,3 +141,14 @@ def test_the_report_explains_its_own_words():
     words = _glossary([{"items": [{"text": "At the same contract, fibre goes with +13 points (95% range +9 to +17)."}]}])
     names = [w["text"].split(":")[0] for w in words]
     assert names[:3] == ["Like for like", "95% range", "Points"] and "Running total" not in names
+
+
+def test_a_gap_is_real_partly_a_side_effect_or_flips():
+    from analyst.outcome import _verdict
+    assert _verdict(-40, -17, True) == "partly"          # two-year against monthly: real, but smaller
+    assert _verdict(-34, -26, True) == "real"
+    assert _verdict(-28, -6, True) == "side"             # e-check: it comes with the contract
+    assert _verdict(-27, -9, False) == "side"            # what is left is not clear
+    assert _verdict(-2.5, 4.7, True) == "flips"          # streaming TV: a small gap that turns round once alike
+    assert _verdict(-0.5, 4.7, True) == "real"           # nothing at first sight: only what is left counts
+    assert _verdict(-12, 5, True) == "flips"

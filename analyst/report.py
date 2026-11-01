@@ -831,12 +831,32 @@ def _review_answer(key):
     return fn
 
 
-def _review_found(key):
+MAIN_FINDINGS = 3                    # factors in the main part; the rest go to 'More findings', one click away
+
+
+def _main_finding(f, rank) -> bool:
+    return f["topic"] in ("overall", "real") or f["topic"].startswith("segment:") or rank < MAIN_FINDINGS
+
+
+def _ranked(findings):
+    """Each finding with its place among the plain factor findings (overall, combination and real are not counted)."""
+    k, out = 0, []
+    for i, f in enumerate(findings):
+        special = f["topic"] in ("overall", "real", "also") or f["topic"].startswith("segment:")
+        out.append((i, f, k if not special else -1))
+        k += 0 if special else 1
+    return out
+
+
+def _review_found(key, more=False):
     """Each finding once: the headline is already in the answer above, so here its meaning, then the exact numbers in
-    a smaller line. A finding past the answer's first ones keeps its headline."""
+    a smaller line. A finding past the answer's first ones keeps its headline. more: the findings past the main
+    ones, for 'More findings'."""
     def fn(R):
         out = []
-        for i, f in enumerate(R[key]["findings"]):
+        for i, f, rank in _ranked(R[key]["findings"]):
+            if key == "outcome" and _main_finding(f, rank) == more:
+                continue
             st = Statement(R, "finding")
             if i >= ANSWER_FINDINGS:
                 st.fact(key, f"findings.{i}.title", "text").say(". ")
@@ -886,6 +906,7 @@ def _review_limits(R) -> list[dict]:
 
 
 OUTCOME_SECTIONS = [("The answer", _review_answer("outcome")), ("What we found", _review_found("outcome")),
+                    ("More findings", _review_found("outcome", more=True)),
                     ("What we recommend", _review_actions("outcome")), ("Is the data fit to use", _review_data),
                     ("Limits and next steps", _review_limits), ("Fair comparisons", _fair),
                     ("What matters most", _what_matters), ("Can it be predicted", _model), ("Can you trust it", _trust),
@@ -896,7 +917,7 @@ TIME_SECTIONS = [("The answer", _review_answer("time")), ("What we found", _revi
 DESCRIBE_SECTIONS = [("The answer", _review_answer("describe")), ("What we found", _review_found("describe")),
                      ("Is the data fit to use", _review_data), ("Limits and next steps", _review_limits),
                      ("Other links in the data", _links), ("What was done to it", _done)]
-REVIEW_DETAILS = {"Words used in this report", "Fair comparisons", "What matters most", "Can it be predicted", "Can you trust it",
+REVIEW_DETAILS = {"More findings", "Words used in this report", "Fair comparisons", "What matters most", "Can it be predicted", "Can you trust it",
                   "Other links in the data", "What was done to it"}
 MODEL_SECTIONS = {"Can it be predicted", "Can you trust it"}      # only when a model was asked for
 
@@ -1139,7 +1160,7 @@ li.held,li.passed,li.open,li.note{color:var(--muted)}
 .verdict.bad{background:var(--bad-bg);color:var(--bad)}
 figure{margin:16px 0 8px;padding:14px 16px;border:1px solid var(--line);border-radius:10px}
 figcaption{font-size:14px;color:var(--muted);margin-bottom:8px}
-.bar{display:grid;grid-template-columns:minmax(0,190px) 1fr 76px;gap:10px;align-items:center;font-size:14px;margin:3px 0}
+.pair{display:grid;grid-template-columns:minmax(0,230px) 1fr 90px;gap:10px;align-items:center;font-size:14px;margin:6px 0}.track2{display:grid;gap:3px}.track2 .fill{height:8px;border-radius:4px;background:var(--accent)}.track2 .fill.raw{background:var(--muted);opacity:.45}.bar{display:grid;grid-template-columns:minmax(0,190px) 1fr 76px;gap:10px;align-items:center;font-size:14px;margin:3px 0}
 .bar span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bar span:last-child{text-align:right;font-variant-numeric:tabular-nums}
 .track{height:10px;border-radius:99px;background:var(--line)}.fill{height:100%;border-radius:99px;background:var(--accent)}
 .fill.muted{background:var(--accent-soft)}.gap{text-align:center;color:var(--muted);font-size:13px}
@@ -1182,10 +1203,25 @@ def _bars(rows, caption, muted_from=None) -> str:
     return f'<figure><figcaption>{_e(caption)}</figcaption>{"".join(out)}</figure>'
 
 
+def _pairs(c) -> str:
+    """Two bars per row on one scale: the gap at first sight (grey) and among rows alike (blue)."""
+    top = max([r["a"] for r in c["rows"]] + [r["b"] for r in c["rows"]] + [0.01])
+    rows = "".join(
+        f'<div class="pair"><span>{_e(r["label"])}</span><div class="track2">'
+        f'<div class="fill raw" style="width:{100 * r["a"] / top:.1f}%"></div>'
+        f'<div class="fill" style="width:{100 * r["b"] / top:.1f}%"></div></div>'
+        f'<span>{_e(r["a_shown"].replace(" points", ""))} → {_e(r["b_shown"].replace(" points", ""))}</span></div>'
+        for r in c["rows"])
+    legend = (f'<div class="legend"><span><i style="background:var(--muted)"></i>{_e(c["a"])}</span>'
+              f'<span><i style="background:var(--accent)"></i>{_e(c["b"])}</span></div>')
+    return f'<figure><figcaption>{_e(c["title"])}</figcaption>{legend}{rows}</figure>'
+
+
 def _explained_html(R) -> str:
     D = R.get("drivers") or {}
     rows = [(_readable(e["column"]), e["share"], FORMATS["pct"](e["share"])) for e in D.get("explained", [])[:8]]
-    return _bars(rows, f"How much of the ups and downs in {_readable(D.get('target', ''))} each column explains on its own")
+    return _bars(rows, f"How much of the ups and downs in {_readable(D.get('target', ''))} each column explains on its "
+                       "own, at first sight. Some of it only comes along with other columns: see 'Real or side effect' above")
 
 
 def _groups_html(R) -> str:
@@ -1343,6 +1379,9 @@ def _review_found_html(R) -> str:
         for g in O["groups"][:3]:
             out += _bars([(str(r["group"]), r["value"], show(r["value"])) for r in g["rows"]],
                          f"{what} by {g['name'].lower()}")
+        f = next((f for f in O["findings"] if f["topic"] == "real"), None)
+        if f:
+            out += _pairs(f["chart"])
     elif kind == "time":
         from .outcome import _fmt as tfmt
         for s_ in R["time"]["series"][:3]:
