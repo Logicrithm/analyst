@@ -410,13 +410,15 @@ def _data(R) -> list[dict]:
                                                                        "currencies can't be compared without exchange rates (")
                            .fact("screen", f"rules.{i}.rows", "count").say(" rows in other currencies left out).").done())
         if S.get("impossible", S["left_out"]) > 0:
+            one = S.get("impossible", S["left_out"]) == 1
             out.append(Statement(R, "caution").fact("screen", "impossible" if "impossible" in S else "left_out", "count")
-                       .say(" rows were left out of the analysis because a value in them cannot be right (they stay in "
-                            "the cleaned files):").done())
+                       .say((" row was" if one else " rows were") + " left out of the analysis because a value in "
+                            + ("it" if one else "them") + " cannot be right (" + ("it stays" if one else "they stay")
+                            + " in the cleaned files):").done())
             for i, r in enumerate(S["rules"]):
                 if not r["rows"] or r["kind"] == "currency":
                     continue
-                st = Statement(R, "detail").fact("screen", f"rules.{i}.rows", "count").say(" rows with ") \
+                st = Statement(R, "detail").fact("screen", f"rules.{i}.rows", "count").say(" row with " if r["rows"] == 1 else " rows with ") \
                     .fact("screen", f"rules.{i}.why", "text")
                 if r.get("examples"):
                     st.say(", such as ")
