@@ -133,6 +133,15 @@ EXAM = {
             ("the first thing to look at is month-to-month customers",
              lambda R: "Month-to-month" in R["outcome"]["actions"][0]["title"]),
             ("the 11 blank total charges are read as empty, not text", lambda R: R["outcome"]["known"] == 7043),
+            # step 2, from a professional analyst's report on the same file (numbers checked by hand)
+            ("1,655 of the 1,869 who left (89%) were on month-to-month",
+             lambda R: ((_og(R, "contract") or {}).get("impact") or {}).get("yes") == 1655),
+            ("those who left had monthly charges of 1,39,131 (31% of all)",
+             lambda R: (R["outcome"].get("value") or {}).get("column") == "monthlycharges"
+             and round(R["outcome"]["value"]["yes"]) == 139131),
+            ("the worst combination is month-to-month with fibre: 2,128 customers, 55% left",
+             lambda R: (R["outcome"].get("segment") or {}).get("rows") == 2128
+             and {R["outcome"]["segment"]["a_group"], R["outcome"]["segment"]["b_group"]} == {"Month-to-month", "Fiber optic"}),
         ]},
     "hr_attrition": {
         "url": "https://raw.githubusercontent.com/IBM/employee-attrition-aif360/master/data/emp_attrition.csv",
@@ -140,6 +149,9 @@ EXAM = {
         "facts": [
             ("16.1% of employees left", lambda R: abs(R["outcome"]["overall"] - 0.161) < 0.002),
             ("overtime: about 31% left against 10%", lambda R: abs(_ov(R, "overtime", "yes") - 0.305) < 0.01),
+            ("a numeric job level is never written as 'yes'",
+             lambda R: all((g.get("mostly") or {}).get("level") not in ("yes", "no") or g["mostly"]["column"] != "joblevel"
+                           for g in R["outcome"]["groups"])),
             ("columns with one value (EmployeeCount, Over18, StandardHours) are noticed as saying nothing",
              lambda R: {"employeecount", "over18", "standardhours"} <= {r["column"] for r in R["drivers"]["redundant"] if r.get("constant")}),
             ("no column is wrongly 'said by' another just because it barely varies",

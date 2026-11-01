@@ -33,7 +33,7 @@ NUM = r"(?<![\d,.])(\d[\d,]*(?:\.\d+)?)"
 ROWS = re.compile(r"(?:for|when|where|of)\s+([^():;,]{1,40}?)\s*\(" + NUM + r" rows\)")
 LABELLED = re.compile(r"(?:^|[.;]\s)([^.:;()]{1,40}):[^()]{0,60}\((?:typical\s+)?" + NUM + r"%?,\s*" + NUM + r" rows\)")
 RATE_FOR = re.compile(NUM + r"%\s+(?:for|when|where)\s+([^,;()]{1,40}?)(?=\s*(?:\(|,|;|\.|$| vs| against))")
-OVERALL = re.compile(NUM + r"%\s+overall|(?:rate|share)(?: is)?:?\s+" + NUM + r"%\.", re.I)
+OVERALL = re.compile(NUM + r"%\s+overall|^[^.:]*\b(?:rate|share)(?: is)?:\s+" + NUM + r"%\.", re.I | re.M)
 
 
 def _key(g: str, column: str = "") -> str:

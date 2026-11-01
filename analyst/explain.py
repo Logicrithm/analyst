@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import re
 
+from .numfmt import indian
+
 CODES = {  # well-known codes, by what the column holds
     "sex": {"m": "men", "f": "women", "male": "men", "female": "women"},
     "gender": {"m": "men", "f": "women", "male": "men", "female": "women", "non-binary": "non-binary people"},
@@ -30,13 +32,21 @@ def plain_value(column: str, v) -> str:
     return s
 
 
+def _of10(share: float) -> str:
+    """'About 4 of every 10' — or 'Almost all' from 95%, never 'about 10 of every 10'."""
+    return "Almost all" if share >= 0.95 else f"{_about(share).capitalize()} of every 10"
+
+
 def _about(share: float) -> str:
     n = round(share * 10)
     return "almost none" if n == 0 and share < 0.05 else "about 1" if n == 0 else f"about {n}"
 
 
-def _where(name: str, column: str, value) -> str:
+def _where(name: str, column: str, value, number=False) -> str:
+    """number: the group is a count or a band of a number column, so 0 is zero, never 'no'."""
     v = str(value).strip()
+    if number:
+        return f"where {name.lower()} is {v}"
     if v.lower() in YES:
         return f"where {name.lower()} is yes"
     if v.lower() in NO:
@@ -93,12 +103,32 @@ def _outcome_meanings(O) -> None:
                             + (f"are marked {t}. " if str(O["yes"]).lower() in YES else f"have {t} = {O['yes']}. ") +
                             "The findings below show where that is much higher or lower.")
             f["text"] = re.sub(r"\s*The findings below show\s+which groups are far above or below this\.", "", f["text"])
+            V = O.get("value")
+            if V and V.get("share") is not None:
+                f["meaning"] = f["meaning"].replace(" The findings below", f" Together they make up {_about(V['share'])} "
+                                                    f"in 10 of all {V['name'].lower()}. The findings below")
         elif g and O["kind"] == "rate" and g["kind"] in ("category", "number"):
             hi, lo = g["high"], g["low"]
             what = f"are marked {t}" if str(O["yes"]).lower() in YES else f"have {t} = {O['yes']}"
-            f["meaning"] = (f"{_about(hi['value']).capitalize()} of every 10 cases {_where(g['name'], g['column'], hi['group'])} "
-                            f"{what}, against {_about(lo['value'])} in 10 {_where(g['name'], g['column'], lo['group'])}."
-                            + fair(g) + _mostly_plain(g))
+            imp = g.get("impact")
+            label = (f"{g['name'].lower()} {hi['group']}" if g["kind"] == "number" or str(hi["group"]).lower() in YES | NO
+                     else plain_value(g["column"], hi["group"]))
+            held = (f" {label[:1].upper() + label[1:]} cases are {_about(imp['share'])} in 10 of all cases marked {t}."
+                    if imp and imp["yes"] and str(O["yes"]).lower() in YES else "")      # the exact count: in the numbers
+            num = g["kind"] == "number"
+            f["meaning"] = (f"{_of10(hi['value'])} cases {_where(g['name'], g['column'], hi['group'], num)} "
+                            f"{what}, against {_about(lo['value'])} in 10 {_where(g['name'], g['column'], lo['group'], num)}."
+                            + held + fair(g) + _mostly_plain(g))
+        elif f["topic"].startswith("segment:") and O.get("segment"):
+            sg = O["segment"]
+            what = f"are marked {t}" if str(O["yes"]).lower() in YES else f"have {t} = {O['yes']}"
+            a, b = _about(sg["a_rate"]), _about(sg["b_rate"])
+            alone = f"{a} in 10 for each" if a == b else f"{a} and {b.replace('about ', '')} in 10"
+            held = sg["yes"] / O["count"]
+            f["meaning"] = (f"Where both are true, {_of10(sg['rate']).lower()} cases {what}: more than for either one "
+                            f"on its own ({alone}). "
+                            + (f"This is the group to look at first: it holds {_about(held)} in 10 of all of them."
+                               if held >= 0.3 and O.get("tone") == "bad" else f"It holds {_about(held)} in 10 of them."))
         elif g and O["kind"] == "value" and g["kind"] in ("category", "number") and lo_ok(g):
             hi, lo = g["high"], g["low"]
             ratio = hi["value"] / lo["value"]
