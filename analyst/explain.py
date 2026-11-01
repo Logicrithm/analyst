@@ -123,6 +123,12 @@ def _outcome_meanings(O) -> None:
     what = did or (f"are marked {t}" if yes_words else f"have {t} = {O.get('yes')}")
     who_all = f"{noun} who {did}" if did else (f"{noun} marked {t}" if yes_words else f"{noun} with {t} = {O.get('yes')}")
     def fair(g):
+        if g.get("evidence") and O.get("kind") == "rate":
+            # the evidence line says it with numbers; the meaning doesn't say it again in words
+            sentence = (g.get("fair") or ("", ""))[1]
+            if sentence:
+                f["text"] = f["text"].replace(" " + sentence[:1].upper() + sentence[1:] + ".", "")
+            return ""
         out = _fair_plain(g, main, first=not said, noun=noun)
         if out:
             said.append(g["column"])
@@ -183,28 +189,87 @@ def _outcome_meanings(O) -> None:
 
 
 def _real_plain(real, main, t, noun="cases") -> str:
-    """Some gaps are real; others only come along with something else. One sentence per verdict, round numbers."""
-    out = ["Some of these gaps are real; others only come along with something else."]
+    """Which links stay when the other columns are held equal, and which mostly come along with something else.
+    A link that holds like for like is still a link, not proof of cause."""
+    out = [f"Some gaps stay when {noun} are compared like for like (alike in everything else); others mostly come "
+           "along with something else."]
     names = lambda rs: ", ".join(r["name"].lower() for r in rs)
     real_ = [r for r in real if r["verdict"] == "real"]
     part = [r for r in real if r["verdict"] == "partly"]
     side = [r for r in real if r["verdict"] == "side"]
     if real_:
-        out.append(f"Real, and about as big as it looks: {names(real_)}.")
+        out.append(f"Holds like for like, about as big as it looks: {names(real_)}.")
     if part:
         r = part[0]
-        out.append(f"Real, but smaller than it looks: {names(part)} (for {r['name'].lower()}, about "
-                   f"{round(abs(r['raw']))} points at first sight, about {round(abs(r['fair']))} among {noun} alike in "
-                   "everything else).")
+        out.append(f"Holds like for like, but smaller than it looks: {names(part)} (for {r['name'].lower()}, about "
+                   f"{round(abs(r['raw']))} points at first sight, about {round(abs(r['fair']))} like for like).")
     if side:
         with_ = main if main and all(r.get("via_main") for r in side) else "other things in the file"
         left = max(round(abs(r["fair"])) for r in side)
-        out.append(f"Mostly a side effect: {names(side)}. Among {noun} alike in everything else, at most {left} points "
-                   f"are left; they mostly come with {with_}.")
+        out.append(f"Mostly explained by {with_}: {names(side)}. Like for like, less than a quarter of each gap is "
+                   f"left (at most {left} points).")
     flips = [r for r in real if r["verdict"] == "flips"]
     if flips:
-        out.append(f"Points the other way once cases are alike: {names(flips)}. The first-sight gap misleads.")
+        out.append(f"Turns the other way like for like: {names(flips)}. The first-sight gap misleads.")
     return " ".join(out)
+
+
+def _outcome_summary(O) -> list[str]:
+    """The answer first, in three or four sentences: what happened and what it is worth; who it is about; which
+    links hold like for like; the best scenario. Only numbers the review already has."""
+    from .outcome import _fmt, _pct
+    if O.get("kind") != "rate":
+        return []
+    t = O["target_name"].lower()
+    noun, did = O.get("noun") or "cases", O.get("did")
+    yes_words = str(O.get("yes", "")).lower() in YES
+    happened = did or (f"are marked {t}" if yes_words else f"have {t} = {O.get('yes')}")
+    out = [f"{indian(O['count'])} of {indian(O['known'])} {noun} {happened} ({_pct(O['overall'])})."]
+    V = O.get("value")
+    if V and V.get("share") is not None:
+        out[0] += (f" Together they have {V['name'].lower()} of {_fmt(V['yes'], V['unit'])}, "
+                   f"{_pct(V['share'])} of the total.")
+    sg = O.get("segment")
+    if sg and sg["yes"] >= 0.3 * O["count"]:
+        who = f"{noun} with {sg['a_name'].lower()} {sg['a_group']} and {sg['b_name'].lower()} {sg['b_group']}"
+        out.append(f"Most of them are {who}: {indian(sg['rows'])} {noun}, of whom {_pct(sg['rate'])} {happened}. "
+                   f"That one group holds {_pct(sg['yes'] / O['count'])} of them.")
+    else:
+        g = next((g for g in O.get("groups", []) if g.get("impact")), None)
+        if g:
+            who = _who(O, g, g["high"]["group"])
+            out.append(f"{who[:1].upper() + who[1:]} stand out: {_pct(g['high']['value'])} {happened}, and "
+                       f"they are {_pct(g['impact']['share'])} of all of them.")
+    real = O.get("real") or []
+    hold = [r["name"].lower() for r in real if r["verdict"] in ("real", "partly")]
+    side = [r["name"].lower() for r in real if r["verdict"] == "side"]
+    if hold or side:
+        main = O.get("main_name")
+        with_ = main if main and all(r.get("via_main") for r in real if r["verdict"] == "side") else "other columns"
+        out.append(" ".join(x for x in (
+            (f"Compared like for like, {', '.join(hold)} {'stay' if len(hold) > 1 else 'stays'} linked to it."
+             if hold else ""),
+            (f"{', '.join(side)[:1].upper() + ', '.join(side)[1:]} mostly "
+             f"{'come' if len(side) > 1 else 'comes'} along with {with_}." if side else ""))
+            if x))
+    W = sorted(O.get("whatif") or [], key=lambda w: -w["low"])
+    good = [w for w in W if w.get("value_moved", 0) + w.get("value_high", 0) >= 0]
+    bad = [w for w in W if w not in good]
+    if good:
+        w = good[0]
+        fewer = "fewer" if O.get("tone") == "bad" else "more"
+        flag = {str(w["from"]).lower(), str(w["to"]).lower()} == {"yes", "no"}
+        name = w["name"].lower()
+        move = ((f"{noun} with {name} no longer had it" if str(w["from"]).lower() == "yes" else
+                 f"{noun} without {name} had it") if flag else f"{noun} with {name} {w['from']} moved to {w['to']}")
+        out.append(f"Best scenario: if 1 in 5 {move}, about "
+                   f"{indian(round(w['low']))} to {indian(round(w['high']))} {fewer} would "
+                   f"{'have ' + did if did else 'be marked ' + t if yes_words else 'have ' + t + ' = ' + str(O.get('yes'))}."
+                   + (f" Moving {w2['name'].lower()} from {w2['from']} to {w2['to']} would lose money."
+                      if (w2 := (bad[0] if bad else None)) else ""))
+    elif bad:
+        out.append(f"Moving {bad[0]['name'].lower()} from {bad[0]['from']} to {bad[0]['to']} would keep some, but lose money.")
+    return out
 
 
 def lo_ok(g) -> bool:
@@ -219,6 +284,7 @@ def explain(pick: dict, goal: str | None = None) -> dict:
         return pick
     if kind == "outcome":
         _outcome_meanings(body)
+        body["summary"] = _outcome_summary(body)
     elif kind == "time":
         _time_meanings(body)
     elif kind == "describe":

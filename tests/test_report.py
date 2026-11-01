@@ -59,7 +59,7 @@ def test_every_caution_about_the_model_is_in_its_section(weak, noise):
         flagged = [c["title"] for c in rep.records["review"]["checks"] if c["level"] in ("caution", "problem")]
         trust = " ".join(it["text"] for it in _items(rep, "Can you trust it"))
         assert flagged and all(t in trust for t in flagged)
-        assert rep.sections[0]["title"] == "The answer" and rep.verdict is None
+        assert rep.sections[0]["title"] == "Summary" and rep.verdict is None
 
 
 def test_no_cause_words_in_claims_outside_an_experiment(weak, noise):
@@ -128,10 +128,10 @@ def test_a_column_that_gives_the_answer_away_is_not_the_answer(tmp_path):
                                                      "analysis_type": "predictive", "pii": "keep"})
     leaks = rp._leaks(rep.records)                       # Part 4 leaves out one of the pair that multiplies to it
     assert leaks and leaks <= {"area", "price_per_sqft"}
-    answer = [it for it in _items(rep, "The answer") if it["kind"] == "finding"]
+    answer = [it for it in _items(rep, "Summary") if it["kind"] in ("finding", "summary")]
     assert not [it for it in answer for col in leaks if col.replace("_", " ") in it["text"].lower()]
     assert rp.untraced(rep) == []
-    said = " ".join(it["text"] for it in _items(rep, "What we recommend"))    # said once, where the reader acts
+    said = " ".join(it["text"] for it in _items(rep, "What to do"))           # said once, where the reader acts
     assert "give the answer away" in said
 
 
