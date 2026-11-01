@@ -120,7 +120,14 @@ function actionItem(a) {
     li.classList.toggle("done", e.target.checked);
     try { localStorage.setItem(key, e.target.checked ? "1" : "0"); } catch (err) { /* ignore */ }
   } });
-  fill(li, el("label", { class: "ins-act" }, box, el("span", {}, el("b", { text: a.title }), el("span", { class: "muted", text: " " + a.text }))));
+  // an action on something the person can't change (age, region) is no action: one click takes it out
+  const cant = a.lever ? el("button", { class: "btn secondary small", style: "margin-left:36px", text: "We can't change this", onclick: () => {
+    const q = ((S.data && S.data.questions) || []).find((x) => x.id === "cant_change");
+    const now = ("cant_change" in S.answers ? S.answers.cant_change : (q ? q.answer : "")) || "";
+    setAnswer("cant_change", now ? `${now}, ${a.lever}` : a.lever);
+    applyAnswers(["cant_change"]);
+  } }) : null;
+  fill(li, el("label", { class: "ins-act" }, box, el("span", {}, el("b", { text: a.title }), el("span", { class: "muted", text: " " + a.text }))), cant);
   return li;
 }
 

@@ -1447,6 +1447,7 @@ function plainQuestion(x) {
     return `In your own words, what does it mean when “${t ? words(t[1]) : "the outcome"}” is yes? (optional)`;
   }
   if (x.id === "codebook") return "Do you have a description of the columns? (optional)";
+  if (x.id === "cant_change") return "Which columns are things you can't change (who people are, where, when)?";
   if (x.id === "population") return "Is this every record there is, or only part of them?";
   if (x.id === "sheet") return "Which sheet should be analysed?";
   if (x.id === "grain") {
@@ -1485,6 +1486,7 @@ function plainWhy(x) {
   if (x.id === "analysis_type") return "My suggestion comes from the words in your goal.";
   if (x.id === "goal") return "Your question decides which findings come first.";
   if (x.id === "outcome_means") return "For example “the customer left”. The report then says “customers who left” instead of naming a column.";
+  if (x.id === "cant_change") return "Actions are suggested only for the other columns. The first guess comes from the names (age, gender, region…); add or remove names, separated by commas.";
   if (x.id === "codebook") return "Paste the data dictionary, or write one column per line, like “tenure: months the customer stayed”. Units, currencies and codes come only from what you write here or from the column names, never from a guess.";
   if (x.id === "population") return "If it's only part, the results describe that part; they may not hold for everyone.";
   if (x.id === "duplicates") return /except/.test(x.question || "") ? "Every column matches except the row number, so these are most likely the same record saved twice. Look at the examples below."
@@ -1498,7 +1500,7 @@ function plainWhy(x) {
   if (x.id.startsWith("missing:")) return "Some files write “?” or “-” where nothing was known. Saying yes treats those as empty instead of as real values.";
   return cap(x.why);
 }
-const ADVANCED_Q = ["analysis_type", "grain", "codebook"];
+const ADVANCED_Q = ["analysis_type", "grain", "codebook", "cant_change"];
 // Real rows from the file for the questions that need them.
 function questionExamples(x) {
   const d = S.data;

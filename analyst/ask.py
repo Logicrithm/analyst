@@ -153,6 +153,9 @@ def from_answers(saved: dict):
 
 
 OPTIONAL = {"outcome_means", "codebook"}     # questions that are fine to leave empty
+FIXED = re.compile(r"gender|\bsex\b|^sex|age\b|^age|senior|dependents|partner|married|marital|race|ethnic|citizen|"
+                   r"nationality|country|birth|year|season|date|month|weekday|region|state|city|island|species|"
+                   r"tenure|years?_?at|years?_?in|experience|education|who|adult", re.I)
 
 
 def interview(res, cols, info, ask) -> Answers:
@@ -234,6 +237,13 @@ def interview(res, cols, info, ask) -> Answers:
             "outcome_means", f"In plain words, what does it mean when '{out.target}' is yes (or its main answer)? "
                              "For example: the customer left. Leave it empty to skip.",
             "the report can then say what happened, in your words, instead of naming a column", default=""))
+    if out.target:
+        fixed = [c.name for c in cols if c.name != out.target and FIXED.search(c.name)]
+        out.followups["cant_change"] = put(Question(
+            "cant_change", "Which columns describe things you can't change (who people are, where, when)? The report "
+                     "suggests actions only for the others. Separate them with commas.",
+            "an action on gender or age is no action; this is a first guess from the column names",
+            default=", ".join(fixed)))
     out.followups["codebook"] = put(Question(
         "codebook", "Optional: paste the data dictionary, or write what columns mean and their units, one per line "
                     "(for example: tenure: months the customer stayed; MonthlyCharges: in dollars).",

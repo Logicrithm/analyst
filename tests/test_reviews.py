@@ -35,7 +35,8 @@ def test_a_churn_list_gives_rates_by_group_and_where_to_start(tmp_path):
     assert pick["kind"] == "outcome" and O["kind"] == "rate" and abs(O["overall"] - (df.churn == "Yes").mean()) < 1e-9
     g = next(g for g in O["groups"] if g["column"] == "contract")
     assert g["high"]["group"] == "Monthly" and g["high"]["value"] > 0.3 > 0.1 > g["low"]["value"]
-    assert O["actions"][0]["title"].startswith("Start with contract = Monthly")
+    a = O["actions"][0]                                  # a what-if on the contract, from monthly to yearly
+    assert a.get("lever") == "contract" and "from Monthly to Yearly" in a["title"]
     assert "colour" not in [g["column"] for g in O["groups"][:2]]          # noise is not a finding
 
 
