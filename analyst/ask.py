@@ -152,6 +152,9 @@ def from_answers(saved: dict):
     return ask
 
 
+OPTIONAL = {"outcome_means", "codebook"}     # questions that are fine to leave empty
+
+
 def interview(res, cols, info, ask) -> Answers:
     out = Answers()
     flags = set(res.flags) | info.flags | set().union(*(c.flags for c in cols)) if cols else set(res.flags)
@@ -167,7 +170,7 @@ def interview(res, cols, info, ask) -> Answers:
             answer = q.default
         out.asked.append({"id": q.id, "question": q.text, "why": q.why, "options": q.options,
                           "answer": answer, "confirmed": confirmed, "reply": given})
-        if not confirmed:
+        if not confirmed and q.id not in OPTIONAL:      # left empty on purpose: nothing open about it
             out.not_confirmed.append(q.id)
         return answer
 
@@ -223,6 +226,19 @@ def interview(res, cols, info, ask) -> Answers:
                          f"what explains it: {listed}. Leave them out?",
                 "a column filled in after the outcome gives the answer away and hides what really matters",
                 options=["yes", "no"], default="yes"))
+
+    # 3c. What the outcome means in words ('the customer left'), and what the columns mean: both optional, both
+    # only from the person. The report then says 'customers who left' instead of 'cases marked churn'.
+    if out.target:
+        out.followups["outcome_means"] = put(Question(
+            "outcome_means", f"In plain words, what does it mean when '{out.target}' is yes (or its main answer)? "
+                             "For example: the customer left. Leave it empty to skip.",
+            "the report can then say what happened, in your words, instead of naming a column", default=""))
+    out.followups["codebook"] = put(Question(
+        "codebook", "Optional: paste the data dictionary, or write what columns mean and their units, one per line "
+                    "(for example: tenure: months the customer stayed; MonthlyCharges: in dollars).",
+        "units, currencies and codes are taken only from you or from the headers themselves, never guessed",
+        default=""))
 
     # 4. What one row is.
     out.grain_confirmed = put(Question(

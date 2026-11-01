@@ -226,3 +226,67 @@ def trusted(m: dict) -> dict:
     return {"columns": {c: v for c, v in m.get("columns", {}).items() if v.get("by") in TRUSTED},
             "codes": {c: {k: v for k, v in codes.items() if v.get("by") in TRUSTED}
                       for c, codes in m.get("codes", {}).items()}}
+
+
+# ---------------------------------------------------------------- what the person said, for the report
+
+UNIT_WORDS = [(r"\bmonths?\b", "months"), (r"\byears?\b", "years"), (r"\bweeks?\b", "weeks"), (r"\bdays?\b", "days"),
+              (r"\bhours?\b", "hours"), (r"\bminutes?\b", "minutes"), (r"\bkilograms?\b|\bkg\b", "kg"),
+              (r"\bkilomet(?:er|re)s?\b|\bkm\b", "km"), (r"\bpercent\b|%", "%")]
+CURRENCY_WORDS = [(r"\$|\bdollars?\b|\busd\b", "USD"), (r"₹|\brupees?\b|\binr\b|\brs\.?\b", "INR"),
+                  (r"€|\beuros?\b|\beur\b", "EUR"), (r"£|\bgbp\b|\bsterling\b", "GBP")]
+
+
+def said(cleaned, text: str | None) -> dict:
+    """The person's own words about the columns (a pasted data dictionary, or 'tenure: months; charges: in dollars')
+    as units, currencies and code meanings by clean column name. Only what they wrote; nothing guessed."""
+    out = {"units": {}, "currency": {}, "codes": {}, "names": {}}
+    if not text or not str(text).strip():
+        return out
+    lines = "\n".join(re.split(r"\s*;\s*(?=[^;=]{1,40}:)", str(text)))      # 'a: x; b: y' -> one per line
+    book = read_codebook(lines, cleaned.names or {})
+    for col, v in book["columns"].items():
+        words = v["name"]
+        out["names"][col] = words
+        for pat, code in CURRENCY_WORDS:
+            if re.search(pat, words, re.I):
+                out["currency"][col] = code
+                break
+        else:
+            for pat, unit in UNIT_WORDS:
+                if re.search(pat, words, re.I):
+                    out["units"][col] = unit
+                    break
+    for col, codes in book["codes"].items():
+        out["codes"][col] = {k: v["meaning"] for k, v in codes.items()}
+    return out
+
+
+def noun_of(grain: str | None) -> str | None:
+    """'one row per customer' -> 'customers'; None when a row is not one thing."""
+    m = re.fullmatch(r"one row per ([a-z]+)", str(grain or "").strip().lower())
+    if not m or m.group(1) in ("row", "event", "id"):
+        return None
+    w = m.group(1)
+    return w[:-1] + "ies" if w.endswith("y") and w[-2:-1] not in "aeiou" else w + ("es" if w.endswith(("s", "x", "ch", "sh")) else "s")
+
+
+SUBJECTS = {"they", "it", "he", "she", "customer", "customers", "employee", "employees", "person", "people", "passenger",
+            "passengers", "member", "members", "user", "users", "client", "clients", "booking", "bookings", "patient",
+            "patients", "student", "students", "climber", "climbers", "account", "accounts", "order", "orders"}
+
+
+def did_of(text: str | None, noun: str | None = None) -> str | None:
+    """'the customer left' -> 'left': the words after the subject, to write 'customers who left'. None when the
+    sentence can't be cut cleanly (then the report keeps the column's own name)."""
+    words = re.findall(r"[\w'-]+", str(text or "").lower())
+    if not words:
+        return None
+    if words[0] in ("the", "a", "an"):
+        words = words[1:]
+    subjects = SUBJECTS | ({noun, noun.rstrip("s")} if noun else set())
+    if words and words[0] in subjects:
+        words = words[1:]
+    if words and words[0] in ("has", "have", "had", "was", "were", "is", "are", "did") and len(words) > 1:
+        pass
+    return " ".join(words) if words else None

@@ -136,6 +136,9 @@ def build_record(path, sheet: str | None = None, ask=None) -> dict:
     return build_record_and_table(path, sheet, ask)[0]
 
 
+from .ask import OPTIONAL
+
+
 def build_record_and_table(path, sheet: str | None = None, ask=None, understand=None):
     """The record and the reader's result it was made from, so a caller doesn't read the file twice.
     understand: how to read and size up the file (the Studio passes one that remembers files it has read)."""
@@ -183,7 +186,7 @@ def build_record_and_table(path, sheet: str | None = None, ask=None, understand=
         "person": answers.to_dict(),
         "warnings": [{"flag": f, "where": w} for f, w in sorted(flags_where)],
         "open_questions": [{"id": a["id"], "question": a["question"], "kept": a["answer"]}
-                           for a in answers.asked if not a["confirmed"]],
+                           for a in answers.asked if not a["confirmed"] and a["id"] not in OPTIONAL],
     }
     record = _plain(record)
     _apply_person(record)

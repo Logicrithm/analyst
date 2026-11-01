@@ -30,8 +30,8 @@ JARGON = re.compile(r"cram[eé]r|false discovery|p-value|\bAUC\b|standard deviat
                     r"95% (?:range|interval)|coefficient|regression|statistically|significan|\bR²|\bR2\b|"
                     r"correlat|variance|logistic|marginal effect", re.I)
 NUM = r"(?<![\d,.])(\d[\d,]*(?:\.\d+)?)"
-ROWS = re.compile(r"(?:for|when|where|of)\s+([^():;,]{1,40}?)\s*\(" + NUM + r" rows\)")
-LABELLED = re.compile(r"(?:^|[.;]\s)([^.:;()]{1,40}):[^()]{0,60}\((?:typical\s+)?" + NUM + r"%?,\s*" + NUM + r" rows\)")
+ROWS = re.compile(r"(?:for|when|where|of)\s+([^():;,]{1,40}?)\s*\(" + NUM + r" [a-z]+\)")
+LABELLED = re.compile(r"(?:^|[.;]\s)([^.:;()]{1,40}):[^()]{0,60}\((?:typical\s+)?" + NUM + r"%?,\s*" + NUM + r" [a-z]+\)")
 RATE_FOR = re.compile(NUM + r"%\s+(?:for|when|where)\s+([^,;()]{1,40}?)(?=\s*(?:\(|,|;|\.|$| vs| against))")
 OVERALL = re.compile(NUM + r"%\s+overall|^[^.:]*\b(?:rate|share)(?: is)?:\s+" + NUM + r"%\.", re.I | re.M)
 
