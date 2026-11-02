@@ -133,7 +133,7 @@ def test_feedback_is_saved_listed_and_deleted():
 
 
 READ = ROOT / "testdata" / "files"
-LATER = {"goal", "analysis_type", "target", "grain", "population", "last_period", "leakage", "gaps", "after", "outcome_means", "codebook", "cant_change"}
+LATER = {"goal", "analysis_type", "target", "grain", "population", "last_period", "leakage", "gaps", "after", "outcome_means", "codebook", "cant_change", "after_cols"}
 
 
 def test_every_question_has_a_deliberate_effect():

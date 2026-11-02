@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 
-TECHNICAL = {"How this was worked out", "More findings", "Fair comparisons", "What matters most", "Other links in the data", "What was done to it",
+TECHNICAL = {"How to test each action", "The exact numbers", "How this was worked out", "More findings", "Fair comparisons", "What matters most", "Other links in the data", "What was done to it",
              "Words used in this report", "How well it predicts", "Technical details"}
 JARGON = re.compile(r"cram[eé]r|false discovery|p-value|\bAUC\b|standard deviation|confidence interval|"
                     r"95% (?:range|interval)|coefficient|regression|statistically|significan|\bR²|\bR2\b|"
@@ -108,6 +108,7 @@ def check(rep) -> dict:
         summary = " ".join(it["text"] for s in rep.sections if s["title"] == "Summary" for it in s["items"]
                            if it["kind"] == "summary")
         rest = " ".join(it["text"] for s in rep.sections if s["title"] != "Summary" for it in s["items"])
+        rest += " ".join(f"{w.get('value_low', '')} {w.get('value_high', '')}" for w in rep.records["outcome"].get("whatif") or [])
         rest += " ".join(f["title"] + " " + f["text"] for f in rep.records["outcome"].get("findings", [])
                          if f["topic"] == "overall")
         missing = nums(summary) - nums(rest) - {"1", "5"}
@@ -117,7 +118,8 @@ def check(rep) -> dict:
             for it in s["items"]:
                 if it["kind"] == "evidence" and not re.search(r" against | comparing ", it["text"]):
                     out["evidence"].append(f"says how strong without naming what it compares: {it['text'][:80]}")
-    for m in re.finditer(r"real reasons?|loses money|lose money|\bcauses?\b(?! the other)", body_text, re.I):
+    for m in re.finditer(r"real reasons?|loses money|lose money|\b(?:causes|caused|is the cause)\b(?! the other)",
+                         body_text, re.I):
         if not re.search(r"not proof of cause|cause\b.{0,3}$", body_text[max(0, m.start() - 20):m.end() + 2]):
             out["overclaim"].append(f"'{m.group(0)}' in: {body_text[max(0, m.start() - 60):m.end() + 30]}")
     words = len(body_text.split())

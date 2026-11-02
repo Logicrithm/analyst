@@ -632,7 +632,15 @@ function reviewInsights(I) {
         el("div", { class: "ins-meaning-h", text: "What this means" }),
         el("p", { text: f.meaning })) : null,
       el("div", { class: "ins-visual" }, f.chart ? drawChart(f.chart) : null),
-      el("p", { class: "ins-text" + (f.meaning ? " small-print" : ""), text: (f.meaning ? "The numbers: " : "") + f.text }));
+      el("p", { class: "ins-text" + (f.meaning ? " small-print" : ""), text: (f.meaning ? "The numbers: " : "") + f.text }),
+      // a column filled in only after the outcome gives the answer away; the data can't always tell, the person can
+      I.kind === "outcome" && (I.outcome.groups || []).some((g) => g.column === f.topic) ?
+        el("button", { class: "btn secondary small", text: "This is known only after the outcome", onclick: () => {
+          const q = ((S.data && S.data.questions) || []).find((x) => x.id === "after_cols");
+          const now = ("after_cols" in S.answers ? S.answers.after_cols : (q ? q.answer : "")) || "";
+          setAnswer("after_cols", now ? `${now}, ${f.topic}` : f.topic);
+          applyAnswers(["after_cols"]);
+        } }) : null);
   };
   F.forEach((f) => rail.append(el("button", { class: "ins-pick", role: "tab", "data-topic": f.topic, onclick: () => { st.topic = f.topic; drawStage(); } },
     el("span", { class: "ins-pick-ic" }, insIcon(topicIcon(f.topic), 16)),

@@ -335,6 +335,10 @@ def outcome_review(f, D: dict | None) -> dict | None:
                             re.split(r"[,;\n]", str(fu.get("cant_change") or ""))) if c}
         R["whatif"] = _whatif(R, D, groups, row_labels, y, cant, frame)
         _evidence(R, D, groups)
+        _importance(R, groups)
+        for w in R["whatif"]:
+            w["plan"] = _test_plan(R, w)
+        R["unknown"] = _unknown(R, frame, rec, D)
         R["cant_change_said"] = bool((asked.get("cant_change") or {}).get("confirmed"))
     R["findings"], R["actions"] = _words(R)
     for p in f.plan:                                     # free text: the words that go with a higher or lower outcome
@@ -573,6 +577,10 @@ def _via_main(frame, yv, col, e, main) -> bool:
         (w is not None and abs(w) < 0.1 * abs(e.get("raw") or 0))
 
 
+def _num_word(v: float) -> str:
+    return indian(v) if float(v).is_integer() or abs(v) >= 100 else f"{v:.3g}"
+
+
 def _verdict(raw: float, fair: float, clear: bool) -> str:
     """How much of a first-sight gap is left among rows alike in everything else."""
     if raw is None or abs(raw) < 1:
@@ -594,13 +602,17 @@ def _within(frame, yv, col, level, ref, main) -> float | None:
     m = rel.labels(frame[main]).astype("string").fillna("(empty)").to_numpy(dtype=object)
     ok = ~np.isnan(yv)
     num = den = 0.0
+    strata = []
     for k in pd.unique(m[ok]):
         inside = ok & (m == k)
         x, z = inside & (a == str(level)), inside & (a == str(ref))
         if x.sum() >= 10 and z.sum() >= 10:
             w = min(x.sum(), z.sum())
-            num += w * (yv[x].mean() - yv[z].mean())
+            gap = yv[x].mean() - yv[z].mean()
+            num += w * gap
             den += w
+            strata.append({"group": str(k), "gap": 100 * float(gap), "rows": int(x.sum() + z.sum()), "fewer": int(w)})
+    _within.strata = strata                               # the last call's groups, for 'inside one group' notes
     return 100 * num / den if den else None
 
 
@@ -647,6 +659,31 @@ def _real(D, groups, cleaned, named=None, most: int = 6, frame=None, y=None) -> 
                     "raw": float(e["raw"]), "fair": float(e["fair"]), "verdict": _verdict(e["raw"], e["fair"], e["clear"]),
                     "low": float(e["low"]), "high": float(e["high"]),
                     "via_main": _via_main(frame, yv, c, e, main)})
+        inside = [x for x in getattr(_within, "strata", []) if abs(x["gap"]) >= 10 and x["fewer"] >= 100]
+        if out[-1]["verdict"] == "side" and out[-1]["via_main"] and inside:
+            # mostly comes with the contract overall, yet inside one contract group the gap is still big
+            big = max(inside, key=lambda x: abs(x["gap"]))
+            out[-1]["inside"] = {"main": main, "main_name": (named or (lambda c: display(cleaned, c)))(main),
+                                 **big}
+    # number columns too (glucose, age): the gap from the lower to the upper quarter, at first sight against
+    # with every other column held equal
+    nums = [e for e in D.get("effects", []) if e["kind"] == "number" and e["column"] not in seen]
+    for e in sorted(nums, key=lambda e: -abs(e["fair"])):
+        if len(out) >= most or frame is None or yv is None or e["column"] not in frame.columns:
+            break
+        x = rel.numbers(frame[e["column"]])
+        ok = ~np.isnan(x) & ~np.isnan(yv)
+        if ok.sum() < 30 or np.var(x[ok]) == 0:
+            continue
+        slope = np.cov(x[ok], yv[ok])[0, 1] / np.var(x[ok], ddof=1)
+        raw = 100 * slope * (e["to"] - e["from"])
+        if abs(raw) < 3:
+            continue
+        seen.add(e["column"])
+        out.append({"column": e["column"], "name": (named or (lambda c: display(cleaned, c)))(e["column"]),
+                    "level": _num_word(e["to"]), "reference": _num_word(e["from"]), "number": True,
+                    "raw": float(raw), "fair": float(e["fair"]), "verdict": _verdict(raw, e["fair"], e["clear"]),
+                    "low": float(e["low"]), "high": float(e["high"]), "via_main": False})
     return out
 
 
@@ -678,7 +715,8 @@ def _real_finding(R, real) -> dict:
             "text": "At first sight → among rows alike in everything else: " + "; ".join(lines) + ".",
             "chart": {"type": "pairs", "title": f"Gap in {R['target_name'].lower()} rate, in points", "a": "At first sight",
                       "b": "Among rows alike in everything else",
-                      "rows": [{"label": f"{r['name']}: {r['level']}", "a": abs(r["raw"]), "b": abs(r["fair"]) if r["fair"] * r["raw"] > 0 else 0.0,
+                      "rows": [{"label": f"{r['name']}: {r['level']}" + (f" vs {r['reference']}" if r.get("number") else ""),
+                                "a": abs(r["raw"]), "b": abs(r["fair"]) if r["fair"] * r["raw"] > 0 else 0.0,
                                 "a_shown": pts(r["raw"]), "b_shown": pts(r["fair"])} for r in real]}}
 
 
@@ -700,6 +738,99 @@ def _evidence(R, D, groups) -> None:
         level = "weak" if not clear else "strong" if lo >= 5 else "suggestive"
         g["evidence"] = {"level": level, "low": lo, "high": hi, "clear": clear,
                          "from": r.get("from"), "to": r.get("to"), "level_name": r.get("level"), "reference": r.get("reference")}
+
+
+IMPORTANCE = {"high": "Matters a lot", "medium": "Matters somewhat", "low": "Matters little"}
+
+
+def _importance(R, groups) -> None:
+    """How much a finding matters, apart from how sure it is: the share of all outcome rows its top group holds
+    (and their value, where there is one). A lot from 30%, somewhat from 10%, little below. Always with its
+    numbers. g['importance'] = {'level', 'text'}; the combination gets the same."""
+    V = R.get("value")
+    n_ = R.get("noun") or "rows"
+    did = R.get("did")
+    who = f"{n_} who {did}" if did else f"{n_} with {R['target_name'].lower()} = {R['yes']}"
+    def label(share, yes, value=None):
+        level = "high" if share >= 0.3 else "medium" if share >= 0.1 else "low"
+        text = (f"{IMPORTANCE[level]}: {_pct(share)} of all {who} ({indian(yes)})"
+                + (f", {V['name'].lower()} of {_fmt(value, V['unit'])}" if V and value is not None else "") + ".")
+        return {"level": level, "text": text}
+    for g in groups:
+        imp = g.get("impact")
+        if imp and imp["yes"]:
+            g["importance"] = label(imp["share"], imp["yes"], imp.get("value"))
+    sg = R.get("segment")
+    if sg and R.get("count"):
+        sg["importance"] = label(sg["yes"] / R["count"], sg["yes"])
+
+
+def _test_plan(R, w) -> dict:
+    """How to find out whether a what-if is real: a random half gets the change, the other half doesn't. The
+    smallest difference such a test can see (95% sure, 80% power: about 2.8 standard errors) is said next to the
+    difference expected, so a test too small to tell is called that before anyone runs it."""
+    n_ = R.get("noun") or "rows"
+    t = R["target_name"].lower()
+    rate = next((r["value"] for g in R["groups"] if g["column"] == w["column"] for r in g["rows"]
+                 if str(r["group"]) == str(w["from"])), R["overall"])
+    half = max(w["reach"] // 2, 1)
+    can_see = 100 * 2.8 * math.sqrt(2 * rate * (1 - rate) / half)          # points, between the two halves
+    lo, hi = 100 * MOVE * abs(w["fair"]) / 100, 100 * MOVE * abs(w["raw"]) / 100   # expected, if 1 in 5 take it
+    lo, hi = sorted((lo, hi))
+    verdict = ("big enough to see it" if can_see <= lo else
+               "may be too small to see the low end" if can_see <= hi else
+               f"too small to see it with these {indian(w['reach'])}: it needs a bigger change (more than 1 in 5 "
+               "taking it up) or a longer test")
+    return {"who": f"the {indian(w['reach'])} {n_} with {w['name'].lower()} {w['from']}",
+            "split": "half, picked at random, get the offer; the other half carry on as now",
+            "measure": f"the {t} rate in each half after a few months" + (
+                f", and {R['value']['name'].lower()}" if R.get("value") else ""),
+            "can_see": can_see, "expect_low": lo, "expect_high": hi, "verdict": verdict,
+            "decide": "scale up if the offered half is clearly lower (its 95% range stays below the other's); "
+                      "otherwise change the offer or stop",
+            "yours": "what exactly to offer, and its cost",
+            "lines": [["Who", f"the {indian(w['reach'])} {n_} with {w['name'].lower()} {w['from']}"],
+                      ["How", "half, picked at random, get the offer; the other half carry on as now"],
+                      ["Measure", f"the {t} rate in each half after a few months"
+                       + (f", and {R['value']['name'].lower()}" if R.get("value") else "")],
+                      ["Size", f"such a test can see a gap of about {can_see:.0f} points; if 1 in 5 take the offer, "
+                               f"expect about {lo:.0f}" + (f" to {hi:.0f}" if round(hi) != round(lo) else "") + f": {verdict}"],
+                      ["Decide", "scale up if the offered half is clearly lower; otherwise change the offer or stop"],
+                      ["Yours to decide", "what exactly to offer, and what it costs"]]}
+
+
+NOT_HERE = [(r"reason|cause|why|feedback|complain|comment|survey|nps|satisf", "why_",
+             "Why {who}: no column says why, so the reasons are not in this file."),
+            (r"cost|margin|profit", "cost", "Costs and margins: not in the file, so money here is {value} only, not profit.")]
+
+
+def _unknown(R, frame, rec, D=None) -> list[str]:
+    """What this file can't answer, said from what is actually missing (never a fixed list)."""
+    cols = " ".join(str(c) for c in frame.columns)
+    display_names = {g["column"]: g["name"].lower() for g in R.get("groups", [])}
+    n_ = R.get("noun") or "rows"
+    did = R.get("did")
+    who = f"{n_} {did}" if did else f"{n_} have {R['target_name'].lower()} = {R['yes']}"
+    out = []
+    if not re.search(NOT_HERE[0][0], cols, re.I):
+        out.append(NOT_HERE[0][2].format(who=who))
+    if R.get("value") and not re.search(NOT_HERE[1][0], cols, re.I):
+        out.append(NOT_HERE[1][2].format(value=R["value"]["name"].lower()))
+    if not ((rec.get("dataset") or {}).get("time_column")):
+        out.append(f"When: there are no dates, so it can't show when {n_} {did or 'changed'}, or any trend.")
+    pop = ((rec.get("person") or {}).get("population") or "not sure")
+    if pop != "all":
+        out.append(f"Other {n_}: you haven't said this file holds every one of them, so the shares may not hold "
+                   "for all.")
+    strongest = [e["column"] for e in (D or {}).get("explained", [])[:3]]
+    said_after = str(((rec.get("person") or {}).get("followups") or {}).get("after_cols") or "")
+    if strongest and not said_after:
+        names = ", ".join(display_names.get(c, c) for c in strongest)
+        out.append(f"Known before the outcome? Check {names}: they tell the most alone, and one filled in only "
+                   "afterwards gives the answer away.")
+    out.append("Cause and effect: every link here is a link; only a test (half get a change, half don't) can show "
+               "that a change makes the difference.")
+    return out
 
 
 MOVE = 0.2                 # 'if 1 in 5 of them moved': a modest share, the same for every what-if
@@ -971,7 +1102,8 @@ def _words(R):
         if V and "value_low" in w and REVENUE.search(f"{V['column']} {V['name']}"):
             text += (f"; at the {w['to']} average {V['name'].lower()} of {_fmt(w['value_each'], V['unit'])}, that keeps "
                      f"{_fmt(w['value_low'], V['unit'])} to {_fmt(w['value_high'], V['unit'])} in {V['name'].lower()}"
-                     + (" a month" if re.search(r"month", f"{V['column']} {V['name']}", re.I) else ""))
+                     + (" a month" if re.search(r"month", f"{V['column']} {V['name']}", re.I)
+                        and not re.search(r"month", V["name"], re.I) else ""))
             if w.get("value_moved", 0) < -0.1 * w["value_low"]:
                 net_hi = w["value_high"] + w["value_moved"]
                 text += (f". But the {indian(round(w['reach'] * MOVE))} who move would each bring in "
@@ -979,8 +1111,7 @@ def _words(R):
                          f"{_fmt(-w['value_moved'], V['unit'])} less in all, "
                          + (f"more than the gain. On {V['name'].lower()} alone this move loses; costs and "
                             "margins are not in the file" if net_hi < 0 else "which eats into the gain"))
-        text += (". The low end compares " + n_ + " alike in everything else; the high end is the gap at first sight. "
-                 "Try any change on a random half first: only that shows the real number." if k == 0 else ".")
+        text += ". The low end is the like-for-like gap, the high end the gap at first sight." if k == 0 else "."
         loses = w.get("value_moved", 0) + w.get("value_high", 0) < 0
         title = (f"Moving {n_} from {w['from']} to {w['to']} ({w['name'].lower()}): unattractive on "
                  f"{(V or {}).get('name', 'value').lower()} alone." if loses else

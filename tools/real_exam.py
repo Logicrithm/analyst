@@ -168,7 +168,17 @@ EXAM = {
                     "codebook": "tenure: Number of months the customer has stayed with the company\n"
                                 "MonthlyCharges: The amount charged to the customer monthly, in dollars"},
         "facts": [
-            ("a row is a customer, and churn = yes is 'left'",
+            # phase 7: the scenario's money up front, how to test it, what the file can't say, and a gap inside a group
+            ("the summary gives the scenario's money: $2,581 to $8,726",
+             lambda R: any("$2,581 to $8,726" in s for s in R["outcome"].get("summary") or [])),
+            ("the contract test plan says a test on 2,220 may be too small to see the low end",
+             lambda R: any(w["column"] == "contract" and "too small" in w["plan"]["verdict"] for w in R["outcome"]["whatif"])),
+            ("it says the file can't tell why customers left",
+             lambda R: any(u.startswith("Why customers left") for u in R["outcome"].get("unknown") or [])),
+            ("among monthly customers, tech support still goes with about 20 points less leaving",
+             lambda R: any(r["column"] == "techsupport" and (r.get("inside") or {}).get("group") == "Month-to-month"
+                           and -25 < r["inside"]["gap"] < -15 for r in R["outcome"]["real"])),
+                        ("a row is a customer, and churn = yes is 'left'",
              lambda R: R["outcome"].get("noun") == "customers" and R["outcome"].get("did") == "left"),
             ("tenure is in months", lambda R: (_og(R, "tenure") or {}).get("name") == "Tenure (months)"),
             ("the monthly charges are in dollars", lambda R: (R["outcome"].get("value") or {}).get("unit") == "USD"),
