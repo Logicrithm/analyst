@@ -729,7 +729,7 @@ def _verdict_words(r, main_name) -> str:
 def _one_gap(v, gap_unit=None, unit=None) -> str:
     sign = "+" if v > 0 else "−" if v < 0 else ""
     if gap_unit == "%":
-        return f"{sign}{abs(v):.0f}%"
+        return f"{1 + v / 100:.1f}×" if v >= 100 else f"{sign}{abs(v):.0f}%"   # one form: 4.7×, never +370%
     if gap_unit == "units":
         return sign + _fmt(abs(v), unit)
     return f"{sign}{abs(v):.0f} points"
@@ -800,12 +800,23 @@ def _evidence(R, D, groups) -> None:
                 if r.get("level") is not None and r.get("reference") is not None else f", comparing {g['name'].lower()} {_num_word(r['to'])} with {_num_word(r['from'])}"
                 if r.get("from") is not None else "")
         word = {"strong": "Strong evidence", "suggestive": "Suggestive evidence", "weak": "Weak evidence"}[level]
-        ev["text"] = (f"{word}: compared like for like, the gap is still {span}{what}." if clear else
+        raw = r.get("raw")
+        flip = ", the other way round" if clear and r.get("verdict") == "flips" else ""
+        first = (f" (at first sight: {_first_sight(raw, scale, R.get('unit'))}{flip})"
+                 if raw is not None and abs(raw) >= 1 and g["column"] in real and scale != "yes/no" else "")
+        ev["text"] = (f"{word}: compared like for like, the gap is still {span}{what}{first}." if clear else
                       f"{word}: compared like for like, there may be no gap at all (between none and "
                       f"{_gap_span(0, hi, scale, R.get('unit'), True).split(' to ')[-1]}){what}.")
-        if clear and r.get("verdict") == "flips":
-            ev["text"] += " That is the other way round from the first look: other columns hide it."
         g["evidence"] = ev
+
+
+def _first_sight(v, scale, unit) -> str:
+    """The same pair's gap before anything is held equal, in the same form as the range next to it."""
+    if scale == "yes/no":
+        return f"{abs(v):.0f} points"
+    if scale == "log":
+        return f"{1 + v / 100:.1f} times as much" if v >= 100 else f"{'+' if v >= 0 else '−'}{abs(v):.0f}%"
+    return ("+" if v >= 0 else "−") + _fmt(abs(v), unit)
 
 
 def _gap_span(lo, hi, scale, unit, up=True) -> str:

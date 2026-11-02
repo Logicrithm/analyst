@@ -1512,7 +1512,10 @@ def _fair_html(R) -> str:
     idx = _shown_effects(D)[:MAX_EFFECTS] if D else []
     rows = [(f"{_readable(e['column'])}: {_readable(e['level'])}", e["fair"], e["low"], e["high"], e["raw"], e["clear"])
             for e in (D["effects"][i] for i in idx)]
-    return _dots(rows, FORMATS[_effect_format(D)] if D else str, "Each kind against the most common kind of its column",
+    fmt = _effect_format(D) if D else None
+    if fmt == "signed" and any(v >= 100 for r in rows for v in r[1:4]):
+        fmt = "pct_times"                                # +380.6% reads as 4.81×, as everywhere else
+    return _dots(rows, FORMATS[fmt] if fmt else str, "Each kind against the most common kind of its column",
                  _legend(_held_equal(D)) if D else "")
 
 

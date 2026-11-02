@@ -174,7 +174,7 @@ def _outcome_meanings(O) -> None:
             num = g["kind"] == "number"                  # a count of 1 child is 1, never 'yes'
             f["meaning"] = (f"Typical {t}: {_fmt(hi['value'], unit)} {_where(g['name'], g['column'], hi['group'], num)}, "
                             f"against {_fmt(lo['value'], unit)} {_where(g['name'], g['column'], lo['group'], num)}"
-                            + (f": about {ratio:.1f} times as much." if ratio >= 1.15 else ".") + fair(g))
+                            + "." + fair(g))                 # the size of the link: one figure, in its evidence
         elif O["kind"] == "classes" and f["topic"] == "overall" and O.get("classes"):
             c = O["classes"]
             f["meaning"] = (f"The most common {t} is {c[0]['kind']} ({_about(c[0]['share'])} in 10), then "
@@ -201,20 +201,23 @@ def _real_plain(real, main, t, noun="cases", gap_unit=None, sizes=()) -> str:
     real_ = [r for r in real if r["verdict"] == "real"]
     part = [r for r in real if r["verdict"] == "partly"]
     side = [r for r in real if r["verdict"] == "side"]
-    same = [r for r in real_ if not r.get("raw") or abs(r["fair"]) <= 1.3 * abs(r["raw"])]
-    bigger = [r for r in real_ if r not in same]
+    hidden = [r for r in real_ if r.get("raw") is not None and (abs(r["raw"]) < 1 or r["raw"] * r["fair"] < 0)]
+    same = [r for r in real_ if r not in hidden and (not r.get("raw") or abs(r["fair"]) <= 1.3 * abs(r["raw"]))]
+    bigger = [r for r in real_ if r not in same and r not in hidden]
     if same:
         out.append(f"Holds like for like, about as big as it looks: {names(same)}.")
     if bigger:
         out.append(f"Holds like for like, and bigger than it looks: {names(bigger)}.")
-    for name, ev in sizes:
-        out.append(f"Holds like for like: doubling {name.lower()} goes with {ev['low']:.2f} to {ev['high']:.2f} "
-                   f"times the {t}.")
+    if hidden:                                         # sex: +1% at first sight, −9% like for like
+        out.append(f"Almost no gap at first sight, but a clear one like for like: {names(hidden)}.")
+    if sizes:                                          # the figure is in the size's own finding
+        out.append(f"Holds like for like, as a size: {_and([n.lower() for n, _ in sizes])}.")
     if part:
         r = part[0]
         u = "%" if gap_unit == "%" else "" if gap_unit == "units" else " points"
-        out.append(f"Holds like for like, but smaller than it looks: {names(part)} (for {r['name'].lower()}, about "
-                   f"{round(abs(r['raw']))}{u} at first sight, about {round(abs(r['fair']))}{u} like for like).")
+        out.append(f"Holds like for like, but smaller than it looks: {names(part)}" + (
+            f" (for {r['name'].lower()}, about {round(abs(r['raw']))}{u} at first sight, about {round(abs(r['fair']))}{u} "
+            "like for like)." if gap_unit not in ("%", "units") else "."))   # a price's figures are in its finding
     if side:
         with_ = main if main and all(r.get("via_main") for r in side) else "other things in the file"
         left = max(round(abs(r["fair"])) for r in side)
@@ -327,8 +330,10 @@ def _value_summary(O) -> list[str]:
                        f"and lowest in {lo['group']} ({_fmt(lo['value'], unit)}): about {ratio:.1f} times apart.")
         else:
             hw, lw = _who(O, g, hi["group"]), _who(O, g, lo["group"])
+            ev = (g.get("evidence") or {})
+            fair_ = re.sub(r"^.*?compared like for like, (the gap is still )?", "", ev.get("text", "")) if ev.get("clear") else ""
             out.append(f"{hw[:1].upper() + hw[1:]}: {word} {t} {_fmt(hi['value'], unit)}, against "
-                       f"{_fmt(lo['value'], unit)} for {lw}" + (f": about {ratio:.1f} times as much." if ratio >= 1.15 else "."))
+                       f"{_fmt(lo['value'], unit)} for {lw}." + (f" Like for like: {fair_}" if fair_ else ""))
     real = O.get("real") or []
     hold = [r["name"].lower() for r in real if r["verdict"] in ("real", "partly")]
     hold += [g["name"].lower() for g in O.get("groups", []) if "doubling" in (g.get("evidence") or {}).get("text", "")
