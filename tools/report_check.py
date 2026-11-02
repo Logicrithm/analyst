@@ -101,7 +101,7 @@ def check(rep) -> dict:
     # contradictions between parts of the same report (the reviewer's 'contradiction detection')
     if rep.records.get("pick") == "outcome":
         for s in _sentences(all_text) + [x for x in all_text.split(". ") if "at the same" in x]:
-            if re.search(r"\bat the same (?!size)\w", s):
+            if re.search(r"\bat the same (?!size)\w", s) and "every other column" not in s:
                 out["method"].append(f"says 'at the same ...' but the model holds every column equal: {s[:90]}")
                 break
         nums = lambda x: {n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", x)}
@@ -116,7 +116,7 @@ def check(rep) -> dict:
             out["summary"].append(f"numbers in the summary found nowhere else in the report: {sorted(missing)[:5]}")
         for s in rep.sections:
             for it in s["items"]:
-                if it["kind"] == "evidence" and not re.search(r" against | comparing ", it["text"]):
+                if it["kind"] == "evidence" and not re.search(r" against | comparing | doubling ", it["text"]):
                     out["evidence"].append(f"says how strong without naming what it compares: {it['text'][:80]}")
     for m in re.finditer(r"real reasons?|loses money|lose money|\b(?:causes|caused|is the cause)\b(?! the other)",
                          body_text, re.I):

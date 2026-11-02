@@ -117,6 +117,14 @@ EXAM = {
             ("size and location are what matter", lambda R: R["drivers"]["main"] == "location"
              and "area" in R["drivers"]["size"]),
             ("Mumbai is the dearest city per sqft", lambda R: R["drivers"]["groups"]["highest"] == "mumbai"),
+            # phase 8a: a price report answers first, with evidence in its own units
+            ("the report opens with a summary of the typical price and the biggest gaps",
+             lambda R: len(R["outcome"].get("summary") or []) >= 3 and "Typical amount" in R["outcome"]["summary"][0]),
+            ("location holds like for like: Mumbai against the reference, several times as much",
+             lambda R: any(r["column"] == "location" and r["verdict"] == "real" for r in R["outcome"].get("real") or [])),
+            ("size has its evidence: doubling the area goes with more than 1.5 times the price",
+             lambda R: "doubling" in ((next((g for g in R["outcome"]["groups"] if "area" in g["column"]), {})
+                                       .get("evidence") or {}).get("text", ""))),
             ("broken rows (₹1,400 Cr flats, billion-sqft areas) are left out", lambda R: R["screen"]["left_out"] > 20),
             ("carpet and super area are noticed as two definitions", lambda R: R["screen"]["pairs"] != []),
             ("new flats look ~18% dearer, but not at the same city and size",
