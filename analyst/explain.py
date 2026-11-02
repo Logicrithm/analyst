@@ -96,19 +96,18 @@ def _mostly_plain(g, noun="cases") -> str:
 
 
 def _fair_plain(g, main_name, first=True, noun="cases") -> str:
-    """Said in full once; later findings name their own column, so no sentence is repeated word for word."""
+    """Said in full once; later findings name their own column, so no sentence is repeated word for word.
+    'Held equal' is one model of every column at once; a link to the main column is named only when it was checked
+    inside the main column's groups (outcome._within)."""
     f = g.get("fair")
     if not f:
         return ""
     name = g["name"].lower()
     if f[0] == "holds":
-        if not main_name:
-            return f" The gap stays when otherwise similar {noun} are compared."
-        return (f" Comparing only {noun} with the same {main_name}, the gap is still there, so it is not just "
-                f"down to {main_name}." if first else f" The {name} gap also stays among {noun} with the same {main_name}.")
+        return (f" The gap stays when {noun} are compared with every other column held equal." if first
+                else f" The {name} gap also stays with every other column held equal.")
     if f[0] == "mixed":
-        return (f" But most of the {name} gap comes from {main_name}: among {noun} with the same {main_name}, much of "
-                "it goes away.")
+        return f" But most of the {name} gap goes away when every other column is held equal."
     return f" Whether {name} matters on its own is not clear from this data."
 
 
@@ -191,8 +190,7 @@ def _outcome_meanings(O) -> None:
 def _real_plain(real, main, t, noun="cases") -> str:
     """Which links stay when the other columns are held equal, and which mostly come along with something else.
     A link that holds like for like is still a link, not proof of cause."""
-    out = [f"Some gaps stay when {noun} are compared like for like (alike in everything else); others mostly come "
-           "along with something else."]
+    out = [f"Compared like for like ({noun} alike in every other column):"]
     names = lambda rs: ", ".join(r["name"].lower() for r in rs)
     real_ = [r for r in real if r["verdict"] == "real"]
     part = [r for r in real if r["verdict"] == "partly"]
@@ -265,10 +263,12 @@ def _outcome_summary(O) -> list[str]:
         out.append(f"Best scenario: if 1 in 5 {move}, about "
                    f"{indian(round(w['low']))} to {indian(round(w['high']))} {fewer} would "
                    f"{'have ' + did if did else 'be marked ' + t if yes_words else 'have ' + t + ' = ' + str(O.get('yes'))}."
-                   + (f" Moving {w2['name'].lower()} from {w2['from']} to {w2['to']} would lose money."
+                   + (f" Moving {w2['name'].lower()} from {w2['from']} to {w2['to']} looks unattractive on "
+                      f"{(O.get('value') or {}).get('name', 'value').lower()} alone."
                       if (w2 := (bad[0] if bad else None)) else ""))
     elif bad:
-        out.append(f"Moving {bad[0]['name'].lower()} from {bad[0]['from']} to {bad[0]['to']} would keep some, but lose money.")
+        out.append(f"Moving {bad[0]['name'].lower()} from {bad[0]['from']} to {bad[0]['to']} would keep some, but looks "
+                   f"unattractive on {(O.get('value') or {}).get('name', 'value').lower()} alone.")
     return out
 
 

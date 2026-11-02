@@ -191,13 +191,9 @@ def _typical_word(D) -> str:
 
 
 def _held_equal(D) -> str:
-    """What a fair comparison holds equal, in words."""
-    bits = []
-    if D.get("main"):
-        bits.append(f"the same {_readable(D['main'])}")
-    if D.get("size"):
-        bits.append("the same size")
-    return " and ".join(bits) if bits else "everything else equal"
+    """What a fair comparison holds equal, in words. One model of every column at once (drivers.py): every
+    other column is held equal, not only the main one."""
+    return "every other column held equal" + (", the same size included" if D.get("size") else "")
 
 
 # ---------------------------------------------------------------- the sections
@@ -274,7 +270,7 @@ def _effect_line(R, i, kind) -> dict:
     fmt = _effect_format(D)
     if fmt == "signed" and any(v is not None and (v >= 200 or v <= -50) for v in (e["fair"], e["low"], e["high"], e.get("raw"))):
         fmt = "pct_times"                                # 0.46× (0.39× to 0.53×): one unit for the whole line
-    st = Statement(R, kind).say("At ").say(_held_equal(D)).say(", ").name("drivers", f"effects.{i}.column").say(" ") \
+    st = Statement(R, kind).say("With ").say(_held_equal(D)).say(", ").name("drivers", f"effects.{i}.column").say(" ") \
         .name("drivers", f"effects.{i}.level").say(" goes with ").fact("drivers", f"effects.{i}.fair", fmt) \
         .say(" in ").name("drivers", "target").say(" compared with ").name("drivers", f"effects.{i}.reference") \
         .say(" (95% range ").fact("drivers", f"effects.{i}.low", fmt).say(" to ").fact("drivers", f"effects.{i}.high", fmt).say(")")
@@ -283,7 +279,7 @@ def _effect_line(R, i, kind) -> dict:
     if e.get("raw") is not None:
         st.say("; a simple comparison shows ").fact("drivers", f"effects.{i}.raw", fmt)
         if e.get("misleading"):
-            st.say(", which mostly comes from ").say(_held_equal(D).replace("the same ", "") + " instead")
+            st.say(", which mostly comes from the other columns instead")
     return st.say(".").done()
 
 
@@ -463,8 +459,9 @@ def _what_matters(R) -> list[dict]:
     D = R.get("drivers")
     if not D:
         return []
-    out = [Statement(R).say("How much of the ups and downs in ").name("drivers", "target")
-           .say(" each column explains on its own, measured on rows its summary did not see:").done()]
+    out = [Statement(R).say("How much smaller the error gets when ").name("drivers", "target")
+           .say(" is guessed from one column instead of the overall average (squared error, on rows not used to "
+                "make the guess). These shares overlap, so they don't add up:").done()]
     for i, e in enumerate(D["explained"][:MAX_EXPLAINED]):
         out.append(Statement(R, "detail").name("drivers", f"explained.{i}.column").say(": ")
                    .fact("drivers", f"explained.{i}.share", "pct").done())
@@ -523,22 +520,23 @@ def _fair(R) -> list[dict]:
     if not D or not D.get("effects"):
         return []
     out = [Statement(R).say("A simple comparison of two kinds mixes in everything else that differs between them. "
-                            "Here each kind is compared with the most common kind at " + _held_equal(D)
-                            + ", with every other column held equal too. These are links, not proof of cause.").done()]
+                            "Here each kind is compared with the most common kind of its column, with "
+                            + _held_equal(D) + " (one model of all of them at once). These are links, not proof of "
+                            "cause.").done()]
     for i, e in enumerate(D["effects"]):
         if e["kind"] == "size":
             out.append(Statement(R, "finding").say("Doubling ").name("drivers", f"effects.{i}.column").say(" goes with ")
                        .fact("drivers", f"effects.{i}.double", "times2").say(" the ").name("drivers", "target")
                        .say(" (95% range ").fact("drivers", f"effects.{i}.low", "times2").say(" to ")
-                       .fact("drivers", f"effects.{i}.high", "times2").say(")").say(", at the same "
-                       + _readable(D["main"]) if D.get("main") else "").say(".").done())
+                       .fact("drivers", f"effects.{i}.high", "times2").say(")")
+                       .say(", with every other column held equal").say(".").done())
     for i in _shown_effects(D)[:MAX_EFFECTS]:
         e = D["effects"][i]
         out.append(_effect_line(R, i, "finding" if e["clear"] else "held"))
     fmt = _effect_format(D)
     for i, e in enumerate(D["effects"]):
         if e["kind"] == "number" and e["clear"]:
-            out.append(Statement(R, "finding").say(("With " + _held_equal(D) if D.get("main") or D.get("size") else "With everything else equal") + ", rows with ")
+            out.append(Statement(R, "finding").say("With " + _held_equal(D) + ", rows with ")
                        .name("drivers", f"effects.{i}.column").say(" at ").fact("drivers", f"effects.{i}.to", "val")
                        .say(" instead of ").fact("drivers", f"effects.{i}.from", "val").say(" have ")
                        .fact("drivers", f"effects.{i}.fair", fmt).say(" in ").name("drivers", "target").say(" (95% range ")
@@ -959,6 +957,9 @@ def _evidence_line(R, gi) -> dict | None:
     else:
         st.say("there may be no gap at all (between none and ").fact("outcome", f"{p}.high", "pts").say(")")
     st.say(" points")
+    if ev.get("level_name") is not None and ev.get("reference") is not None:
+        # which two groups the range compares: no internet against fibre is not fibre against DSL
+        st.say(", ").fact("outcome", f"{p}.level_name", "text").say(" against ").fact("outcome", f"{p}.reference", "text")
     if ev.get("from") is not None and ev.get("to") is not None:
         st.say(", comparing ").name("outcome", f"groups.{gi}.name").say(" ").fact("outcome", f"{p}.to", "val") \
             .say(" with ").fact("outcome", f"{p}.from", "val")
@@ -1033,8 +1034,6 @@ def _limits_conf(R) -> list[dict]:
                                 f"{noun} alike in everything else are compared, even the cautious end of the gap's range "
                                 "is at least 5 points; 'weak' means it may be no gap at all.").done())
     more = [f"trying a change on a random half of the {noun} and comparing after a few months"]
-    if not R["intake"]["dataset"].get("time_column"):
-        more.append("dates, to see change over time")
     out.append(Statement(R).say("What would make this surer: " + "; ".join(more) + ".").done())
     return out
 
@@ -1109,10 +1108,12 @@ def build_report(records: dict) -> Report:
 GLOSSARY_TITLE = "Words used in this report"
 GLOSSARY = [
     (r"like for like|held equal|with the same|at the same|fair comparison", "Like for like",
-     "comparing rows that are the same in the other columns (the same group, the same size), so the difference left "
-     "belongs to this column, not to what usually comes with it."),
-    (r"95% range", "95% range", "the range the real value very likely lies in. If it runs from below zero to above "
-     "zero, the difference may just be chance, and the report says “not a clear difference”."),
+     "comparing rows as if they were the same in every other column, using one model of all the columns at once, "
+     "so the difference left is not just what usually comes with this column. It is still a link, not proof of "
+     "cause: something not in the file can be behind it."),
+    (r"95% range", "95% range", "the uncertainty around a number worked out from this data. Made the same way from "
+     "many similar samples, about 95 in 100 such ranges would contain the true value. A range that includes zero "
+     "means the data don't establish a clear difference; it does not show there is none."),
     (r"\bpoints\b", "Points", "percentage points: going from thirty percent to forty percent is ten points (not "
      "ten percent)."),
     (r"\btypical\b|middle value|middle one", "Typical (middle) value", "half the rows are above it and half below. "
@@ -1124,8 +1125,9 @@ GLOSSARY = [
     (r"gives? the answer away|left out because they give|filled in only after", "Gives the answer away",
      "a column filled in once the result was known. Using it would look clever "
      "and explain nothing."),
-    (r"\bexplains?\b", "Explains a share", "how much of the ups and downs in the outcome a column accounts for, "
-     "checked on rows it was not worked out from."),
+    (r"\bexplains?\b|prediction error", "Explains a share", "how much smaller the prediction error gets "
+     "(squared error, measured on rows not used to make the prediction) when the outcome is guessed from this "
+     "column instead of from the overall average. Shares of single columns don't add up: columns overlap."),
     (r"not proof of cause|a link, not", "A link, not a cause", "two things that go together. Something not "
      "in the file may be behind both."),
     (r"×", "× (times)", "how many times as much: 2× is double, 0.5× is half."),
@@ -1222,8 +1224,11 @@ def records_of(cleaned, explored=None, featured=None, modelled=None, reviewed=No
             from .insights import choose
             try:
                 pick = choose(cleaned, featured, drivers, explored)
-            except Exception:                              # a review that fails must not stop the report
+            except Exception as exc:                       # a review that fails must not stop the report,
+                import traceback                           # but it must never fail silently
+                traceback.print_exc()
                 pick = {"kind": "none"}
+                R["review_error"] = f"{type(exc).__name__}: {exc}"
     R["pick"] = pick.get("kind", "none")
     for k in ("sales", "time", "outcome", "describe"):
         if pick.get(k):
@@ -1368,8 +1373,8 @@ def _pairs(c) -> str:
 def _explained_html(R) -> str:
     D = R.get("drivers") or {}
     rows = [(_readable(e["column"]), e["share"], FORMATS["pct"](e["share"])) for e in D.get("explained", [])[:8]]
-    return _bars(rows, f"How much of the ups and downs in {_readable(D.get('target', ''))} each column explains on its "
-                       "own, at first sight. Some of it only comes along with other columns: see 'Like for like' above")
+    return _bars(rows, f"Prediction error saved by each column on its own, for {_readable(D.get('target', ''))} "
+                       "(at first sight: some of it only comes along with other columns)")
 
 
 def _groups_html(R) -> str:
@@ -1426,9 +1431,10 @@ def _dots(rows, fmt, caption, legend) -> str:
 
 
 def _legend(held) -> str:
-    return ('<div class="legend"><span><i style="background:var(--accent)"></i>At ' + _e(held)
-            + ', with its 95% range</span><span><i style="border:1.5px solid var(--muted)"></i>Simple comparison'
-            '</span><span><i style="background:var(--accent-soft)"></i>Range crosses zero: not clear</span></div>')
+    return ('<div class="legend"><span><i style="background:var(--accent)"></i>With ' + _e(held)
+            + ', and its 95% range</span><span><i style="border:1.5px solid var(--muted)"></i>Simple comparison'
+            '</span><span><i style="background:var(--accent-soft)"></i>Range includes zero: no clear difference shown'
+            '</span></div>')
 
 
 def _fair_html(R) -> str:

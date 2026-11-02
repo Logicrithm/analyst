@@ -84,7 +84,9 @@ def _fmt(v, unit=None) -> str:
         s = f"₹{a / 1e7:,.2f} Cr" if a >= 1e7 else f"₹{a / 1e5:,.2f} L" if a >= 1e5 else "₹" + indian(a)
         return ("−" if v < 0 else "") + s
     cur = {"USD": "$", "GBP": "£", "EUR": "€"}.get(unit or "", "")
-    if a >= 100 or float(a).is_integer():
+    if cur and (a >= 100 or float(a).is_integer()):
+        s = f"{round(a):,}"                      # a foreign currency in its own grouping: $139,131, not $1,39,131
+    elif a >= 100 or float(a).is_integer():
         s = short(round(a))                      # Indian grouping: 19,64,536; from one crore up, '2.35 crore'
     else:
         s = f"{a:,.2f}".rstrip("0").rstrip(".")
@@ -326,7 +328,7 @@ def outcome_review(f, D: dict | None) -> dict | None:
     R["main_name"] = display(cleaned, D["main"]).lower() if D and D.get("main") else None
     if yesno:
         _impact(R, frame, y, groups, row_labels, cleaned, target, {x["column"] for x in leaks}, S["currency"])
-        R["real"] = _real(D, groups, cleaned, named)
+        R["real"] = _real(D, groups, cleaned, named, frame=frame, y=y)
         asked = {a["id"]: a for a in (rec.get("person") or {}).get("asked") or []}
         from .meanings import _match
         cant = {c for c in (_match(w.strip(), cleaned.names or {}) for w in
@@ -487,10 +489,10 @@ def _fair(D, col, main_name=None) -> tuple[str, str] | None:
             clear = sorted([e for e in cats if e["clear"]], key=lambda e: -abs(e["fair"]))
             kept = (f"{clear[0]['level']} against {clear[0]['reference']}: {'+' if clear[0]['fair'] >= 0 else '−'}"
                     f"{_fmt(abs(clear[0]['fair']), (D or {}).get('unit')) if D.get('scale') == 'units' else _effect_words(clear[0]['fair'], D)}"
-                    f" at the same {main}") if clear else None
-            return "mixed", f"most of this gap comes from {main}: compared at the same {main}, it mostly goes away", kept
+                    " with every other column held equal") if clear else None
+            return "mixed", "most of this gap goes away when every other column is held equal", kept
         if any(e["clear"] for e in cats):
-            return "holds", f"it holds when rows with the same {main} are compared"
+            return "holds", "it holds when every other column is held equal"
         return "unclear", "compared like for like, the difference is not clear"
     nums = [e for e in effs if e["kind"] in ("number", "size")]
     if nums:
@@ -509,8 +511,10 @@ def _chart(R, g, show):
 
 # ---------------------------------------------------------------- so what: how many, how much, which combination
 
-VALUE_WORDS = re.compile(r"charge|bill|revenue|sales|amount|spend|income|salary|wage|fee|payment|price|cost|value",
-                         re.I)
+# what a row brings in (a monthly bill, an order's value): never someone's salary, a cost, or an index or rate
+VALUE_WORDS = re.compile(r"charge|bill|revenue|sales|amount|spend|fee|payment|price|value", re.I)
+NOT_VALUE = re.compile(r"salary|income|wage|cost|idx|index|rate|ratio|pct|percent|score|count|number|age|"
+                       r"estimated|est_|year|days?\b|month(?!ly)", re.I)
 
 
 def _value_column(frame, cleaned, target, skip) -> str | None:
@@ -521,7 +525,7 @@ def _value_column(frame, cleaned, target, skip) -> str | None:
         if c == target or c in skip:
             continue
         name = f"{c} {display(cleaned, c)}"
-        if not VALUE_WORDS.search(name):
+        if not VALUE_WORDS.search(name) or NOT_VALUE.search(re.sub(r"monthly", "", name, flags=re.I)):
             continue
         v = rel.numbers(frame[c])
         ok = ~np.isnan(v)
@@ -560,6 +564,15 @@ def _impact(R, frame, y, groups, row_labels, cleaned, target, skip, said_currenc
     R["segment"] = _segment(R, groups, row_labels, yv)
 
 
+def _via_main(frame, yv, col, e, main) -> bool:
+    """True only when, inside each group of the main column, less than half of the first-sight gap is left."""
+    if frame is None or yv is None or col == main:
+        return False
+    w = _within(frame, yv, col, e["level"], e["reference"], main)
+    return w is not None and e.get("raw") is not None and abs(w) < 0.5 * abs(e["raw"]) and w * e["raw"] >= 0 or \
+        (w is not None and abs(w) < 0.1 * abs(e.get("raw") or 0))
+
+
 def _verdict(raw: float, fair: float, clear: bool) -> str:
     """How much of a first-sight gap is left among rows alike in everything else."""
     if raw is None or abs(raw) < 1:
@@ -572,7 +585,26 @@ def _verdict(raw: float, fair: float, clear: bool) -> str:
     return "real" if kept >= 0.5 else "partly"
 
 
-def _real(D, groups, cleaned, named=None, most: int = 6) -> list[dict]:
+def _within(frame, yv, col, level, ref, main) -> float | None:
+    """The gap between two kinds of a column inside each group of the main column, weighted by rows: the check
+    behind 'it mostly comes with the contract' (said only when the gap shrinks inside the contract groups too)."""
+    if not main or main not in frame.columns or col not in frame.columns:
+        return None
+    a = rel.labels(frame[col]).astype("string").fillna("(empty)").to_numpy(dtype=object)    # NA never compares
+    m = rel.labels(frame[main]).astype("string").fillna("(empty)").to_numpy(dtype=object)
+    ok = ~np.isnan(yv)
+    num = den = 0.0
+    for k in pd.unique(m[ok]):
+        inside = ok & (m == k)
+        x, z = inside & (a == str(level)), inside & (a == str(ref))
+        if x.sum() >= 10 and z.sum() >= 10:
+            w = min(x.sum(), z.sum())
+            num += w * (yv[x].mean() - yv[z].mean())
+            den += w
+    return 100 * num / den if den else None
+
+
+def _real(D, groups, cleaned, named=None, most: int = 6, frame=None, y=None) -> list[dict]:
     """For a yes/no outcome, each factor's gap at first sight (raw, all rows) against its gap among rows alike in
     everything else (drivers.py, the same rows held equal), in percentage points, with a verdict:
       real     at least half the gap is left       (two-year against monthly: 40 points, then 17)
@@ -602,7 +634,7 @@ def _real(D, groups, cleaned, named=None, most: int = 6) -> list[dict]:
         if e["kind"] == "category" and e.get("raw") is not None and e["column"] not in seen:
             if e["column"] not in by_col or abs(e["raw"]) > abs(by_col[e["column"]]["raw"]):
                 by_col[e["column"]] = e
-    via_main = {g["column"] for g in groups if g.get("fair") and g["fair"][0] == "mixed"}   # checked at the same main
+    yv = y.to_numpy(dtype=float) if y is not None else None
     order = [g["column"] for g in groups] + sorted(by_col, key=lambda c: -abs(by_col[c]["raw"]))
     for c in order:
         if c in seen or c not in by_col or len(out) >= most:
@@ -614,7 +646,7 @@ def _real(D, groups, cleaned, named=None, most: int = 6) -> list[dict]:
         out.append({"column": c, "name": (named or (lambda c: display(cleaned, c)))(c), "level": _word(e["level"]), "reference": _word(e["reference"]),
                     "raw": float(e["raw"]), "fair": float(e["fair"]), "verdict": _verdict(e["raw"], e["fair"], e["clear"]),
                     "low": float(e["low"]), "high": float(e["high"]),
-                    "via_main": c in via_main})
+                    "via_main": _via_main(frame, yv, c, e, main)})
     return out
 
 
@@ -886,9 +918,8 @@ def _words(R):
         parts = "; ".join(f"{g['name'].lower()}: {show(g['high']['value'])} for {g['high']['group']} vs "
                           f"{show(g['low']['value'])} for {g['low']['group']}{left(g)}" for g in weak)
         mixed = [g for g in weak if g["fair"][0] == "mixed"]
-        src = str(mixed[0]['fair'][1]).split(':')[0].replace('most of this gap comes from ', '') if mixed else None
-        why = (f"Most of each gap comes from {src}: compared at the same {src}, what is left is much smaller"
-               if mixed else "These columns move together, so the data can't tell which of them matters")
+        why = ("Most of each gap goes away when every other column is held equal" if mixed
+               else "These columns move together, so the data can't tell which of them matters")
         F.append({"topic": "also", "title": "Also linked, but much less once the rest is the same: " + ", ".join(names),
                   "text": f"{parts}. {why}.",
                   "chart": _chart(R, weak[0], show), "columns": [g["column"] for g in weak]})
@@ -946,12 +977,13 @@ def _words(R):
                 text += (f". But the {indian(round(w['reach'] * MOVE))} who move would each bring in "
                          f"{_fmt(w['value_each'], V['unit'])} instead of {_fmt(w['value_was'], V['unit'])}: "
                          f"{_fmt(-w['value_moved'], V['unit'])} less in all, "
-                         + ("more than the gain, so this move loses money" if net_hi < 0 else
-                            "which eats into the gain"))
+                         + (f"more than the gain. On {V['name'].lower()} alone this move loses; costs and "
+                            "margins are not in the file" if net_hi < 0 else "which eats into the gain"))
         text += (". The low end compares " + n_ + " alike in everything else; the high end is the gap at first sight. "
                  "Try any change on a random half first: only that shows the real number." if k == 0 else ".")
         loses = w.get("value_moved", 0) + w.get("value_high", 0) < 0
-        title = (f"Moving {n_} from {w['from']} to {w['to']} ({w['name'].lower()}): not worth it." if loses else
+        title = (f"Moving {n_} from {w['from']} to {w['to']} ({w['name'].lower()}): unattractive on "
+                 f"{(V or {}).get('name', 'value').lower()} alone." if loses else
                  f"{w['name']}: fewer {n_} {who}." if flag else f"{w['name']}: move {n_} from {w['from']} to {w['to']}.")
         A.append({"title": title, "text": text,
                   "lever": w["column"]})

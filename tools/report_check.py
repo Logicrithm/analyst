@@ -10,6 +10,11 @@ itself? Run on the exam files; it fails a report on any of these, with the lines
   jargon      a statistics word in the main part of the report (it belongs in the technical part, explained)
   repeats     the same sentence twice in the main part
   long        the main part is over 900 words
+  method      an outcome report says 'at the same contract' while its model holds every column equal
+  summary     a number in the summary that no finding or action has (the summary and the detail disagree)
+  evidence    'strong evidence' without the two groups it compares
+  overclaim   'real reason', 'loses money', 'causes' in the main part (links are not proof of cause)
+  crash       the review step failed and the report silently fell back to a plainer one
 """
 from __future__ import annotations
 
@@ -91,6 +96,30 @@ def check(rep) -> dict:
     for s in _sentences(body_text):
         seen[s.lower()] += 1
     out["repeats"] = [f"x{n}: {s[:90]}" for s, n in seen.items() if n > 1]
+    if rep.records.get("review_error"):
+        out["crash"].append("the review crashed and the report fell back: " + rep.records["review_error"][:120])
+    # contradictions between parts of the same report (the reviewer's 'contradiction detection')
+    if rep.records.get("pick") == "outcome":
+        for s in _sentences(all_text) + [x for x in all_text.split(". ") if "at the same" in x]:
+            if re.search(r"\bat the same (?!size)\w", s):
+                out["method"].append(f"says 'at the same ...' but the model holds every column equal: {s[:90]}")
+                break
+        nums = lambda x: {n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", x)}
+        summary = " ".join(it["text"] for s in rep.sections if s["title"] == "Summary" for it in s["items"]
+                           if it["kind"] == "summary")
+        rest = " ".join(it["text"] for s in rep.sections if s["title"] != "Summary" for it in s["items"])
+        rest += " ".join(f["title"] + " " + f["text"] for f in rep.records["outcome"].get("findings", [])
+                         if f["topic"] == "overall")
+        missing = nums(summary) - nums(rest) - {"1", "5"}
+        if summary and missing:
+            out["summary"].append(f"numbers in the summary found nowhere else in the report: {sorted(missing)[:5]}")
+        for s in rep.sections:
+            for it in s["items"]:
+                if it["kind"] == "evidence" and not re.search(r" against | comparing ", it["text"]):
+                    out["evidence"].append(f"says how strong without naming what it compares: {it['text'][:80]}")
+    for m in re.finditer(r"real reasons?|loses money|lose money|\bcauses?\b(?! the other)", body_text, re.I):
+        if not re.search(r"not proof of cause|cause\b.{0,3}$", body_text[max(0, m.start() - 20):m.end() + 2]):
+            out["overclaim"].append(f"'{m.group(0)}' in: {body_text[max(0, m.start() - 60):m.end() + 30]}")
     words = len(body_text.split())
     if words > 900:
         out["long"].append(f"{words} words in the main part")
