@@ -520,6 +520,13 @@ def features_cleaned(cleaned) -> Featured:
                 if item["column"] == col:
                     item.update(use="left out", why=f"likely leak: {why}")
             notes.append(f"Held out {col}: {why}.")
+    if target:                                            # columns the person says are known only after the outcome
+        named = [_clean_name(cleaned, w.strip()) for w in re.split(r"[,;\n]", str((person.get("followups") or {})
+                                                                                  .get("after_cols") or "")) if w.strip()]
+        for item in plan:
+            if item["column"] in named and item["column"] != target and item["use"] != "left out":
+                item.update(use="left out", why="likely leak: you said it is known only after the outcome")
+                notes.append(f"Held out {item['column']}: you said it is known only after the outcome.")
     recipe = fit_recipe(frame, plan, train, split)
     columns = recipe["columns"]
     table = apply_recipe(frame, recipe)

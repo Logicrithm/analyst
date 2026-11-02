@@ -152,9 +152,9 @@ def from_answers(saved: dict):
     return ask
 
 
-OPTIONAL = {"outcome_means", "codebook"}     # questions that are fine to leave empty
+OPTIONAL = {"outcome_means", "codebook", "after_cols"}     # questions that are fine to leave empty
 FIXED = re.compile(r"gender|\bsex\b|^sex|age\b|^age|senior|dependents|partner|married|marital|race|ethnic|citizen|"
-                   r"nationality|country|birth|year|season|date|month|weekday|region|state|city|island|species|"
+                   r"nationality|country|geograph|location|birth|year|season|date|month|weekday|region|state|city|island|species|"
                    r"tenure|years?_?at|years?_?in|experience|education|who|adult", re.I)
 
 
@@ -244,6 +244,11 @@ def interview(res, cols, info, ask) -> Answers:
                      "suggests actions only for the others. Separate them with commas.",
             "an action on gender or age is no action; this is a first guess from the column names",
             default=", ".join(fixed)))
+    if out.target:
+        out.followups["after_cols"] = put(Question(
+            "after_cols", f"Any columns filled in only after '{out.target}' was known (like the length of a call that "
+                          "already happened)? They are left out of what explains it. Separate them with commas.",
+            "such a column gives the answer away; the data can't always tell, the person can", default=""))
     out.followups["codebook"] = put(Question(
         "codebook", "Optional: paste the data dictionary, or write what columns mean and their units, one per line "
                     "(for example: tenure: months the customer stayed; MonthlyCharges: in dollars).",

@@ -206,10 +206,21 @@ def _real_plain(real, main, t, noun="cases") -> str:
         left = max(round(abs(r["fair"])) for r in side)
         out.append(f"Mostly explained by {with_}: {names(side)}. Like for like, less than a quarter of each gap is "
                    f"left (at most {left} points).")
+        ins = [r for r in side if r.get("inside")]
+        if ins:
+            i0 = ins[0]["inside"]
+            gaps = ", ".join(f"{r['name'].lower()} {'−' if r['inside']['gap'] < 0 else '+'}{abs(round(r['inside']['gap']))}"
+                             for r in ins)
+            out.append(f"But inside one group they still matter: among {noun} with {i0['main_name'].lower()} "
+                       f"{i0['group']}, the gaps are {gaps} points.")
     flips = [r for r in real if r["verdict"] == "flips"]
     if flips:
         out.append(f"Turns the other way like for like: {names(flips)}. The first-sight gap misleads.")
     return " ".join(out)
+
+
+def _and(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 def _outcome_summary(O) -> list[str]:
@@ -230,8 +241,9 @@ def _outcome_summary(O) -> list[str]:
     sg = O.get("segment")
     if sg and sg["yes"] >= 0.3 * O["count"]:
         who = f"{noun} with {sg['a_name'].lower()} {sg['a_group']} and {sg['b_name'].lower()} {sg['b_group']}"
-        out.append(f"Most of them are {who}: {indian(sg['rows'])} {noun}, of whom {_pct(sg['rate'])} {happened}. "
-                   f"That one group holds {_pct(sg['yes'] / O['count'])} of them.")
+        share = sg["yes"] / O["count"]
+        lead = "Most of them are" if share >= 0.5 else f"{_pct(share)} of them are"
+        out.append(f"{lead} {who}: {indian(sg['rows'])} {noun}, of whom {_pct(sg['rate'])} {happened}.")
     else:
         g = next((g for g in O.get("groups", []) if g.get("impact")), None)
         if g:
@@ -245,9 +257,9 @@ def _outcome_summary(O) -> list[str]:
         main = O.get("main_name")
         with_ = main if main and all(r.get("via_main") for r in real if r["verdict"] == "side") else "other columns"
         out.append(" ".join(x for x in (
-            (f"Compared like for like, {', '.join(hold)} {'stay' if len(hold) > 1 else 'stays'} linked to it."
-             if hold else ""),
-            (f"{', '.join(side)[:1].upper() + ', '.join(side)[1:]} mostly "
+            (f"Compared like for like, {_and(hold)} {'stay' if len(hold) > 1 else 'stays'} linked to "
+             f"{('whether ' + noun + ' ' + did) if did else t}." if hold else ""),
+            (f"{_and(side)[:1].upper() + _and(side)[1:]} mostly "
              f"{'come' if len(side) > 1 else 'comes'} along with {with_}." if side else ""))
             if x))
     W = sorted(O.get("whatif") or [], key=lambda w: -w["low"])
@@ -260,9 +272,13 @@ def _outcome_summary(O) -> list[str]:
         name = w["name"].lower()
         move = ((f"{noun} with {name} no longer had it" if str(w["from"]).lower() == "yes" else
                  f"{noun} without {name} had it") if flag else f"{noun} with {name} {w['from']} moved to {w['to']}")
+        V = O.get("value")
+        kept = (f", keeping {_fmt(w['value_low'], V['unit'])} to {_fmt(w['value_high'], V['unit'])} in "
+                f"{V['name'].lower()}" if V and "value_low" in w else "")
         out.append(f"Best scenario: if 1 in 5 {move}, about "
                    f"{indian(round(w['low']))} to {indian(round(w['high']))} {fewer} would "
-                   f"{'have ' + did if did else 'be marked ' + t if yes_words else 'have ' + t + ' = ' + str(O.get('yes'))}."
+                   f"{'have ' + did if did else 'be marked ' + t if yes_words else 'have ' + t + ' = ' + str(O.get('yes'))}"
+                   f"{kept}."                         # 'a scenario: test it first' is the note under the summary
                    + (f" Moving {w2['name'].lower()} from {w2['from']} to {w2['to']} looks unattractive on "
                       f"{(O.get('value') or {}).get('name', 'value').lower()} alone."
                       if (w2 := (bad[0] if bad else None)) else ""))
