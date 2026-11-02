@@ -340,6 +340,20 @@ def outcome_review(f, D: dict | None) -> dict | None:
             w["plan"] = _test_plan(R, w)
         R["unknown"] = _unknown(R, frame, rec, D)
         R["cant_change_said"] = bool((asked.get("cant_change") or {}).get("confirmed"))
+    elif D and D.get("scale") in ("log", "units"):
+        # a price or an amount: the same questions, with gaps in % (or in the outcome's own units)
+        R["gap_unit"] = "%" if D["scale"] == "log" else "units"
+        made = {m["column"] for m in D.get("made_of") or []}
+        if made and any(g["column"] not in made for g in groups):
+            # x, y, z of a diamond: the other columns (carat) almost decide them, so they get no finding of their own
+            R["made_of"] = [named(c) for c in made if any(g["column"] == c for g in groups)]
+            groups = R["groups"] = [g for g in groups if g["column"] not in made]
+        R["real"] = _real(D, groups, cleaned, named, frame=frame, y=y)
+        _evidence(R, D, groups)
+        _importance(R, groups, D)
+        R["whatif"] = []
+        R["benchmark"] = _benchmark(R, D, frame, y, cleaned)
+        R["unknown"] = _unknown(R, frame, rec, D)
     R["findings"], R["actions"] = _words(R)
     for p in f.plan:                                     # free text: the words that go with a higher or lower outcome
         if p.get("meaning") == "text" and p.get("use") == "left out" and p["column"] in frame.columns:
@@ -583,10 +597,10 @@ def _num_word(v: float) -> str:
 
 def _verdict(raw: float, fair: float, clear: bool) -> str:
     """How much of a first-sight gap is left among rows alike in everything else."""
-    if raw is None or abs(raw) < 1:
+    if raw is None or abs(raw) < 1:                      # nothing at first sight: only what is left counts
         return "real" if clear else "unclear"
     if clear and fair * raw < 0:
-        return "flips"
+        return "flips"                                   # +1% at first sight, −9% like for like: it turns round
     kept = fair / raw if fair * raw > 0 else 0.0
     if not clear or kept < 0.25:
         return "side"
@@ -624,18 +638,26 @@ def _real(D, groups, cleaned, named=None, most: int = 6, frame=None, y=None) -> 
       side     less than a quarter, or not clear    (e-check: 30 points, then 6: it comes with other columns)
       flips    the gap points the other way once alike (streaming TV)
     The main column's own rows come from its groups; the others from drivers' effects."""
-    if not D or D.get("scale") != "yes/no":
+    if not D or D.get("scale") not in ("yes/no", "log", "units"):
         return []
+    scale = D["scale"]
+    typical = float(np.nanmedian(y.to_numpy(dtype=float))) if y is not None else 1.0
+    def gap(a, b):                                       # first sight, in the scale's own unit
+        return 100 * (a - b) if scale == "yes/no" else 100 * (a / b - 1) if scale == "log" and b else a - b
+    small = 3 if scale != "units" else 0.03 * abs(typical)
     out, seen = [], set()
     main = D.get("main")
     G = D.get("groups") or {}
     rates = {g["column"]: {str(r["group"]): r["value"] for r in g["rows"]} for g in groups if g["kind"] == "category"}
+    if main and G.get("by") == "fair" and G.get("rows") and scale != "yes/no":
+        # every kind's own typical value is in the group table: the reference need not be one shown in a chart
+        rates[main] = {str(r["group"]): r["typical"] for r in G["rows"] if r.get("typical")}
     if main and G.get("by") == "fair" and G.get("rows") and main in rates:
         ref = str(G.get("reference"))
         rows = [r for r in G["rows"] if not r.get("reference") and str(r["group"]) in rates[main] and ref in rates[main]]
         if rows:
             r = max(rows, key=lambda r: abs(r["fair"]))
-            raw = 100 * (rates[main][str(r["group"])] - rates[main][ref])
+            raw = gap(rates[main][str(r["group"])], rates[main][ref])
             clear = r["low"] > 0 or r["high"] < 0
             out.append({"column": main, "name": (named or (lambda c: display(cleaned, c)))(main), "level": str(r["group"]), "reference": ref,
                         "raw": raw, "fair": float(r["fair"]), "verdict": _verdict(raw, r["fair"], clear), "main": True,
@@ -652,13 +674,13 @@ def _real(D, groups, cleaned, named=None, most: int = 6, frame=None, y=None) -> 
         if c in seen or c not in by_col or len(out) >= most:
             continue
         e = by_col[c]
-        if abs(e["raw"]) < 3:                              # nothing much at first sight: nothing to sort out
-            continue
+        if abs(e["raw"]) < small and not (e["clear"] and abs(e["fair"]) >= 2 * small and e["fair"] * e["raw"] <= 0):
+            continue                                     # nothing much at first sight, and nothing hidden either
         seen.add(c)
         out.append({"column": c, "name": (named or (lambda c: display(cleaned, c)))(c), "level": _word(e["level"]), "reference": _word(e["reference"]),
                     "raw": float(e["raw"]), "fair": float(e["fair"]), "verdict": _verdict(e["raw"], e["fair"], e["clear"]),
                     "low": float(e["low"]), "high": float(e["high"]),
-                    "via_main": _via_main(frame, yv, c, e, main)})
+                    "via_main": _via_main(frame, yv, c, e, main) if scale == "yes/no" else False})
         inside = [x for x in getattr(_within, "strata", []) if abs(x["gap"]) >= 10 and x["fewer"] >= 100]
         if out[-1]["verdict"] == "side" and out[-1]["via_main"] and inside:
             # mostly comes with the contract overall, yet inside one contract group the gap is still big
@@ -675,9 +697,14 @@ def _real(D, groups, cleaned, named=None, most: int = 6, frame=None, y=None) -> 
         ok = ~np.isnan(x) & ~np.isnan(yv)
         if ok.sum() < 30 or np.var(x[ok]) == 0:
             continue
-        slope = np.cov(x[ok], yv[ok])[0, 1] / np.var(x[ok], ddof=1)
-        raw = 100 * slope * (e["to"] - e["from"])
-        if abs(raw) < 3:
+        yy = np.log(yv) if scale == "log" else yv
+        ok = ok & np.isfinite(yy)
+        if ok.sum() < 30:
+            continue
+        slope = np.cov(x[ok], yy[ok])[0, 1] / np.var(x[ok], ddof=1)
+        step = slope * (e["to"] - e["from"])
+        raw = 100 * step if scale == "yes/no" else 100 * (math.exp(step) - 1) if scale == "log" else step
+        if abs(raw) < small:
             continue
         seen.add(e["column"])
         out.append({"column": e["column"], "name": (named or (lambda c: display(cleaned, c)))(e["column"]),
@@ -699,9 +726,18 @@ def _verdict_words(r, main_name) -> str:
     return VERDICT_WORDS[r["verdict"]]
 
 
+def _one_gap(v, gap_unit=None, unit=None) -> str:
+    sign = "+" if v > 0 else "−" if v < 0 else ""
+    if gap_unit == "%":
+        return f"{sign}{abs(v):.0f}%"
+    if gap_unit == "units":
+        return sign + _fmt(abs(v), unit)
+    return f"{sign}{abs(v):.0f} points"
+
+
 def _real_finding(R, real) -> dict:
     main = R.get("main_name")
-    pts = lambda v: f"{'+' if v > 0 else '−' if v < 0 else ''}{abs(v):.0f} points"
+    pts = lambda v: _one_gap(v, R.get("gap_unit"), R.get("unit"))
     lines = [f"{r['name']} ({r['level']} against {r['reference']}): {pts(r['raw'])} → {pts(r['fair'])}, "
              f"{_verdict_words(r, main)}" for r in real]
     hold = [r["name"].lower() for r in real if r["verdict"] in ("real", "partly")]
@@ -713,7 +749,10 @@ def _real_finding(R, real) -> dict:
         if side else "") if x)
     return {"topic": "real", "title": title,
             "text": "At first sight → among rows alike in everything else: " + "; ".join(lines) + ".",
-            "chart": {"type": "pairs", "title": f"Gap in {R['target_name'].lower()} rate, in points", "a": "At first sight",
+            "chart": {"type": "pairs", "title": (f"Gap in {R['target_name'].lower()} rate, in points" if R["kind"] == "rate"
+                                                 else f"Gap in {R['target_name'].lower()}, in %"
+                                                 if R.get("gap_unit") == "%" else f"Gap in {R['target_name'].lower()}"),
+                      "a": "At first sight",
                       "b": "Among rows alike in everything else",
                       "rows": [{"label": f"{r['name']}: {r['level']}" + (f" vs {r['reference']}" if r.get("number") else ""),
                                 "a": abs(r["raw"]), "b": abs(r["fair"]) if r["fair"] * r["raw"] > 0 else 0.0,
@@ -728,25 +767,76 @@ def _evidence(R, D, groups) -> None:
       weak         not clear like for like: the range reaches zero
     g['evidence'] = {'level', 'low', 'high'} in points, the like-for-like range (rows alike in everything else)."""
     real = {r["column"]: r for r in R.get("real") or []}
-    nums = {e["column"]: e for e in (D or {}).get("effects", []) if e["kind"] in ("number", "size")}
+    nums = {e["column"]: e for e in (D or {}).get("effects", []) if e["kind"] in ("number",)}
+    scale = (D or {}).get("scale")
+    strong = 5 if scale == "yes/no" else 10 if scale == "log" else 0.05 * abs(R.get("overall") or 1)
+    sizes = {e["column"]: e for e in (D or {}).get("effects", []) if e["kind"] == "size"}
     for g in groups:
+        z = sizes.get(g["column"])
+        if z and not real.get(g["column"]):
+            # a size: doubling it goes with N times the outcome, like for like
+            clear = z["clear"]
+            lo, hi = sorted((z["low"], z["high"]))
+            level = "weak" if not clear else "strong" if abs(lo - 1) >= 0.1 else "suggestive"
+            word = {"strong": "Strong evidence", "suggestive": "Suggestive evidence", "weak": "Weak evidence"}[level]
+            g["evidence"] = {"level": level, "low": lo, "high": hi, "clear": clear,
+                             "text": f"{word}: compared like for like, doubling {g['name'].lower()} goes with "
+                                     f"{lo:.2f} to {hi:.2f} times the {R['target_name'].lower()}."}
+            continue
         r = real.get(g["column"]) or nums.get(g["column"])
         if not r or r.get("low") is None:
             continue
         lo, hi = sorted((abs(r["low"]), abs(r["high"]))) if r["low"] * r["high"] > 0 else (0.0, max(abs(r["low"]), abs(r["high"])))
         clear = r["low"] * r["high"] > 0
-        level = "weak" if not clear else "strong" if lo >= 5 else "suggestive"
-        g["evidence"] = {"level": level, "low": lo, "high": hi, "clear": clear,
-                         "from": r.get("from"), "to": r.get("to"), "level_name": r.get("level"), "reference": r.get("reference")}
+        level = "weak" if not clear else "strong" if lo >= strong else "suggestive"
+        ev = {"level": level, "low": lo, "high": hi, "clear": clear,
+              "from": r.get("from"), "to": r.get("to"), "level_name": r.get("level"), "reference": r.get("reference")}
+        span = _gap_span(lo, hi, scale, R.get("unit"), up=(r["low"] + r["high"]) >= 0)
+        named = isinstance(r.get("level"), str) and r.get("reference") is not None    # a kind, not a number
+        bare = named and re.fullmatch(r"[\d.]+", str(r.get("level")))           # children '2 against 0'
+        what = (f", {g['name'].lower()} {r.get('level')} against {r.get('reference')}" if bare
+                else f", {r.get('level')} against {r.get('reference')}" if named
+                else f", comparing {g['name'].lower()} {_num_word(r['level'])} with {_num_word(r['reference'])}"
+                if r.get("level") is not None and r.get("reference") is not None else f", comparing {g['name'].lower()} {_num_word(r['to'])} with {_num_word(r['from'])}"
+                if r.get("from") is not None else "")
+        word = {"strong": "Strong evidence", "suggestive": "Suggestive evidence", "weak": "Weak evidence"}[level]
+        ev["text"] = (f"{word}: compared like for like, the gap is still {span}{what}." if clear else
+                      f"{word}: compared like for like, there may be no gap at all (between none and "
+                      f"{_gap_span(0, hi, scale, R.get('unit'), True).split(' to ')[-1]}){what}.")
+        if clear and r.get("verdict") == "flips":
+            ev["text"] += " That is the other way round from the first look: other columns hide it."
+        g["evidence"] = ev
+
+
+def _gap_span(lo, hi, scale, unit, up=True) -> str:
+    """A like-for-like range said plainly: '13 to 21 points', '+12% to +18%', '4.5 to 5.2 times as much'."""
+    if scale == "yes/no":
+        return f"{lo:.0f} to {hi:.0f} points"
+    if scale == "log":
+        if up and lo >= 100:
+            return f"{1 + lo / 100:.1f} to {1 + hi / 100:.1f} times as much"
+        sign = "+" if up else "−"
+        return f"{sign}{lo:.0f}% to {sign}{hi:.0f}%"
+    return f"{_fmt(lo, unit)} to {_fmt(hi, unit)}"
 
 
 IMPORTANCE = {"high": "Matters a lot", "medium": "Matters somewhat", "low": "Matters little"}
 
 
-def _importance(R, groups) -> None:
+def _importance(R, groups, D=None) -> None:
     """How much a finding matters, apart from how sure it is: the share of all outcome rows its top group holds
     (and their value, where there is one). A lot from 30%, somewhat from 10%, little below. Always with its
     numbers. g['importance'] = {'level', 'text'}; the combination gets the same."""
+    if R.get("kind") == "value":
+        shares = {e["column"]: e["share"] for e in (D or {}).get("explained", [])}
+        for g in groups:
+            sh = shares.get(g["column"])
+            if sh is None:
+                continue
+            level = "high" if sh >= 0.15 else "medium" if sh >= 0.05 else "low"
+            g["importance"] = {"level": level, "text": f"{IMPORTANCE[level]}: on its own, {g['name'].lower()} accounts for "
+                                                       f"{_pct(sh)} of the differences in {R['target_name'].lower()}."}
+        return
     V = R.get("value")
     n_ = R.get("noun") or "rows"
     did = R.get("did")
@@ -810,10 +900,11 @@ def _unknown(R, frame, rec, D=None) -> list[str]:
     display_names = {g["column"]: g["name"].lower() for g in R.get("groups", [])}
     n_ = R.get("noun") or "rows"
     did = R.get("did")
-    who = f"{n_} {did}" if did else f"{n_} have {R['target_name'].lower()} = {R['yes']}"
+    who = (f"{n_} {did}" if did else f"{n_} have {R['target_name'].lower()} = {R['yes']}") if R["kind"] == "rate" \
+        else f"{R['target_name'].lower()} is higher or lower"
     out = []
-    if not re.search(NOT_HERE[0][0], cols, re.I):
-        out.append(NOT_HERE[0][2].format(who=who))
+    if R["kind"] == "rate" and not re.search(NOT_HERE[0][0], cols, re.I):
+        out.append(NOT_HERE[0][2].format(who=who))       # a price's 'why' is its columns; a choice's isn't
     if R.get("value") and not re.search(NOT_HERE[1][0], cols, re.I):
         out.append(NOT_HERE[1][2].format(value=R["value"]["name"].lower()))
     if not ((rec.get("dataset") or {}).get("time_column")):
@@ -828,9 +919,56 @@ def _unknown(R, frame, rec, D=None) -> list[str]:
         names = ", ".join(display_names.get(c, c) for c in strongest)
         out.append(f"Known before the outcome? Check {names}: they tell the most alone, and one filled in only "
                    "afterwards gives the answer away.")
+    if R["kind"] == "value" and not R.get("unit") and re.search(r"charge|price|amount|cost|salary|fee|income|pay|value|"
+                                                              r"spend|revenue", R["target_name"], re.I):
+        out.append(f"Currency: the file doesn't say what {R['target_name'].lower()} is measured in.")
     out.append("Cause and effect: every link here is a link; only a test (half get a change, half don't) can show "
                "that a change makes the difference.")
     return out
+
+
+def _benchmark(R, D, frame, y, cleaned) -> dict | None:
+    """For a price with a size and a place (flats: amount, area, city): the typical price per unit of size in each
+    place, straight from the rows (no model). What a buyer or a seller can hold a single price against."""
+    main, size = D.get("main"), D.get("size")
+    if not main or not size or main not in frame.columns:
+        return None
+    from .drivers import REAL_SIZE
+    if not REAL_SIZE.search(str(size)):
+        return None                                      # 'charges per year of age' is no benchmark: a real size only
+    parts = str(size).split(" or ")
+    if size in frame.columns:
+        area = rel.numbers(frame[size])
+    elif len(parts) == 2 and all(p in frame.columns for p in parts):
+        a, b = rel.numbers(frame[parts[0]]), rel.numbers(frame[parts[1]])
+        area = np.where(np.isnan(a), b, a)
+    else:
+        return None
+    yv = y.to_numpy(dtype=float)
+    ok = ~np.isnan(yv) & ~np.isnan(area) & (area > 0)
+    per = np.full(len(yv), np.nan)
+    per[ok] = yv[ok] / area[ok]
+    lab = rel.labels(frame[main]).astype("string").fillna("(empty)").to_numpy(dtype=object)
+    rows = []
+    for k in pd.unique(lab[ok]):
+        m = ok & (lab == k)
+        if m.sum() >= 30 and k != "(empty)":
+            rows.append({"group": str(k), "value": float(np.nanmedian(per[m])), "rows": int(m.sum())})
+    if len(rows) < 3:
+        return None
+    rows.sort(key=lambda r: -r["value"])
+    unit_of = (cleaned.units or {}).get(parts[0]) or (cleaned.units or {}).get(size) or ""
+    per_word = f"per {unit_of}" if unit_of else f"per unit of {display(cleaned, parts[0]).lower()}"
+    unit = R.get("unit")
+    top, low = rows[0], rows[-1]
+    text = (f"Typical {R['target_name'].lower()} {per_word}, in each {display(cleaned, main).lower()} with at least 30 "
+            f"rows: from {_fmt(top['value'], unit)} in {top['group']} down to {_fmt(low['value'], unit)} in "
+            f"{low['group']}.")
+    return {"main": display(cleaned, main), "per": per_word, "rows": rows[:40], "text": text,
+            "chart": {"type": "bars", "title": f"Typical {R['target_name'].lower()} {per_word}, by "
+                                                f"{display(cleaned, main).lower()}",
+                      "rows": [{"label": r["group"], "value": r["value"], "shown": _fmt(r["value"], unit), "n": r["rows"]}
+                               for r in (rows if len(rows) <= 16 else rows[:8] + rows[-8:])]}}
 
 
 MOVE = 0.2                 # 'if 1 in 5 of them moved': a modest share, the same for every what-if
@@ -1005,7 +1143,8 @@ def _words(R):
         if (g.get("kinds") or 0) > MAX_LEVELS + 2:
             text += (f" Shown: the {MAX_LEVELS // 2} highest, the {MAX_LEVELS // 2} lowest and the 3 most common of the "
                      + (f"{indian(g['kinds'])} most common {g['name'].lower()} groups." if g.get("capped") else
-                        f"{indian(g['kinds'])} {g['name'].lower()} groups big enough to compare."))
+                        f"{indian(g['kinds'])} {g['name'].lower()} groups big enough to compare (500 rows, or 2% "
+                        "of rows, each)."))
         if g.get("not_recorded"):
             text += (f" Every {g['not_recorded']} row has {t.lower()} = 0: it is probably not recorded for "
                      f"{g['not_recorded']}, rather than truly zero, so this gap says little.")
@@ -1118,11 +1257,34 @@ def _words(R):
                  f"{w['name']}: fewer {n_} {who}." if flag else f"{w['name']}: move {n_} from {w['from']} to {w['to']}.")
         A.append({"title": title, "text": text,
                   "lever": w["column"]})
+    if R.get("kind") == "value" and not R.get("whatif"):
+        # a price or an amount: nothing to move, so the use is judging one value fairly
+        rank = {"high": 0, "medium": 1, "low": 2}
+        sure = sorted((g for g in R.get("groups", []) if (g.get("evidence") or {}).get("level") == "strong"),
+                      key=lambda g: rank.get((g.get("importance") or {}).get("level"), 3))[:3]
+        t = R["target_name"].lower()
+        if R.get("benchmark"):
+            B = R["benchmark"]
+            A.append({"title": f"Judge one {t} against its own {B['main'].lower()}.",
+                      "text": f"Use the typical {t} {B['per']} for that {B['main'].lower()} (under 'What to use it "
+                              f"for'), not the overall typical value: one figure for all of them hides how far they differ."})
+        if sure:
+            gaps = "; ".join(f"{g['name'].lower()}: " + re.sub(r"^.*?compared like for like, (the gap is still )?", "",
+                                                                g["evidence"]["text"]).rstrip(".") for g in sure)
+            A.append({"title": f"Compare like with like on {_num_and([g['name'].lower() for g in sure])}.",
+                      "text": f"To judge whether one {t} figure is high or low, set it against {n_} that match on these first. "
+                              f"They make the biggest gaps even with everything else held equal ({gaps})."})
     if R.get("leaks"):
-        A.append({"title": "Check the columns left out as answers.",
-                  "text": "Left out because they give the answer away: " + ", ".join(x["name"] for x in R["leaks"]) +
-                          ". If one of them is filled in only after the outcome is known, it can't be used to act early."})
+        L = [x["name"] for x in R["leaks"]]
+        it = "it" if len(L) == 1 else "they"
+        A.append({"title": f"Left out because {it} would give the answer away: {_num_and(L)}.",
+                  "text": f"{_num_and(L)} {'moves' if len(L) == 1 else 'move'} almost exactly with "
+                          f"{R['target_name'].lower()}, so {it} would 'explain' everything and teach nothing."})
     return F, A
+
+
+def _num_and(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 def _cramer(a: pd.Series, b: pd.Series) -> float:

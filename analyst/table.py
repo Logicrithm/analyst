@@ -24,6 +24,7 @@ from pathlib import Path
 import pandas as pd
 
 from analyst.meaning import header_words
+from analyst.numfmt import indian
 
 TIME_LABELS = {"date", "datetime"}
 KEY_LABELS = {"id", "date", "datetime", "geo", "nominal", "ordinal"}
@@ -388,7 +389,8 @@ def _grain(info, by_name):
     else:
         info.grain = "not clear: no column or pair of columns tells the rows apart"
     if info.duplicate_rows:
-        info.grain += f" (after removing {info.duplicate_rows} exact duplicate rows)"
+        info.grain += (f" (after removing {indian(info.duplicate_rows)} exact duplicate "
+                       f"{'row' if info.duplicate_rows == 1 else 'rows'})")
 
 
 # ---------- target ----------

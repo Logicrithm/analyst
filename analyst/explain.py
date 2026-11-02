@@ -122,7 +122,7 @@ def _outcome_meanings(O) -> None:
     what = did or (f"are marked {t}" if yes_words else f"have {t} = {O.get('yes')}")
     who_all = f"{noun} who {did}" if did else (f"{noun} marked {t}" if yes_words else f"{noun} with {t} = {O.get('yes')}")
     def fair(g):
-        if g.get("evidence") and O.get("kind") == "rate":
+        if g.get("evidence"):
             # the evidence line says it with numbers; the meaning doesn't say it again in words
             sentence = (g.get("fair") or ("", ""))[1]
             if sentence:
@@ -153,7 +153,12 @@ def _outcome_meanings(O) -> None:
             f["meaning"] = (f"{_of10(hi['value'])} {hi_who} {what}, against {_about(lo['value'])} in 10 {lo_who}."
                             + held + fair(g) + _mostly_plain(g, noun))
         elif f["topic"] == "real" and O.get("real"):
-            f["meaning"] = _real_plain(O["real"], main, t, noun)
+            sizes = [(g["name"], g["evidence"]) for g in O.get("groups", []) if (g.get("evidence") or {}).get("clear")
+                     and "doubling" in g["evidence"].get("text", "")]
+            f["meaning"] = _real_plain(O["real"], main, t, noun, O.get("gap_unit"), sizes)
+            if O.get("made_of"):
+                f["meaning"] += (f" Not compared on their own: {_and([m.lower() for m in O['made_of']])}, as the other "
+                                 "columns almost decide them (measures of the same thing).")
         elif f["topic"].startswith("segment:") and O.get("segment"):
             sg = O["segment"]
             a, b = _about(sg["a_rate"]), _about(sg["b_rate"])
@@ -166,8 +171,9 @@ def _outcome_meanings(O) -> None:
         elif g and O["kind"] == "value" and g["kind"] in ("category", "number") and lo_ok(g):
             hi, lo = g["high"], g["low"]
             ratio = hi["value"] / lo["value"]
-            f["meaning"] = (f"The typical {t} is {_fmt(hi['value'], unit)} {_where(g['name'], g['column'], hi['group'])}, "
-                            f"against {_fmt(lo['value'], unit)} {_where(g['name'], g['column'], lo['group'])}"
+            num = g["kind"] == "number"                  # a count of 1 child is 1, never 'yes'
+            f["meaning"] = (f"Typical {t}: {_fmt(hi['value'], unit)} {_where(g['name'], g['column'], hi['group'], num)}, "
+                            f"against {_fmt(lo['value'], unit)} {_where(g['name'], g['column'], lo['group'], num)}"
                             + (f": about {ratio:.1f} times as much." if ratio >= 1.15 else ".") + fair(g))
         elif O["kind"] == "classes" and f["topic"] == "overall" and O.get("classes"):
             c = O["classes"]
@@ -187,7 +193,7 @@ def _outcome_meanings(O) -> None:
                             "the rule above was tested on rows it was not made from.")
 
 
-def _real_plain(real, main, t, noun="cases") -> str:
+def _real_plain(real, main, t, noun="cases", gap_unit=None, sizes=()) -> str:
     """Which links stay when the other columns are held equal, and which mostly come along with something else.
     A link that holds like for like is still a link, not proof of cause."""
     out = [f"Compared like for like ({noun} alike in every other column):"]
@@ -195,17 +201,26 @@ def _real_plain(real, main, t, noun="cases") -> str:
     real_ = [r for r in real if r["verdict"] == "real"]
     part = [r for r in real if r["verdict"] == "partly"]
     side = [r for r in real if r["verdict"] == "side"]
-    if real_:
-        out.append(f"Holds like for like, about as big as it looks: {names(real_)}.")
+    same = [r for r in real_ if not r.get("raw") or abs(r["fair"]) <= 1.3 * abs(r["raw"])]
+    bigger = [r for r in real_ if r not in same]
+    if same:
+        out.append(f"Holds like for like, about as big as it looks: {names(same)}.")
+    if bigger:
+        out.append(f"Holds like for like, and bigger than it looks: {names(bigger)}.")
+    for name, ev in sizes:
+        out.append(f"Holds like for like: doubling {name.lower()} goes with {ev['low']:.2f} to {ev['high']:.2f} "
+                   f"times the {t}.")
     if part:
         r = part[0]
+        u = "%" if gap_unit == "%" else "" if gap_unit == "units" else " points"
         out.append(f"Holds like for like, but smaller than it looks: {names(part)} (for {r['name'].lower()}, about "
-                   f"{round(abs(r['raw']))} points at first sight, about {round(abs(r['fair']))} like for like).")
+                   f"{round(abs(r['raw']))}{u} at first sight, about {round(abs(r['fair']))}{u} like for like).")
     if side:
         with_ = main if main and all(r.get("via_main") for r in side) else "other things in the file"
         left = max(round(abs(r["fair"])) for r in side)
+        u = "%" if gap_unit == "%" else "" if gap_unit == "units" else " points"
         out.append(f"Mostly explained by {with_}: {names(side)}. Like for like, less than a quarter of each gap is "
-                   f"left (at most {left} points).")
+                   f"left (at most {left}{u}).")
         ins = [r for r in side if r.get("inside")]
         if ins:
             i0 = ins[0]["inside"]
@@ -227,6 +242,8 @@ def _outcome_summary(O) -> list[str]:
     """The answer first, in three or four sentences: what happened and what it is worth; who it is about; which
     links hold like for like; the best scenario. Only numbers the review already has."""
     from .outcome import _fmt, _pct
+    if O.get("kind") == "value":
+        return _value_summary(O)
     if O.get("kind") != "rate":
         return []
     t = O["target_name"].lower()
@@ -285,6 +302,46 @@ def _outcome_summary(O) -> list[str]:
     elif bad:
         out.append(f"Moving {bad[0]['name'].lower()} from {bad[0]['from']} to {bad[0]['to']} would keep some, but looks "
                    f"unattractive on {(O.get('value') or {}).get('name', 'value').lower()} alone.")
+    return out
+
+
+def _value_summary(O) -> list[str]:
+    """For a price or an amount: what is typical, the biggest difference (per unit of size where that is the fair
+    way), which links hold like for like."""
+    from .outcome import _fmt, _pct
+    t, unit = O["target_name"].lower(), O.get("unit")
+    noun = O.get("noun") or "rows"
+    word = "average" if O.get("stat") == "average" else "typical"
+    out = [f"{word.capitalize()} {t}: {_fmt(O['overall'], unit)}. Half of the {indian(O['known'])} {noun} lie between "
+           f"{_fmt(O['q25'], unit)} and {_fmt(O['q75'], unit)}."]
+    shares = {g["column"]: (g.get("importance") or {}).get("level") for g in O.get("groups", [])}
+    shown = {f["topic"] for f in O.get("findings", [])}           # only what the findings show, so the two agree
+    ranked = sorted((g for g in O.get("groups", []) if g["kind"] in ("number", "category", "per") and lo_ok(g)
+                     and (not shown or g["column"] in shown)),
+                    key=lambda g: ({"high": 0, "medium": 1, "low": 2}.get(shares.get(g["column"]), 3)))
+    for g in ranked[:2]:
+        hi, lo = g["high"], g["low"]
+        ratio = hi["value"] / lo["value"]
+        if g["kind"] == "per":
+            out.append(f"Compared per {g['per'].lower()}, {t} is highest in {hi['group']} ({_fmt(hi['value'], unit)}) "
+                       f"and lowest in {lo['group']} ({_fmt(lo['value'], unit)}): about {ratio:.1f} times apart.")
+        else:
+            hw, lw = _who(O, g, hi["group"]), _who(O, g, lo["group"])
+            out.append(f"{hw[:1].upper() + hw[1:]}: {word} {t} {_fmt(hi['value'], unit)}, against "
+                       f"{_fmt(lo['value'], unit)} for {lw}" + (f": about {ratio:.1f} times as much." if ratio >= 1.15 else "."))
+    real = O.get("real") or []
+    hold = [r["name"].lower() for r in real if r["verdict"] in ("real", "partly")]
+    hold += [g["name"].lower() for g in O.get("groups", []) if "doubling" in (g.get("evidence") or {}).get("text", "")
+             and (g.get("evidence") or {}).get("level") == "strong" and g["name"].lower() not in hold]
+    side = [r["name"].lower() for r in real if r["verdict"] == "side"]
+    flips = [r["name"].lower() for r in real if r["verdict"] == "flips"]
+    if hold or side:
+        out.append(" ".join(x for x in (
+            (f"Compared like for like, {_and(hold)} {'stay' if len(hold) > 1 else 'stays'} linked to {t}." if hold else ""),
+            (f"{_and(flips)[:1].upper() + _and(flips)[1:]} {'turn' if len(flips) > 1 else 'turns'} the other way like "
+             "for like." if flips else ""),
+            (f"{_and(side)[:1].upper() + _and(side)[1:]} mostly {'come' if len(side) > 1 else 'comes'} along with "
+             "other columns." if side else "")) if x))
     return out
 
 

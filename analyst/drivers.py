@@ -37,6 +37,8 @@ MAX_FIXED = 300           # the main group as its own level, up to this many kin
 MAX_KINDS = 15            # categories compared kind by kind
 MIN_KIND = 0.005          # kinds rarer than this are pooled into 'other'
 RATE_CORR = 0.4
+# a size worth dividing by (price per sqft, per carat); age or tenure goes into the model but no "per" figure
+REAL_SIZE = re.compile(r"area|size|sq|feet|ft|metre|meter|m2|acre|weight|kg|carat|volume|litre|room", re.I)
 SKEW = 10
 MISLEADING = 0.5          # the fair gap is less than half the raw one, or the other way round
 REDUNDANT = 0.9           # a column another one gives for this share of rows repeats it: not compared on its own
@@ -253,7 +255,7 @@ def _drop_copies(X, names, info):
 MADE_OF = 0.95            # a number the other columns set this fully (a bill = the services chosen) is not compared
 
 
-def _drop_made_of(X, names, info):
+def _drop_made_of(X, names, info, prefer=None):
     """A number that the other columns almost fully decide (monthly charges = the services picked; total
     charges = months x monthly) can't be held equal while they change: comparing 'at the same bill' hides the
     services' own effect. Such numbers leave the fair comparison, the most decided one first; the record says
@@ -284,7 +286,8 @@ def _drop_made_of(X, names, info):
                     continue
                 coef, *_ = np.linalg.lstsq(A, v, rcond=None)
                 r2 = 1 - ((v - A @ coef) ** 2).sum() / ((v - v.mean()) ** 2).sum()
-                if r2 >= MADE_OF and (best is None or r2 > best[1]):
+                # the size (carat) stays while a column measured with it (x, y, z) can go instead
+                if r2 >= MADE_OF and (best is None or (it["column"] != prefer, r2) > (best[0] != prefer, best[1])):
                     best = (it["column"], float(r2))
         if best is None:
             break
@@ -476,8 +479,9 @@ def drivers_featured(f) -> Drivers:
     if main:
         lab = rel.labels(frame[main])
         d = pd.DataFrame({"g": lab, "y": y_raw})
-        rate_basis = size
-        if size:
+        per = size if size and REAL_SIZE.search(str(size)) else None   # per year of age is no fair basis
+        rate_basis = per
+        if per:
             s = rel.numbers(frame[size])
             if combined and size == combined["column"]:     # a rate on one definition only, the more common one
                 which = frame[f"{size} (which)"]
@@ -487,23 +491,23 @@ def drivers_featured(f) -> Drivers:
             d["size"] = s
         g = d.dropna(subset=["g", "y"]).groupby("g")
         tab = pd.DataFrame({"rows": g.size(), "typical": g["y"].mean() if scale == "yes/no" else g["y"].median()})
-        if size:
+        if per:
             tab["rate_rows"] = g["rate"].count()
-        if size:
+        if per:
             tab["rate"] = g["rate"].median()
             tab["typical_size"] = g["size"].median()
-        small = int(((tab["rate_rows"] if size else tab["rows"]) < MIN_ROWS).sum())
-        tab = tab[(tab["rate_rows"] if size else tab["rows"]) >= MIN_ROWS].sort_values("rate" if size else "typical",
+        small = int(((tab["rate_rows"] if per else tab["rows"]) < MIN_ROWS).sum())
+        tab = tab[(tab["rate_rows"] if per else tab["rows"]) >= MIN_ROWS].sort_values("rate" if per else "typical",
                                                                                       ascending=False)
         if len(tab) >= 2:
-            key = "rate" if size else "typical"
+            key = "rate" if per else "typical"
             hi, lo = tab.iloc[0], tab.iloc[-1]
             groups = {"column": main, "size": size, "rate_basis": rate_basis, "by": key, "small_groups_left_out": small,
-                      "overall_rate": float(d["rate"].median()) if size else None,
+                      "overall_rate": float(d["rate"].median()) if per else None,
                       "overall_typical": float(d["y"].mean() if scale == "yes/no" else d["y"].median()),
                       "rows": [{"group": str(k), "rows": int(r["rows"]), "typical": float(r["typical"]),
                                 **({"rate": float(r["rate"]), "typical_size": float(r["typical_size"]),
-                                    "rate_rows": int(r["rate_rows"])} if size else {})}
+                                    "rate_rows": int(r["rate_rows"])} if per else {})}
                                for k, r in tab.iterrows()],
                       "highest": str(tab.index[0]), "lowest": str(tab.index[-1]),
                       "ratio": float(hi[key] / lo[key]) if lo[key] else None}
@@ -580,7 +584,7 @@ def drivers_featured(f) -> Drivers:
     # 'internet = No', in 7 columns) can't be told apart from them: the fit would smear one effect over all
     # the copies and call each 'not clear'. Copies are dropped; the first one (the most direct) stays.
     X, names, info = _drop_copies(X, names, info)
-    X, names, info, made_of = _drop_made_of(X, names, info)
+    X, names, info, made_of = _drop_made_of(X, names, info, size)
     if size_col is not None:
         size_col = next((it for it in info if it["column"] == size_col["column"] and it["kind"] == "number"), None)
     beta, *_ = np.linalg.lstsq(X, yy, rcond=None)

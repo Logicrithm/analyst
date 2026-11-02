@@ -183,7 +183,12 @@ def _shown_effects(D) -> list[int]:
 
 
 def _held_for_groups(D) -> str:
-    return "the same size, every other column held equal" if D.get("size") else "every other column held equal"
+    return f"{_same_size(D)}, every other column held equal" if D.get("size") else "every other column held equal"
+
+
+def _same_size(D) -> str:
+    """'the same age', 'the same carpet area or super area': the size the model holds equal, by its own name."""
+    return f"the same {_readable(D['size']).lower()}"
 
 
 def _typical_word(D) -> str:
@@ -193,7 +198,7 @@ def _typical_word(D) -> str:
 def _held_equal(D) -> str:
     """What a fair comparison holds equal, in words. One model of every column at once (drivers.py): every
     other column is held equal, not only the main one."""
-    return "every other column held equal" + (", the same size included" if D.get("size") else "")
+    return "every other column held equal" + (f", {_readable(D['size']).lower()} included" if D.get("size") else "")
 
 
 # ---------------------------------------------------------------- the sections
@@ -238,7 +243,7 @@ def _group_line(R, kind="finding") -> list[dict]:
                 .say(" is ").fact("drivers", "groups.ratio", "times").say(" as high in ").name("drivers", f"groups.rows.{hi}.group")
                 .say(" (").fact("drivers", f"groups.rows.{hi}.rate", fmt).say(") as in ").name("drivers", f"groups.rows.{lo}.group")
                 .say(" (").fact("drivers", f"groups.rows.{lo}.rate", fmt).say("), the highest and lowest of ")
-                .length("drivers", "groups.rows").say(" ").name("drivers", "groups.column").say(" groups.").done()]
+                .length("drivers", "groups.rows").say(" ").name("drivers", "groups.column").say(" groups of 30 rows or more.").done()]
     if g["by"] == "fair":
         fmt = _effect_format(D)
         rows = g["rows"]
@@ -246,7 +251,7 @@ def _group_line(R, kind="finding") -> list[dict]:
             fmt = "pct_times"                            # one unit across the whole sentence
         ref = next(i for i, r in enumerate(rows) if r.get("reference"))
         st = Statement(R, kind).say("Compared with ").name("drivers", f"groups.rows.{ref}.group") \
-            .say(" at the same size" if D.get("size") else "").say(", with every other column held equal, ") \
+            .say(f" at {_same_size(D)}" if D.get("size") else "").say(", with every other column held equal, ") \
             .name("drivers", "target").say(" is ")
         ends = [i for i in (0, len(rows) - 1) if i != ref]
         for k, i in enumerate(ends):
@@ -254,14 +259,13 @@ def _group_line(R, kind="finding") -> list[dict]:
                 .name("drivers", f"groups.rows.{i}.group").say(" (95% range ").fact("drivers", f"groups.rows.{i}.low", fmt) \
                 .say(" to ").fact("drivers", f"groups.rows.{i}.high", fmt) \
                 .say(": not a clear difference)" if round(rows[i]["low"], 1) <= 0 <= round(rows[i]["high"], 1) else ")")
-        return [st.say(", among ").length("drivers", "groups.rows").say(" ").name("drivers", "groups.column")
-                .say(" groups.").done()]
+        return [st.say(", among ").length("drivers", "groups.rows").say(" ").name("drivers", "groups.column").say(" groups of 30 rows or more.").done()]
     fmt = _value_format(D)
     return [Statement(R, kind).say(_typical_word(D)).name("drivers", "target").say(" is highest in ")
             .name("drivers", f"groups.rows.{hi}.group").say(" (").fact("drivers", f"groups.rows.{hi}.typical", fmt)
             .say(") and lowest in ").name("drivers", f"groups.rows.{lo}.group").say(" (")
             .fact("drivers", f"groups.rows.{lo}.typical", fmt).say("), among ").length("drivers", "groups.rows")
-            .say(" ").name("drivers", "groups.column").say(" groups.").done()]
+            .say(" ").name("drivers", "groups.column").say(" groups of 30 rows or more.").done()]
 
 
 def _effect_line(R, i, kind) -> dict:
@@ -941,16 +945,26 @@ def _about(R) -> list[dict]:
         out.append(Statement(R, "detail").name("outcome", "target").say(" = ").fact("outcome", "yes", "text")
                    .say(" means, in your words: ").fact("intake", "person.followups.outcome_means", "text").say(".").done())
     n = R["intake"]["dataset"].get("n_rows")
+    used = (R.get("screen") or {}).get("rows_after")
+    known = []
+    if used and R["outcome"]["known"] < used:
+        known.append(Statement(R, "detail").fact("outcome", "known", "count").say(" of the ")
+                   .fact("screen", "rows_after", "count").say(" rows used have ").name("outcome", "target")
+                   .say(" filled in; the findings are about those.").done())
     out += [x for x in _review_data(R)                   # 'used: 7,043 rows' says nothing when every row was used
             if not (x["text"].startswith("Used for the analysis") and f"{indian(n)} rows" in x["text"])]
+    at = next((i + 1 for i, x in enumerate(out) if x["text"].startswith("Used for the analysis")), len(out))
+    out[at:at] = known                                   # the row counts in order: file, removed, used, with an answer
     return out                                           # 'no dates' is said once, under what it can't tell
 
 
 def _evidence_line(R, gi) -> dict | None:
     g = R["outcome"]["groups"][gi]
     ev = g.get("evidence")
-    if not ev or R["outcome"].get("kind") != "rate":
+    if not ev:
         return None
+    if ev.get("text"):                                   # said in the outcome review, with its own units
+        return Statement(R, "evidence").fact("outcome", f"groups.{gi}.evidence.text", "text").done()
     p = f"groups.{gi}.evidence"
     st = Statement(R, "evidence").say(EVIDENCE[ev["level"]] + ": compared like for like, ")
     if ev["clear"]:
@@ -1067,25 +1081,44 @@ def _limits_conf(R) -> list[dict]:
     O = R["outcome"]
     noun = O.get("noun") or "cases"
     out = _review_limits(R)[1:]                          # 'not proof of cause': said under what it can't tell
-    out.append(Statement(R).say("How sure: 'strong' means even the cautious end of the like-for-like range is "
-                                "at least 5 points; 'weak' means there may be no gap at all.").done())
-    more = [f"trying a change on a random half of the {noun} and comparing after a few months"]
-    out.append(Statement(R).say("What would make this surer: " + "; ".join(more) + ".").done())
+    bar = {"%": "10%", "units": "5% of the typical value"}.get(O.get("gap_unit"), "5 points")
+    size = any("doubling" in (g.get("evidence") or {}).get("text", "") for g in O.get("groups", []))
+    out.append(Statement(R).say(f"How sure: 'strong' means even the cautious end of the like-for-like range is "
+                                f"at least {bar}" + (" (for a size: doubling it goes with at least 10% more)" if size else "")
+                                + "; 'weak' means there may be no gap at all.").done())
+    if O.get("whatif"):
+        out.append(Statement(R).say(f"What would make this surer: trying a change on a random half of the {noun} "
+                                    "and comparing after a few months.").done())
     return out
 
 
 def _method(R) -> list[dict]:
+    """The method as it was actually run on this file: no part that this report does not have."""
     O = R["outcome"]
+    D = R.get("drivers") or {}
+    model = {"yes/no": "logistic regression, as the outcome is yes or no",
+             "log": f"a straight-line regression on the logarithm of {O['target_name'].lower()}, so gaps are in %",
+             "units": f"a straight-line regression of {O['target_name'].lower()}"}.get(D.get("scale"), "a regression")
+    text = ("rows, as counted. 'Like for like' comes from one model of every column at once (" + model + "), which "
+            "gives each column's gap with the others held equal, and its 95% range.")
+    if O.get("segment"):
+        text += " The combination is the pair of groups with the most extra cases beyond both on their own."
+    if O.get("whatif"):
+        text += " Scenarios move 1 in 5 of a group to the next better one and use both gaps as the range."
+    if O.get("benchmark"):
+        text += " The benchmark divides each row's value by its size and takes the middle value in each place."
     return [Statement(R).say("Each finding compares groups on all ").fact("outcome", "known", "count")
-            .say(" rows, as counted. 'Like for like' comes from one model of every column at once (logistic "
-                 "regression for a yes/no outcome), which gives each column's gap with the others held equal, and "
-                 "its 95% range. The combination is the pair of groups with the most extra cases beyond both on "
-                 "their own. Scenarios move 1 in 5 of a group to the next better one and use both gaps as the range. "
-                 "Every number in this report is read from the analysis records saved with it.").done()]
+            .say(" " + text + " Every number in this report is read from the analysis records saved with it.").done()]
+
+
+def _use(R) -> list[dict]:
+    B = R["outcome"].get("benchmark")
+    return [Statement(R, "finding").fact("outcome", "benchmark.text", "text").done()] if B else []
 
 
 OUTCOME_SECTIONS = [("Summary", _summary), ("About the data", _about), ("What we found", _found_ranked),
-                    ("Like for like", _like), ("What to do", _todo), ("What this data can't tell you", _cant_tell),
+                    ("Like for like", _like), ("What to do", _todo), ("What to use it for", _use),
+                    ("What this data can't tell you", _cant_tell),
                     ("Limits and confidence", _limits_conf),
                     ("The exact numbers", _exact), ("How to test each action", _plans), ("How this was worked out", _method), ("More findings", _review_found("outcome", more=True)),
                     ("Fair comparisons", _fair), ("What matters most", _what_matters), ("Can it be predicted", _model),
@@ -1433,9 +1466,9 @@ def _groups_html(R) -> str:
     rows = g["rows"]
     pick = rows if len(rows) <= 24 else rows[:14] + [None] + rows[-8:]
     out = [(None, None, None) if r is None else (_readable(r["group"]), r[key], fmt(r[key])) for r in pick]
-    what = (f"{_readable(D['target'])} per {_readable(g['rate_basis'])}" if key == "rate"
+    what = (f"typical {_readable(D['target'])} per {_readable(g['rate_basis'])}" if key == "rate"
             else f"typical {_readable(D['target'])}")
-    return _bars(out, f"Median {what} by {_readable(g['column'])} (groups with at least 30 rows)")
+    return _bars(out, f"{what[:1].upper() + what[1:]} by {_readable(g['column'])} (groups with at least 30 rows)")
 
 
 def _dots(rows, fmt, caption, legend) -> str:
@@ -1477,7 +1510,7 @@ def _legend(held) -> str:
 def _fair_html(R) -> str:
     D = R.get("drivers") or {}
     idx = _shown_effects(D)[:MAX_EFFECTS] if D else []
-    rows = [(f"{_readable(e['column'])}: {e['level']}", e["fair"], e["low"], e["high"], e["raw"], e["clear"])
+    rows = [(f"{_readable(e['column'])}: {_readable(e['level'])}", e["fair"], e["low"], e["high"], e["raw"], e["clear"])
             for e in (D["effects"][i] for i in idx)]
     return _dots(rows, FORMATS[_effect_format(D)] if D else str, "Each kind against the most common kind of its column",
                  _legend(_held_equal(D)) if D else "")
@@ -1606,6 +1639,7 @@ OUTCOME_CSS = """
 .o-meta{color:var(--muted);font-size:14px;margin:0 0 24px}.o-meta b{color:var(--ink);font-weight:600}
 .o-summary{background:var(--soft);border-radius:14px;padding:20px 22px;margin:0 0 8px}
 .o-summary p{margin:0 0 10px;font-size:16px}.o-summary p:last-child{margin:0}
+.o-summary .o-sumhead{font-size:13px;margin:0 0 8px;color:var(--muted);font-weight:600}
 .o-note{font-size:14px;color:var(--muted);margin:0 0 8px}
 ul.o-about{list-style:none;padding:0;margin:0}ul.o-about li{padding:4px 0;font-size:15px}
 ol.o-found{list-style:none;padding:0;margin:0;counter-reset:f}
@@ -1659,9 +1693,9 @@ def _outcome_html(rep) -> str:
              f'<p class="o-meta">{_e(R["intake"]["file"]["name"])} · {indian(O["known"])} '
              f'{_e(O.get("noun") or "rows")}' + (f' · Your question: <b>{_e(goal)}</b>' if goal else "") + "</p>"]
     if by.get("Summary"):
-        parts.append('<div class="o-summary">' + "".join(f"<p>{_e(it['text'])}</p>" for it in by["Summary"]) + "</div>")
-        parts.append('<p class="o-note">Patterns in the data, not proof of cause. Scenarios are not promises: '
-                     "try any change on a random half first.</p>")
+        parts.append('<div class="o-summary"><h2 class="o-sumhead">Summary</h2>' + "".join(f"<p>{_e(it['text'])}</p>" for it in by["Summary"]) + "</div>")
+        parts.append('<p class="o-note">Patterns in the data, not proof of cause.' + (
+            " Scenarios are not promises: try any change on a random half first." if O.get("whatif") else "") + "</p>")
     if by.get("About the data"):
         parts.append("<h2>About the data</h2><ul class='o-about'>" +
                      "".join(f"<li>{_e(_cap(it['text']))}</li>" for it in by["About the data"]) + "</ul>")
@@ -1706,9 +1740,13 @@ def _outcome_html(rep) -> str:
                 + "</dl></details>") if mine else ""
             cards.append(f'<div class="o-act{" no" if it.get("loses") else ""}"><h3>{_e(title)}</h3><p>{_e(rest)}</p>'
                          f"{plan}</div>")
-        parts.append("<h2>What to do</h2>" + "".join(cards) +
+        parts.append("<h2>What to do</h2>" + "".join(cards) + (
                      '<p class="o-note">Scenarios, not promises. Only things that can be changed are listed (age, region '
-                     "and the like are left out).</p>")
+                     "and the like are left out).</p>" if O.get("whatif") else ""))
+    if by.get("What to use it for"):
+        B = O["benchmark"]
+        parts.append("<h2>What to use it for</h2>" + "".join(f"<p>{_e(it['text'])}</p>" for it in by["What to use it for"])
+                     + _bars_ref(B["chart"]))
     if by.get("What this data can't tell you"):
         parts.append("<h2>What this data can't tell you</h2><ul class='o-about'>" +
                      "".join(f"<li>{_e(it['text'])}</li>" for it in by["What this data can't tell you"]) + "</ul>")
@@ -1734,7 +1772,7 @@ def _outcome_html(rep) -> str:
             + "".join(parts) + "</main></body></html>")
 
 
-MAIN_OUTCOME = {"Summary", "About the data", "What we found", "Like for like", "What to do",
+MAIN_OUTCOME = {"Summary", "About the data", "What we found", "Like for like", "What to do", "What to use it for",
                 "What this data can't tell you", "Limits and confidence"}
 
 
@@ -1823,7 +1861,7 @@ def untraced(rep: Report) -> list[str]:
             text = it["text"]
             # numbers the report itself fixes (a 95% range, within 20%, a 30-row floor) are part of the wording;
             # taken out first, so a sourced '9' can't be matched inside '95%'
-            fixed = lambda t: re.sub(r"(95% range|within 20%|under 30 rows|R squared|at least 5 points|1 in 5)", " ", t)
+            fixed = lambda t: re.sub(r"(95% range|within 20%|under 30 rows|R squared|at least 5 points|at least 10%|5% of the typical value|at least 10% more|1 in 5|30 rows or more|at least 30 rows)", " ", t)
             text = fixed(text)
             for src in sorted(it["sources"], key=lambda x: -len(x["shown"])):     # '30' before '3'
                 expect = _expected(rep, src)

@@ -254,6 +254,9 @@ def _report(args) -> int:
     folder = save_cleaning(cleaned, args.out)
     paths = save_report(rep, folder)
     print()
+    goal = rep.records["intake"]["person"].get("goal")
+    if goal and not any(it["text"].startswith("Your question") for it in rep.sections[0]["items"]):
+        print(f" - Your question: {goal}")
     for item in rep.sections[0]["items"]:
         print(" - " + item["text"][:1].upper() + item["text"][1:])
     print()
