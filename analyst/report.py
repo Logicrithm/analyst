@@ -430,6 +430,7 @@ def _data(R) -> list[dict]:
                     for k in range(len(r["examples"])):
                         st.say(", " if k else "").fact("screen", f"rules.{i}.examples.{k}", "text")
                 out.append(st.say(".").done())
+                out[-1]["rule_detail"] = True                # the list: kept in 'What was done to it'
         for i, r in enumerate(S["rules"]):
             if r.get("skipped"):
                 out.append(Statement(R, "detail").name("screen", f"rules.{i}.column").say(": ")
@@ -952,7 +953,11 @@ def _about(R) -> list[dict]:
                    .fact("screen", "rows_after", "count").say(" rows used have ").name("outcome", "target")
                    .say(" filled in; the findings are about those.").done())
     out += [x for x in _review_data(R)                   # 'used: 7,043 rows' says nothing when every row was used
-            if not (x["text"].startswith("Used for the analysis") and f"{indian(n)} rows" in x["text"])]
+            if not (x["text"].startswith("Used for the analysis") and f"{indian(n)} rows" in x["text"])
+            and not x.get("rule_detail")]                # each broken value is listed under 'What was done to it'
+    for x in out:
+        if x["text"].endswith("in the cleaned files):"):
+            x["text"] = x["text"][:-2] + "; each is listed under 'What was done to it')."
     at = next((i + 1 for i, x in enumerate(out) if x["text"].startswith("Used for the analysis")), len(out))
     out[at:at] = known                                   # the row counts in order: file, removed, used, with an answer
     return out                                           # 'no dates' is said once, under what it can't tell
@@ -993,6 +998,18 @@ def _found_ranked(R) -> list[dict]:
         if f["topic"] == "overall" and O.get("summary"):
             continue                                     # the summary's first sentence says it
         items = []
+        k = next((k for k, c in enumerate(O.get("cards") or []) if c["finding"] == i), None)
+        if k is not None:
+            c = O["cards"][k]
+            items.append(Statement(R, "finding").fact("outcome", f"cards.{k}.title", "text").say(": ")
+                         .fact("outcome", f"cards.{k}.shows", "text").done())
+            for part, kind_ in (("fair", "evidence"), ("sure", "sure"), ("matters", "importance")):
+                if c.get(part):
+                    items.append(Statement(R, kind_).fact("outcome", f"cards.{k}.{part}", "text").done())
+            for it in items:
+                it["finding"] = i
+            out += items
+            continue
         st = Statement(R, "finding")
         if f["topic"].startswith("segment:"):
             st.fact("outcome", f"findings.{i}.title", "text").say(". ")
@@ -1151,6 +1168,11 @@ def build_report(records: dict) -> Report:
         sections = [(t, fn(R)) for t, fn in SALES_SECTIONS]
     elif kind == "outcome":
         O_ = R["outcome"]
+        from .cards import make_cards, card_summary
+        O_.setdefault("summary_base", list(O_.get("summary") or []))
+        O_["summary"] = list(O_["summary_base"])
+        O_["cards"] = make_cards(R)                      # each finding once, whole (cards.py)
+        O_["summary"] = card_summary(R, O_["cards"])
         title = (f"Which {O_['noun']} {O_['did']}, and what goes with it" if O_.get("noun") and O_.get("did")
                  else f"What goes with {O_['target_name'].lower()}")
         sections = [(t, fn(R)) for t, fn in OUTCOME_SECTIONS if t not in MODEL_SECTIONS or R.get("model")]
@@ -1654,6 +1676,12 @@ width:28px;height:28px;border-radius:50%;display:grid;place-items:center;margin-
 .o-ev{display:inline-block;font-size:13px;font-weight:600;padding:2px 10px;border-radius:999px;margin:0 0 8px}
 .o-ev.strong{color:var(--good);background:var(--good-bg)}.o-ev.suggestive{color:var(--warn);background:var(--warn-bg)}
 .o-ev.weak{color:var(--muted);background:var(--soft)}
+.o-fair{margin:0 0 10px;font-size:15px}
+dl.o-card{display:grid;grid-template-columns:150px 1fr;gap:6px 14px;margin:0 0 10px;font-size:14px}
+dl.o-card dt{color:var(--muted);font-weight:600}dl.o-card dd{margin:0}
+dl.o-card dd.o-ev{display:block;border-radius:8px;padding:2px 8px;font-weight:500}
+.o-ev.tied{color:var(--warn);background:var(--warn-bg)}
+@media (max-width:560px){dl.o-card{grid-template-columns:1fr}dl.o-card dt{margin-top:4px}}
 .o-nums{font-size:13.5px;color:var(--muted);margin:6px 0 0}
 .bar .track{position:relative}.bar .refl{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink);opacity:.35}
 .o-act{border:1px solid var(--line);border-radius:14px;padding:16px 20px;margin:12px 0}
@@ -1717,10 +1745,20 @@ def _outcome_html(rep) -> str:
             head = next((i for i in items if i["kind"] == "finding"), None)
             ev = next((i for i in items if i["kind"] == "evidence"), None)
             im = next((i for i in items if i["kind"] == "importance"), None)
+            sure = next((i for i in items if i["kind"] == "sure"), None)
             nums = [i for i in by.get("The exact numbers") or [] if i.get("finding") == k]
             f = O["findings"][k] if k is not None else {}
             level = (next((g.get("evidence") for g in O["groups"] if g["column"] == f.get("topic")), None) or {}).get("level")
             chart = _bars_ref(f["chart"]) if f.get("chart") and f["chart"].get("type") == "bars" else ""
+            if sure:                                     # a card: what it shows, like for like, how sure, how much
+                title, _, shows = head["text"].partition(": ")
+                lis.append("<li><div>" + f'<p class="o-head"><b>{_e(title)}</b>: {_e(shows)}</p>' +
+                           (f'<p class="o-fair">{_e(ev["text"])}</p>' if ev else "") +
+                           '<dl class="o-card">' + f'<dt>How sure</dt><dd class="o-ev {level}">{_e(sure["text"])}</dd>' +
+                           (f'<dt>How much it matters</dt><dd>{_e(im["text"])}</dd>' if im else "") + "</dl>" + chart +
+                           "".join(f'<details class="o-num"><summary>The exact numbers</summary><p class="o-nums">'
+                                   f'{_e(i["text"])}</p></details>' for i in nums) + "</div></li>")
+                continue
             lis.append("<li><div>" + (f'<p class="o-head">{_e(head["text"])}</p>' if head else "") +
                        ('<div class="o-tags">' + (f'<span class="o-ev {level}">{_e(ev["text"])}</span> ' if ev else "") +
                         (f'<span class="o-im">{_e(im["text"])}</span>' if im else "") + "</div>" if ev or im else "") + chart +

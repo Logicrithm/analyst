@@ -168,10 +168,10 @@ def _outcome_meanings(O) -> None:
             a, b = _about(sg["a_rate"]), _about(sg["b_rate"])
             alone = f"{a} in 10 for each" if a == b else f"{a} and {b.replace('about ', '')} in 10"
             held = sg["yes"] / O["count"]
-            f["meaning"] = (f"Where both are true, {_of10(sg['rate']).lower()} {noun} {what}: more than for either one "
-                            f"on its own ({alone}). "
-                            + (f"This is the group to look at first: it holds {_about(held)} in 10 of all {who_all}."
-                               if held >= 0.3 and O.get("tone") == "bad" else f"It holds {_about(held)} in 10 of them."))
+            from .outcome import _pct
+            f["meaning"] = (f"More than for either one on its own ({_pct(sg['a_rate'])} and {_pct(sg['b_rate'])})."
+                            + (" This is the group to look at first." if held >= 0.3 and O.get("tone") == "bad" else ""))
+            # its share of all of them is in its 'how much it matters' line: one figure, one form
         elif g and O["kind"] == "value" and g["kind"] in ("category", "number") and lo_ok(g):
             hi, lo = g["high"], g["low"]
             ratio = hi["value"] / lo["value"]
@@ -219,15 +219,13 @@ def _real_plain(real, main, t, noun="cases", gap_unit=None, sizes=()) -> str:
     if part:
         r = part[0]
         u = "%" if gap_unit == "%" else "" if gap_unit == "units" else " points"
-        out.append(f"Holds like for like, but smaller than it looks: {names(part)}" + (
-            f" (for {r['name'].lower()}, about {round(abs(r['raw']))}{u} at first sight, about {round(abs(r['fair']))}{u} "
-            "like for like)." if gap_unit not in ("%", "units") else "."))   # a price's figures are in its finding
+        out.append(f"Holds like for like, but smaller than it looks: {names(part)}.")   # its figures are in its card
     if side:
         with_ = main if main and all(r.get("via_main") for r in side) else "other things in the file"
         left = max(round(abs(r["fair"])) for r in side)
         u = "%" if gap_unit == "%" else "" if gap_unit == "units" else " points"
-        out.append(f"Mostly explained by {with_}: {names(side)}. Like for like, less than a quarter of each gap is "
-                   f"left (at most {left}{u}).")
+        out.append(f"Mostly explained by {with_}: {names(side)}; the chart below shows how little of each one's gap "
+                   "is left like for like.")
         ins = [r for r in side if r.get("inside")]
         if ins:
             i0 = ins[0]["inside"]

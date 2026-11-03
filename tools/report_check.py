@@ -15,6 +15,9 @@ itself? Run on the exam files; it fails a report on any of these, with the lines
   evidence    'strong evidence' without the two groups it compares
   overclaim   'real reason', 'loses money', 'causes' in the main part (links are not proof of cause)
   crash       the review step failed and the report silently fell back to a plainer one
+  competing   a finding's like-for-like figure given again elsewhere in the main part in another form
+  units       a price or amount report speaking of 'points'
+  wording     wording the baseline readers could not follow ('Known before the outcome?')
 """
 from __future__ import annotations
 
@@ -93,7 +96,10 @@ def check(rep) -> dict:
         for m in JARGON.finditer(s):
             out["jargon"].append(f"'{m.group(0)}' in: {s[:90]}")
     seen = defaultdict(int)
-    for s in _sentences(body_text):
+    # the summary may quote a finding's sentence word for word (one number, one form); repeats elsewhere count
+    not_summary = " ".join(it["text"] for s in rep.sections if s["title"] not in TECHNICAL and s["title"] != "Summary"
+                           for it in s["items"])
+    for s in _sentences(not_summary):
         seen[s.lower()] += 1
     out["repeats"] = [f"x{n}: {s[:90]}" for s, n in seen.items() if n > 1]
     if rep.records.get("review_error"):
@@ -116,8 +122,30 @@ def check(rep) -> dict:
             out["summary"].append(f"numbers in the summary found nowhere else in the report: {sorted(missing)[:5]}")
         for s in rep.sections:
             for it in s["items"]:
-                if it["kind"] == "evidence" and not re.search(r" against | comparing | doubling |^Can.t be told apart", it["text"]):
+                if it["kind"] == "evidence" and not re.search(r" against | comparing | doubling | twice the |^Can.t be told apart", it["text"]):
                     out["evidence"].append(f"says how strong without naming what it compares: {it['text'][:80]}")
+    # one finding, one number: outside its own card (and the summary that quotes it), no other like-for-like figure
+    # for the same column in the main part
+    O_ = rep.records.get("outcome") if rep.records.get("pick") == "outcome" else None
+    nums_of = lambda x: {n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", x)}
+    for c in (O_ or {}).get("cards") or []:
+        own = nums_of(" ".join(str(c.get(k, "")) for k in ("shows", "fair", "sure", "matters")))
+        name = c["title"].lower()
+        for sec in rep.sections:
+            if sec["title"] in TECHNICAL or sec["title"] in ("Summary", "What we found"):
+                continue
+            for it in sec["items"]:
+                for sent in re.split(r"(?<=[.;])\s+", it["text"]):
+                    if name in sent.lower() and re.search(r"like for like|alike in every", sent, re.I):
+                        extra = nums_of(sent) - own - {"1", "5", "10", "2"}
+                        if extra:
+                            out["competing"].append(f"{c['title']}: '{sent[:90]}' has {sorted(extra)[:4]} besides its card")
+    # units: a gap between two percentages is in points; a price gap never is
+    if O_ and O_.get("kind") == "value" and re.search(r"\d percentage points|\d points", body_text):
+        out["units"].append("a price or amount report speaks of 'points'")
+    for old_ in ("Known before the outcome", "less than a quarter of each gap"):
+        if old_ in body_text:
+            out["wording"].append(f"old wording readers didn't follow: '{old_}'")
     for m in re.finditer(r"real reasons?|loses money|lose money|\b(?:causes|caused|is the cause)\b(?! the other)",
                          body_text, re.I):
         if not re.search(r"not proof of cause|cause\b.{0,3}$", body_text[max(0, m.start() - 20):m.end() + 2]):
