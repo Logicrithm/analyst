@@ -155,7 +155,11 @@ def _outcome_meanings(O) -> None:
         elif f["topic"] == "real" and O.get("real"):
             sizes = [(g["name"], g["evidence"]) for g in O.get("groups", []) if (g.get("evidence") or {}).get("clear")
                      and "doubling" in g["evidence"].get("text", "")]
-            f["meaning"] = _real_plain(O["real"], main, t, noun, O.get("gap_unit"), sizes)
+            # where a finding compares its own two groups, the words follow that pair (Mumbai against Bhiwadi)
+            pairs = {g["column"]: g["evidence"] for g in O.get("groups", []) if (g.get("evidence") or {}).get("pair")}
+            real = [{**r, "raw": pairs[r["column"]]["raw"], "fair": pairs[r["column"]]["fair"]}
+                    if r["column"] in pairs and r["verdict"] in ("real", "partly") else r for r in O["real"]]
+            f["meaning"] = _real_plain(real, main, t, noun, O.get("gap_unit"), sizes)
             if O.get("made_of"):
                 f["meaning"] += (f" Not compared on their own: {_and([m.lower() for m in O['made_of']])}, as the other "
                                  "columns almost decide them (measures of the same thing).")

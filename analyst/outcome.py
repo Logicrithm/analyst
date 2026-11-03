@@ -754,7 +754,7 @@ def _real_finding(R, real) -> dict:
                                                  if R.get("gap_unit") == "%" else f"Gap in {R['target_name'].lower()}"),
                       "a": "At first sight",
                       "b": "Among rows alike in everything else",
-                      "rows": [{"label": f"{r['name']}: {r['level']}" + (f" vs {r['reference']}" if r.get("number") else ""),
+                      "rows": [{"label": f"{r['name']}: {r['level']}" + (f" vs {r['reference']}" if r.get("reference") is not None else ""),
                                 "a": abs(r["raw"]), "b": abs(r["fair"]) if r["fair"] * r["raw"] > 0 else 0.0,
                                 "a_shown": pts(r["raw"]), "b_shown": pts(r["fair"])} for r in real]}}
 
@@ -784,12 +784,16 @@ def _evidence(R, D, groups) -> None:
                                      f"{lo:.2f} to {hi:.2f} times the {R['target_name'].lower()}."}
             continue
         r = real.get(g["column"]) or nums.get(g["column"])
+        pair = _pair(D, g)
+        if pair:                                         # the headline's own two groups, like for like
+            r = {**(r or {}), **pair}
         if not r or r.get("low") is None:
             continue
         lo, hi = sorted((abs(r["low"]), abs(r["high"]))) if r["low"] * r["high"] > 0 else (0.0, max(abs(r["low"]), abs(r["high"])))
         clear = r["low"] * r["high"] > 0
         level = "weak" if not clear else "strong" if lo >= strong else "suggestive"
-        ev = {"level": level, "low": lo, "high": hi, "clear": clear,
+        ev = {"level": level, "low": lo, "high": hi, "clear": clear, "pair": bool(r.get("pair")),
+              **({"raw": r["raw"], "fair": r["fair"]} if r.get("pair") else {}),
               "from": r.get("from"), "to": r.get("to"), "level_name": r.get("level"), "reference": r.get("reference")}
         span = _gap_span(lo, hi, scale, R.get("unit"), up=(r["low"] + r["high"]) >= 0)
         named = isinstance(r.get("level"), str) and r.get("reference") is not None    # a kind, not a number
@@ -801,13 +805,46 @@ def _evidence(R, D, groups) -> None:
                 if r.get("from") is not None else "")
         word = {"strong": "Strong evidence", "suggestive": "Suggestive evidence", "weak": "Weak evidence"}[level]
         raw = r.get("raw")
-        flip = ", the other way round" if clear and r.get("verdict") == "flips" else ""
+        flips = (r["raw"] * r["fair"] < 0 and abs(r["raw"]) >= 1) if r.get("pair") else r.get("verdict") == "flips"
+        flip = ", the other way round" if clear and flips else ""
         first = (f" (at first sight: {_first_sight(raw, scale, R.get('unit'))}{flip})"
-                 if raw is not None and abs(raw) >= 1 and g["column"] in real and scale != "yes/no" else "")
+                 if raw is not None and abs(raw) >= 1 and (g["column"] in real or r.get("pair")) and scale != "yes/no" else "")
         ev["text"] = (f"{word}: compared like for like, the gap is still {span}{what}{first}." if clear else
                       f"{word}: compared like for like, there may be no gap at all (between none and "
                       f"{_gap_span(0, hi, scale, R.get('unit'), True).split(' to ')[-1]}){what}.")
         g["evidence"] = ev
+
+
+def _pair(D, g) -> dict | None:
+    """The headline's two groups (Mumbai and Bhiwadi) compared like for like, from the model's own effects and
+    their covariance: b_hi − b_lo with its 95% range. Only where both are kinds of the model (not '(other)')."""
+    if (D or {}).get("scale") in (None, "yes/no"):
+        return None
+    show = (lambda v: (math.exp(v) - 1) * 100) if D["scale"] == "log" else (lambda v: v)
+    raw = (g["high"]["value"] / g["low"]["value"] - 1) * 100 if D["scale"] == "log" and g["low"]["value"] else \
+        g["high"]["value"] - g["low"]["value"]
+    num = lambda v: float(v) if re.fullmatch(r"\d+(?:\.\d+)?", str(v).strip()) else None
+    e = next((e for e in D.get("effects", []) if e["column"] == g["column"] and e["kind"] == "number" and "b" in e), None)
+    hx, lx = num(g["high"]["group"]), num(g["low"]["group"])
+    if e and hx is not None and lx is not None and hx != lx and not (e["logged"] and min(hx, lx) <= 0):
+        # a count (3 children against 1): the model's slope over the same step
+        step = (math.log(hx) - math.log(lx)) if e["logged"] else hx - lx
+        d, se = e["b"] * step, abs(e["se"] * step)
+        return {"low": show(d - 1.96 * se), "high": show(d + 1.96 * se), "fair": show(d), "raw": raw,
+                "level": str(g["high"]["group"]), "reference": str(g["low"]["group"]), "pair": True}
+    C = ((D or {}).get("contrasts") or {}).get(g["column"])
+    if not C or g.get("kind") != "category":
+        return None
+    norm = lambda v: re.sub(r"\s+", " ", str(v)).strip().lower()
+    at = {norm(v): i for i, v in enumerate(C["levels"])}
+    a, b = at.get(norm(g["high"]["group"])), at.get(norm(g["low"]["group"]))
+    if a is None or b is None or a == b:
+        return None
+    d = C["b"][a] - C["b"][b]
+    var = C["cov"][a][a] + C["cov"][b][b] - 2 * C["cov"][a][b]
+    se = math.sqrt(max(var, 0.0))
+    return {"low": show(d - 1.96 * se), "high": show(d + 1.96 * se), "fair": show(d), "raw": raw,
+            "level": str(g["high"]["group"]), "reference": str(g["low"]["group"]), "pair": True}
 
 
 def _first_sight(v, scale, unit) -> str:
@@ -1284,7 +1321,7 @@ def _words(R):
                                                                 g["evidence"]["text"]).rstrip(".") for g in sure)
             A.append({"title": f"Compare like with like on {_num_and([g['name'].lower() for g in sure])}.",
                       "text": f"To judge whether one {t} figure is high or low, set it against {n_} that match on these first. "
-                              f"They make the biggest gaps even with everything else held equal ({gaps})."})
+                              f"They make the biggest like-for-like gaps ({gaps})."})
     if R.get("leaks"):
         L = [x["name"] for x in R["leaks"]]
         it = "it" if len(L) == 1 else "they"
