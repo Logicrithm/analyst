@@ -113,6 +113,7 @@ def _cluster_se(X, e, groups):
         g = len(codes)
         meat = sums.T @ sums * (g / max(g - 1, 1)) * ((n - 1) / max(n - k, 1))
     cov = bread @ meat @ bread
+    _cluster_se.cov = cov                                # kept for pair contrasts (Mumbai against Bhiwadi)
     return np.sqrt(np.clip(np.diag(cov), 0, None))
 
 
@@ -594,6 +595,22 @@ def drivers_featured(f) -> Drivers:
     if clusters is not None and len(set(clusters)) < 20:
         clusters = None
     se = _cluster_se(X, e, None if clusters is None else clusters.astype(str))
+    # every kind of a category against every other, like for like: the headline's own pair can be compared
+    # (b[level] and their covariance; the reference kind is 0). Not for yes/no, whose effects are averaged.
+    contrasts = {}
+    if scale != "yes/no":
+        cov = _cluster_se.cov
+        refs = {it["column"]: it["reference"] for it in info if it["kind"] == "category"}
+        if main:
+            refs[main] = main_ref
+        for col, ref in refs.items():
+            idx = [(nm.split("=", 1)[1], j) for j, nm in enumerate(names)
+                   if nm.startswith(col + "=") and "==" not in nm]
+            if idx:
+                js = [j for _, j in idx]
+                contrasts[col] = {"levels": [str(ref)] + [str(k) for k, _ in idx],
+                                  "b": [0.0] + [float(beta[j]) for j in js],
+                                  "cov": [[0.0] * (len(js) + 1)] + [[0.0] + [float(cov[a, b]) for b in js] for a in js]}
     # A yes/no outcome near 0% or 100% (two-year contracts churn 3%) bends a straight line: the effects are
     # worked out with a logistic model instead, then given back as the average change in percentage points.
     ame = {}
@@ -677,6 +694,7 @@ def drivers_featured(f) -> Drivers:
                 (not it["logged"] or it["q25"] > 0):
             step = (math.log(it["q75"]) - math.log(it["q25"])) if it["logged"] else it["q75"] - it["q25"]
             effects.append({"column": it["column"], "kind": "number", "from": round(it["q25"], 4), "to": round(it["q75"], 4),
+                            "b": float(b), "se": float(s), "logged": bool(it["logged"]),
                             "fair": round(_shown(b * step, scale, unit), 2), "low": round(_shown(lo * step, scale, unit), 2),
                             "high": round(_shown(hi * step, scale, unit), 2), "clear": bool(lo > 0 or hi < 0)})
         elif it is size_col and it["logged"] and scale == "log":
@@ -685,7 +703,7 @@ def drivers_featured(f) -> Drivers:
                             "clear": bool(lo > 0 or hi < 0)})
     effects.sort(key=lambda d: (d["kind"] != "size", not d["clear"], -abs(d.get("fair", 0))))
     r2_all = _oof_together(frame, used, plan, count_vals, y, max((d["share"] for d in explained), default=0.0))
-    rec = {"target": target, "scale": scale, "yes": None if yes is None else str(yes), "unit": unit,
+    rec = {"contrasts": contrasts, "target": target, "scale": scale, "yes": None if yes is None else str(yes), "unit": unit,
            "rows": int(ok_rows.sum()), "explained": explained, "main": main, "size": size,
            "together": None if together is None else round(together, 4), "all_together": round(r2_all, 4),
            "groups": groups, "effects": effects, "combined": combined, "redundant": redundant,
