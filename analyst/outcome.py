@@ -809,6 +809,14 @@ def _evidence(R, D, groups) -> None:
         flip = ", the other way round" if clear and flips else ""
         first = (f" (at first sight: {_first_sight(raw, scale, R.get('unit'))}{flip})"
                  if raw is not None and abs(raw) >= 1 and (g["column"] in real or r.get("pair")) and scale != "yes/no" else "")
+        tied = ((D or {}).get("overlap") or {}).get(g["column"])
+        if tied and not clear:
+            # engine size moves with horsepower and weight: no gap shown is not 'no effect', it can't be told apart
+            ev.update(level="tied", text=f"Can't be told apart like for like: the other columns predict "
+                                         f"{g['name'].lower()} almost fully ({_pct(tied)} on rows held back), so "
+                                         "its own share can't be measured.")
+            g["evidence"] = ev
+            continue
         ev["text"] = (f"{word}: compared like for like, the gap is still {span}{what}{first}." if clear else
                       f"{word}: compared like for like, there may be no gap at all (between none and "
                       f"{_gap_span(0, hi, scale, R.get('unit'), True).split(' to ')[-1]}){what}.")

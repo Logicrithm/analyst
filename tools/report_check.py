@@ -116,7 +116,7 @@ def check(rep) -> dict:
             out["summary"].append(f"numbers in the summary found nowhere else in the report: {sorted(missing)[:5]}")
         for s in rep.sections:
             for it in s["items"]:
-                if it["kind"] == "evidence" and not re.search(r" against | comparing | doubling ", it["text"]):
+                if it["kind"] == "evidence" and not re.search(r" against | comparing | doubling |^Can.t be told apart", it["text"]):
                     out["evidence"].append(f"says how strong without naming what it compares: {it['text'][:80]}")
     for m in re.finditer(r"real reasons?|loses money|lose money|\b(?:causes|caused|is the cause)\b(?! the other)",
                          body_text, re.I):

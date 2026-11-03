@@ -253,7 +253,22 @@ def _drop_copies(X, names, info):
     return X[:, keep], [names[j] for j in keep], info
 
 
-MADE_OF = 0.95            # a number the other columns set this fully (a bill = the services chosen) is not compared
+MADE_OF = 0.98            # a number the other columns set this fully (a bill = the services chosen) is not compared
+# on held-back rows: built-up numbers score 0.9875 and over (telco total, diamond x/y/z); related specs that are
+# still their own thing 0.97 and under (engine size 0.94, mpg displacement 0.970): 0.98 parts the two
+OVERLAP = 0.9             # set this fully by the others, its own like-for-like share can't be told apart
+
+
+def _held_out_r2(A, v, folds=5):
+    """How fully the other columns set this one, on rows the fit did not see. Measured on the same rows it
+    flatters itself: 205 cars and 42 columns gave engine size 0.98, against 0.94 on held-back rows."""
+    part = np.random.default_rng(SEED).integers(0, folds, len(v))
+    e = np.empty(len(v))
+    for k in range(folds):
+        tr, te = part != k, part == k
+        coef, *_ = np.linalg.lstsq(A[tr], v[tr], rcond=None)
+        e[te] = v[te] - A[te] @ coef
+    return float(1 - (e ** 2).sum() / ((v - v.mean()) ** 2).sum())
 
 
 def _drop_made_of(X, names, info, prefer=None):
@@ -274,7 +289,7 @@ def _drop_made_of(X, names, info, prefer=None):
             return None
         return np.log(np.maximum(v, pos.min()))      # a few zeros (new customers) floored, not dropped
 
-    made, gone = [], set()
+    made, gone, overlap = [], set(), {}
     while True:
         nums_by_index = {it["index"]: it for c, it in nums.items() if c not in gone}
         live = [k for k, n in enumerate(names) if n not in gone and not any(n.startswith(g + " (") for g in gone)]
@@ -285,8 +300,9 @@ def _drop_made_of(X, names, info, prefer=None):
             for v, A in ((Xs[:, j], Xs[:, others]), (logged(j), np.column_stack([Xs[:, others]] + logs) if logs else None)):
                 if v is None or A is None or np.std(v) == 0:
                     continue
-                coef, *_ = np.linalg.lstsq(A, v, rcond=None)
-                r2 = 1 - ((v - A @ coef) ** 2).sum() / ((v - v.mean()) ** 2).sum()
+                r2 = _held_out_r2(A, v)
+                if not made:
+                    overlap[it["column"]] = max(overlap.get(it["column"], 0.0), r2)
                 # the size (carat) stays while a column measured with it (x, y, z) can go instead
                 if r2 >= MADE_OF and (best is None or (it["column"] != prefer, r2) > (best[0] != prefer, best[1])):
                     best = (it["column"], float(r2))
@@ -294,6 +310,7 @@ def _drop_made_of(X, names, info, prefer=None):
             break
         made.append({"column": best[0], "share": round(best[1], 4)})
         gone.add(best[0])
+    _drop_made_of.overlap = {c: round(r, 4) for c, r in overlap.items() if r >= OVERLAP}
     if not made:
         return X, names, info, []
     keep = [k for k, n in enumerate(names) if n not in gone and not any(n.startswith(g + " (") for g in gone)]
@@ -585,6 +602,7 @@ def drivers_featured(f) -> Drivers:
     # 'internet = No', in 7 columns) can't be told apart from them: the fit would smear one effect over all
     # the copies and call each 'not clear'. Copies are dropped; the first one (the most direct) stays.
     X, names, info = _drop_copies(X, names, info)
+    _drop_made_of.overlap = {}                           # this file's only
     X, names, info, made_of = _drop_made_of(X, names, info, size)
     if size_col is not None:
         size_col = next((it for it in info if it["column"] == size_col["column"] and it["kind"] == "number"), None)
@@ -708,7 +726,7 @@ def drivers_featured(f) -> Drivers:
            "together": None if together is None else round(together, 4), "all_together": round(r2_all, 4),
            "groups": groups, "effects": effects, "combined": combined, "redundant": redundant,
            "elasticity": None if elasticity is None else round(elasticity, 3),
-           "clustered_by": main if clusters is not None else None, "made_of": made_of,
+           "clustered_by": main if clusters is not None else None, "made_of": made_of, "overlap": getattr(_drop_made_of, "overlap", {}),
            "method": "logistic, average change in points" if ame else "straight-line regression"}
     return Drivers(rec)
 

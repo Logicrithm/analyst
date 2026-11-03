@@ -114,3 +114,24 @@ def test_near_copies_stay_together():
     assert g is not None and (pd.Series(g).value_counts() == 2).sum() == 60
     # columns too coarse to say 'copy' (only a category): no groups at all
     assert near_copies(frame[["city", "text"]]) is None
+
+
+def test_made_of_is_judged_on_held_back_rows():
+    """A built-up number (total = months x monthly) leaves the fair comparison; a related but separate one (engine
+    size next to horsepower) stays, even in a small file with many columns where an in-sample fit flatters itself."""
+    from analyst.drivers import _drop_made_of
+    rng = np.random.default_rng(5)
+    n = 205
+    months, monthly = rng.uniform(1, 72, n), rng.uniform(20, 120, n)
+    total = months * monthly
+    power = rng.normal(100, 30, n)
+    engine = power * 1.2 + rng.normal(0, 12, n)             # close, not the same
+    noise = rng.normal(size=(n, 30))                        # many other columns, as in the car file
+    cols = [np.ones(n), months, monthly, total, power, engine] + list(noise.T)
+    names = ["(intercept)", "months", "monthly", "total", "power", "engine"] + [f"z{i}" for i in range(30)]
+    info = [{"column": c, "kind": "number", "logged": False, "index": i} for i, c in enumerate(names) if i]
+    X = np.column_stack(cols)
+    _, kept, _, made = _drop_made_of(X, names, info)
+    gone = [m["column"] for m in made]                   # on the log scale any one of the three is the other two
+    assert len(gone) == 1 and gone[0] in ("months", "monthly", "total")
+    assert "engine" in kept and "power" in kept
