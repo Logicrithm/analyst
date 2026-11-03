@@ -737,7 +737,9 @@ def _one_gap(v, gap_unit=None, unit=None) -> str:
 
 def _real_finding(R, real) -> dict:
     main = R.get("main_name")
-    pts = lambda v: _one_gap(v, R.get("gap_unit"), R.get("unit"))
+    whole = R.get("gap_unit") == "units" and any(abs(r.get("raw") or 0) >= 100 for r in real)
+    # one precision across the chart: −8,391 → −28, never −28.36 next to thousands
+    pts = lambda v: _one_gap(round(v) if whole else v, R.get("gap_unit"), R.get("unit"))
     lines = [f"{r['name']} ({r['level']} against {r['reference']}): {pts(r['raw'])} → {pts(r['fair'])}, "
              f"{_verdict_words(r, main)}" for r in real]
     hold = [r["name"].lower() for r in real if r["verdict"] in ("real", "partly")]
@@ -796,6 +798,7 @@ def _evidence(R, D, groups) -> None:
               **({"raw": r["raw"], "fair": r["fair"]} if r.get("pair") else {}),
               "from": r.get("from"), "to": r.get("to"), "level_name": r.get("level"), "reference": r.get("reference")}
         span = _gap_span(lo, hi, scale, R.get("unit"), up=(r["low"] + r["high"]) >= 0)
+        ev["up"], ev["span"] = (r["low"] + r["high"]) >= 0, span
         named = isinstance(r.get("level"), str) and r.get("reference") is not None    # a kind, not a number
         bare = named and re.fullmatch(r"[\d.]+", str(r.get("level")))           # children '2 against 0'
         what = (f", {g['name'].lower()} {r.get('level')} against {r.get('reference')}" if bare
@@ -803,6 +806,7 @@ def _evidence(R, D, groups) -> None:
                 else f", comparing {g['name'].lower()} {_num_word(r['level'])} with {_num_word(r['reference'])}"
                 if r.get("level") is not None and r.get("reference") is not None else f", comparing {g['name'].lower()} {_num_word(r['to'])} with {_num_word(r['from'])}"
                 if r.get("from") is not None else "")
+        ev["pair_words"], ev["first"] = what[2:], r.get("raw")
         word = {"strong": "Strong evidence", "suggestive": "Suggestive evidence", "weak": "Weak evidence"}[level]
         raw = r.get("raw")
         flips = (r["raw"] * r["fair"] < 0 and abs(r["raw"]) >= 1) if r.get("pair") else r.get("verdict") == "flips"
@@ -967,19 +971,19 @@ def _unknown(R, frame, rec, D=None) -> list[str]:
         out.append(f"When: there are no dates, so it can't show when {n_} {did or 'changed'}, or any trend.")
     pop = ((rec.get("person") or {}).get("population") or "not sure")
     if pop != "all":
-        out.append(f"Other {n_}: you haven't said this file holds every one of them, so the shares may not hold "
-                   "for all.")
+        out.append(f"Other {n_}: the file may not hold all of them, so the shares may not hold for all.")
     strongest = [e["column"] for e in (D or {}).get("explained", [])[:3]]
     said_after = str(((rec.get("person") or {}).get("followups") or {}).get("after_cols") or "")
     if strongest and not said_after:
         names = ", ".join(display_names.get(c, c) for c in strongest)
-        out.append(f"Known before the outcome? Check {names}: they tell the most alone, and one filled in only "
-                   "afterwards gives the answer away.")
+        t_ = R["target_name"].lower()
+        out.append(f"Order of events: check that {names} are recorded before {t_} is known; one filled in "
+                   f"afterwards would only seem to explain {t_} because it follows it.")
     if R["kind"] == "value" and not R.get("unit") and re.search(r"charge|price|amount|cost|salary|fee|income|pay|value|"
                                                               r"spend|revenue", R["target_name"], re.I):
         out.append(f"Currency: the file doesn't say what {R['target_name'].lower()} is measured in.")
-    out.append("Cause and effect: every link here is a link; only a test (half get a change, half don't) can show "
-               "that a change makes the difference.")
+    out.append("Cause and effect: these are links; only a test (a random half gets a change) can show that a change "
+               "makes the difference.")
     return out
 
 
@@ -1328,7 +1332,7 @@ def _words(R):
             gaps = "; ".join(f"{g['name'].lower()}: " + re.sub(r"^.*?compared like for like, (the gap is still )?", "",
                                                                 g["evidence"]["text"]).rstrip(".") for g in sure)
             A.append({"title": f"Compare like with like on {_num_and([g['name'].lower() for g in sure])}.",
-                      "text": f"To judge whether one {t} figure is high or low, set it against {n_} that match on these first. "
+                      "text": f"To judge whether one {t} figure is high or low, set it against {n_} that match on {_num_and([g['name'].lower() for g in sure])} first. "
                               f"They make the biggest like-for-like gaps ({gaps})."})
     if R.get("leaks"):
         L = [x["name"] for x in R["leaks"]]
