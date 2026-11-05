@@ -200,7 +200,7 @@ def _outcome_meanings(O) -> None:
 def _real_plain(real, main, t, noun="cases", gap_unit=None, sizes=()) -> str:
     """Which links stay when the other columns are held equal, and which mostly come along with something else.
     A link that holds like for like is still a link, not proof of cause."""
-    out = [f"Compared like for like ({noun} alike in every other column):"]
+    out = [f"Comparing otherwise similar {noun} (alike in their other recorded features):"]
     names = lambda rs: ", ".join(r["name"].lower() for r in rs)
     real_ = [r for r in real if r["verdict"] == "real"]
     part = [r for r in real if r["verdict"] == "partly"]
@@ -209,33 +209,34 @@ def _real_plain(real, main, t, noun="cases", gap_unit=None, sizes=()) -> str:
     same = [r for r in real_ if r not in hidden and (not r.get("raw") or abs(r["fair"]) <= 1.3 * abs(r["raw"]))]
     bigger = [r for r in real_ if r not in same and r not in hidden]
     if same:
-        out.append(f"Holds like for like, about as big as it looks: {names(same)}.")
+        out.append(f"Still there, about as big as it first looks: {names(same)}.")
     if bigger:
-        out.append(f"Holds like for like, and bigger than it looks: {names(bigger)}.")
+        out.append(f"Still there, and bigger than it first looks: {names(bigger)}.")
     if hidden:                                         # sex: +1% at first sight, −9% like for like
-        out.append(f"Almost no gap at first sight, but a clear one like for like: {names(hidden)}.")
+        out.append(f"Almost no gap at first sight, but a clear one among similar {noun}: {names(hidden)}.")
     if sizes:                                          # the figure is in the size's own finding
-        out.append(f"Holds like for like, as a size: {_and([n.lower() for n, _ in sizes])}.")
+        out.append(f"Still there, as a size: {_and([n.lower() for n, _ in sizes])}.")
     if part:
         r = part[0]
         u = "%" if gap_unit == "%" else "" if gap_unit == "units" else " points"
-        out.append(f"Holds like for like, but smaller than it looks: {names(part)}.")   # its figures are in its card
+        out.append(f"Still there, but smaller than it first looks: {names(part)}.")   # its figures are in its card
     if side:
         with_ = main if main and all(r.get("via_main") for r in side) else "other things in the file"
         left = max(round(abs(r["fair"])) for r in side)
         u = "%" if gap_unit == "%" else "" if gap_unit == "units" else " points"
         out.append(f"Mostly explained by {with_}: {names(side)}; the chart below shows how little of each one's gap "
-                   "is left like for like.")
+                   f"is left among similar {noun}.")
         ins = [r for r in side if r.get("inside")]
         if ins:
             i0 = ins[0]["inside"]
             gaps = ", ".join(f"{r['name'].lower()} {'−' if r['inside']['gap'] < 0 else '+'}{abs(round(r['inside']['gap']))}"
                              for r in ins)
-            out.append(f"But inside one group they still matter: among {noun} with {i0['main_name'].lower()} "
-                       f"{i0['group']}, the gaps are {gaps} points.")
+            # a simple gap inside one group, not the adjusted figure: said as such (readers took −20 and −5 as rivals)
+            out.append(f"Among {noun} with {i0['main_name'].lower()} {i0['group']} only, the simple gaps are still "
+                       f"large: {gaps} percentage points (other features not held similar).")
     flips = [r for r in real if r["verdict"] == "flips"]
     if flips:
-        out.append(f"Turns the other way like for like: {names(flips)}. The first-sight gap misleads.")
+        out.append(f"Turns the other way among similar {noun}: {names(flips)}. The first-sight gap misleads.")
     return " ".join(out)
 
 
@@ -279,7 +280,8 @@ def _outcome_summary(O) -> list[str]:
         main = O.get("main_name")
         with_ = main if main and all(r.get("via_main") for r in real if r["verdict"] == "side") else "other columns"
         out.append(" ".join(x for x in (
-            (f"Compared like for like, {_and(hold)} {'stay' if len(hold) > 1 else 'stays'} linked to "
+            (f"Among otherwise similar {noun}, {_and(hold)} "
+             f"{'stay' if len(hold) > 1 else 'stays'} linked to "
              f"{('whether ' + noun + ' ' + did) if did else t}." if hold else ""),
             (f"{_and(side)[:1].upper() + _and(side)[1:]} mostly "
              f"{'come' if len(side) > 1 else 'comes'} along with {with_}." if side else ""))
@@ -344,9 +346,10 @@ def _value_summary(O) -> list[str]:
     flips = [r["name"].lower() for r in real if r["verdict"] == "flips"]
     if hold or side:
         out.append(" ".join(x for x in (
-            (f"Compared like for like, {_and(hold)} {'stay' if len(hold) > 1 else 'stays'} linked to {t}." if hold else ""),
-            (f"{_and(flips)[:1].upper() + _and(flips)[1:]} {'turn' if len(flips) > 1 else 'turns'} the other way like "
-             "for like." if flips else ""),
+            (f"Among otherwise similar {noun}, {_and(hold)} "
+             f"{'stay' if len(hold) > 1 else 'stays'} linked to {t}." if hold else ""),
+            (f"{_and(flips)[:1].upper() + _and(flips)[1:]} {'turn' if len(flips) > 1 else 'turns'} the other way among "
+             f"similar {noun}." if flips else ""),
             (f"{_and(side)[:1].upper() + _and(side)[1:]} mostly {'come' if len(side) > 1 else 'comes'} along with "
              "other columns." if side else "")) if x))
     return out

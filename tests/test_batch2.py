@@ -140,7 +140,7 @@ def test_the_report_explains_its_own_words():
     from analyst.report import _glossary
     words = _glossary([{"items": [{"text": "At the same contract, fibre goes with +13 points (95% range +9 to +17)."}]}])
     names = [w["text"].split(":")[0] for w in words]
-    assert names[:3] == ["Like for like", "95% range", "Points"] and "Running total" not in names
+    assert names[:3] == ["Otherwise similar (like for like)", "Probably between (95% range)", "Points"] and "Running total" not in names
 
 
 def test_a_gap_is_real_partly_a_side_effect_or_flips():
