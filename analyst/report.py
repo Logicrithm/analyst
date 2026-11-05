@@ -114,6 +114,9 @@ class Statement:
     def name(self, part, path):
         """A column or group name as people read it ('amount_in_rupees' -> 'amount in rupees')."""
         shown = _readable(resolve(self.records, part, path))
+        m = re.fullmatch(r"effects\.(\d+)\.(level|reference)", str(path))
+        if part == "drivers" and m:
+            shown = _yes_no(self.records["drivers"]["effects"][int(m.group(1))], shown)
         self.parts.append(shown)
         self.sources.append({"part": part, "path": path, "format": "name", "shown": shown})
         return self
@@ -148,6 +151,13 @@ def _readable(v) -> str:
     if s in SHOWN_NAMES:
         return SHOWN_NAMES[s]
     return re.sub(r"_+", " ", s).strip()
+
+
+def _yes_no(e, shown) -> str:
+    """A 0/1 column ('is active member') reads yes/no, as the findings say it, never 0 and 1."""
+    if {str(e.get("level")), str(e.get("reference"))} == {"0", "1"} and shown in ("0", "1"):
+        return {"0": "no", "1": "yes"}[shown]
+    return shown
 
 
 def _remember_names(cleaned) -> None:
@@ -1049,7 +1059,10 @@ def _exact(R) -> list[dict]:
 def _like(R) -> list[dict]:
     O = R["outcome"]
     i = next((k for k, f in enumerate(O["findings"]) if f["topic"] == "real" and f.get("meaning")), None)
-    return [] if i is None else [Statement(R, "finding").fact("outcome", f"findings.{i}.meaning", "text").done()]
+    out = [] if i is None else [Statement(R, "finding").fact("outcome", f"findings.{i}.meaning", "text").done()]
+    out += [Statement(R, "finding").fact("outcome", f"two_measures.{k}", "text").done()
+            for k in range(len(O.get("two_measures") or []))]
+    return out
 
 
 def _todo(R) -> list[dict]:
@@ -1173,6 +1186,8 @@ def build_report(records: dict) -> Report:
         O_["summary"] = list(O_["summary_base"])
         O_["cards"] = make_cards(R)                      # each finding once, whole (cards.py)
         O_["summary"] = card_summary(R, O_["cards"])
+        from .cards import two_measures
+        O_["two_measures"] = two_measures(R)
         title = (f"Which {O_['noun']} {O_['did']}, and what goes with it" if O_.get("noun") and O_.get("did")
                  else f"What goes with {O_['target_name'].lower()}")
         sections = [(t, fn(R)) for t, fn in OUTCOME_SECTIONS if t not in MODEL_SECTIONS or R.get("model")]
@@ -1199,13 +1214,14 @@ def build_report(records: dict) -> Report:
 # Words the report uses, in plain terms. Only the ones that appear in a report are listed at its end.
 GLOSSARY_TITLE = "Words used in this report"
 GLOSSARY = [
-    (r"like for like|held equal|with the same|at the same|fair comparison", "Like for like",
-     "comparing rows as if they were the same in every other column, using one model of all the columns at once, "
-     "so the difference left is not just what usually comes with this column. It is still a link, not proof of "
-     "cause: something not in the file can be behind it."),
-    (r"95% range", "95% range", "the uncertainty around a number worked out from this data. Made the same way from "
-     "many similar samples, about 95 in 100 such ranges would contain the true value. A range that includes zero "
-     "means the data don't establish a clear difference; it does not show there is none."),
+    (r"otherwise similar|like for like|held equal|with the same|at the same|fair comparison",
+     "Otherwise similar (like for like)",
+     "comparing rows as if they matched in every other column the file records (one model of all the columns at "
+     "once), so the gap left is not just what usually comes with this column. It is still a link, not proof of "
+     "cause: something the file doesn't record can be behind it."),
+    (r"95% range|probably between", "Probably between (95% range)", "how far the true figure could plausibly be "
+     "from the best estimate, given how much data there is: more rows give a narrower range. A range that reaches "
+     "zero means the data don't show a clear difference; it doesn't show there is none."),
     (r"\bpoints\b", "Points", "percentage points: going from thirty percent to forty percent is ten points (not "
      "ten percent)."),
     (r"\btypical\b|middle value|middle one", "Typical (middle) value", "half the rows are above it and half below. "
@@ -1532,7 +1548,7 @@ def _legend(held) -> str:
 def _fair_html(R) -> str:
     D = R.get("drivers") or {}
     idx = _shown_effects(D)[:MAX_EFFECTS] if D else []
-    rows = [(f"{_readable(e['column'])}: {_readable(e['level'])}", e["fair"], e["low"], e["high"], e["raw"], e["clear"])
+    rows = [(f"{_readable(e['column'])}: {_yes_no(e, _readable(e['level']))}", e["fair"], e["low"], e["high"], e["raw"], e["clear"])
             for e in (D["effects"][i] for i in idx)]
     fmt = _effect_format(D) if D else None
     if fmt == "signed" and any(v >= 100 for r in rows for v in r[1:4]):
@@ -1767,7 +1783,7 @@ def _outcome_html(rep) -> str:
         parts.append("<h2>What we found, most important first</h2><ol class='o-found'>" + "".join(lis) + "</ol>")
     if by.get("Like for like"):
         f = next((f for f in O["findings"] if f["topic"] == "real"), None)
-        parts.append("<h2>Like for like: which links hold?</h2>" +
+        parts.append("<h2>Comparing similar cases: which links hold?</h2>" +
                      "".join(f"<p>{_e(it['text'])}</p>" for it in by["Like for like"]) +
                      (_pairs(f["chart"]) if f and f.get("chart") else ""))
     if by.get("What to do"):
@@ -1887,7 +1903,12 @@ def _expected(rep, src) -> str:
         key, value = src["count_of"]
         return f"{indian(sum(1 for x in resolve(rep.records, src['part'], src['path']) if x.get(key) == value))}"
     v = resolve(rep.records, src["part"], src["path"])
-    return _readable(v) if src["format"] == "name" else FORMATS[src["format"]](v)
+    if src["format"] != "name":
+        return FORMATS[src["format"]](v)
+    m = re.fullmatch(r"effects\.(\d+)\.(level|reference)", str(src["path"]))
+    if src["part"] == "drivers" and m:                    # the same 0/1 -> no/yes the statement applied
+        return _yes_no(rep.records["drivers"]["effects"][int(m.group(1))], _readable(v))
+    return _readable(v)
 
 
 def untraced(rep: Report) -> list[str]:

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from .explain import YES, _who, _and
 from .numfmt import indian
-from .outcome import IMPORTANCE, _first_sight, _fmt, _pct
+from .outcome import IMPORTANCE, _first_sight, _fmt, _pct, _ratio
 
 
 
@@ -48,7 +48,7 @@ def _fair(O, g, ev, scale) -> str | None:
         return None
     noun = O.get("noun") or "cases"
     t = O["target_name"].lower()
-    alike = f"Between {noun} alike in every other column"
+    alike = f"Among otherwise similar {noun}"
     if ev.get("level") == "tied":
         return ev["text"]
     if "doubling" in ev.get("text", ""):
@@ -61,24 +61,31 @@ def _fair(O, g, ev, scale) -> str | None:
         top = (f"{ev['high']:.0f} percentage points" if scale == "yes/no" else
                f"{ev['high']:.0f}%" if scale == "log" else _fmt(ev["high"], O.get("unit")))
         return f"{alike}, {pair}: there may be no gap at all (somewhere from none to {top})."
+    # the canonical pair: best estimate and its 95% range, in the technical section's own form and rounding
     up = ev.get("up", True)
-    first = ev.get("first")
+    first, point = ev.get("first"), ev.get("point")
+    word = "higher" if up else "lower"
     if scale == "yes/no":
         rate = f"the share who {_happened(O)}" if O.get("did") else f"the {t} rate"
-        line = (f"{alike}, {pair}: {rate} is {ev['low']:.0f} to {ev['high']:.0f} percentage points "
-                f"{'higher' if up else 'lower'}")
+        est = f"{abs(point):.1f} percentage points {word}" if point is not None else f"{word}"
+        line = (f"{alike}, {pair}: {rate} is {est} (probably between {ev['low']:.1f} and {ev['high']:.1f})")
         if first is not None and abs(first) >= 1:
-            line += f" (at first sight: {abs(first):.0f} points {'higher' if first > 0 else 'lower'})"
+            line += f"; at first sight {abs(first):.1f} points {'higher' if first > 0 else 'lower'}"
         return line + "."
-    span = ev.get("span") or ""
     if scale == "log":
-        line = f"{alike}, {pair}: {t} {span}"
+        big = point is not None and point >= 100
+        est = (f"{_ratio(1 + point / 100)} times as much" if big else f"{point:+.1f}%") if point is not None else ""
+        rng = (f"{_ratio(1 + ev['low'] / 100)} and {_ratio(1 + ev['high'] / 100)} times" if big else
+               f"{'+' if up else '−'}{ev['low']:.1f}% and {'+' if up else '−'}{ev['high']:.1f}%")
+        line = f"{alike}, {pair}: {t} {est} (probably between {rng})"
     else:
-        line = f"{alike}, {pair}: {t} {span} {'higher' if up else 'lower'}"
+        est = f"{_fmt(abs(point), O.get('unit'))} {word}" if point is not None else word
+        line = (f"{alike}, {pair}: {t} {est} (probably between {_fmt(ev['low'], O.get('unit'))} and "
+                f"{_fmt(ev['high'], O.get('unit'))})")
     if first is not None and abs(first) >= 1:
         seen = (_first_sight(first, scale, O.get("unit")) if scale == "log" else
                 f"{_fmt(abs(first), O.get('unit'))} {'higher' if first > 0 else 'lower'}")
-        line += f" (at first sight: {seen})"
+        line += f"; at first sight {seen}"
     return line + "."
 
 
@@ -116,8 +123,12 @@ def _matters(R, O, g) -> str | None:
     if sh is None:
         return im["text"]
     t = O["target_name"].lower()
-    text = (f"{IMPORTANCE[im['level']]}: guessing {t} from {g['name'].lower()} alone cuts the guessing error by "
-            f"{_pct(sh)}, against guessing the typical {t} every time.")
+    noun = O.get("noun") or "cases"
+    # what the share is (drivers._oof_r2): each row predicted by the average of its group (a band, for a number),
+    # against the overall average for every row, on rows the averages were not taken from; squared error
+    text = (f"{IMPORTANCE[im['level']]}: predicting each {t} as the average for its {g['name'].lower()} makes the "
+            f"prediction error {_pct(sh)} smaller than predicting the overall average every time (tested on {noun} "
+            "not used to make the prediction).")
     ties = [c for c, v in shares.items() if c != g["column"] and _pct(v) == _pct(sh) and v >= 0.05]
     if ties:
         from .report import _readable
@@ -157,9 +168,39 @@ def make_cards(R) -> list[dict]:
         ev = g.get("evidence")
         card = {"finding": i, "topic": f["topic"], "title": g["name"],
                 "shows": _shows(O, g, not cards), "fair": _fair(O, g, ev, scale), "sure": _sure(ev, scale, g["name"], O.get("unit")),
-                "level": (ev or {}).get("level"), "matters": _matters(R, O, g)}
+                "level": (ev or {}).get("level"), "matters": _matters(R, O, g),
+                "pair": [str(x) for x in ((ev or {}).get("level_name"), (ev or {}).get("reference"))]
+                if (ev or {}).get("level_name") is not None else None}
         cards.append({k: v for k, v in card.items() if v is not None})
     return cards
+
+
+def two_measures(R) -> list[str]:
+    """A column that predicts little on its own but shows a clear gap among similar cases: both said in one place,
+    so neither reads as a mistake. Uses the record's own reference group."""
+    O = R["outcome"]
+    D = R.get("drivers") or {}
+    scale = D.get("scale")
+    shares = {e["column"]: e["share"] for e in D.get("explained", [])}
+    carded = {c["topic"] for c in O.get("cards") or []}
+    noun = O.get("noun") or "cases"
+    t = O["target_name"].lower()
+    out = []
+    for r in sorted(O.get("real") or [], key=lambda r: -abs(r.get("fair") or 0)):
+        sh = shares.get(r["column"])
+        if r["column"] in carded or sh is None or sh >= 0.05 or r["verdict"] not in ("real", "partly") or \
+                r.get("level") is None or r.get("reference") is None:
+            continue
+        gap = (f"{r['fair']:+.1f}%" if scale == "log" and abs(r["fair"]) < 100 else
+               f"{_ratio(1 + r['fair'] / 100)} times" if scale == "log" else
+               f"{r['fair']:+.1f} percentage points" if scale == "yes/no" else f"{_fmt(r['fair'], O.get('unit'))}")
+        out.append(f"{r['name']} on its own barely helps predict {t} ({_pct(sh)}). But among otherwise similar "
+                   f"{noun}, {r['name'].lower()} {r['level']} goes with {t} {gap} against "
+                   f"{r['reference']}.")
+    out = out[:2]                                        # the clearest two: more would crowd the main part
+    if out:
+        out[-1] += " These answer different questions; both are links, not proof of cause."
+    return out
 
 
 def card_summary(R, cards) -> list[str]:
@@ -176,6 +217,6 @@ def card_summary(R, cards) -> list[str]:
             if c.get("fair"):
                 keep.append(f"{c['title']}: {c['fair'][:1].lower() + c['fair'][1:]}")
         per = [s for s in out[1:] if s.startswith("Compared per ")]       # places per unit of size: no card of its own
-        tail = [s for s in out[1:] if s.startswith("Compared like for like")]
+        tail = [s for s in out[1:] if s.startswith("Among ")]
         return keep + per + [lead] + tail
     return out[:1] + [lead] + out[1:]

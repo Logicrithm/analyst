@@ -726,13 +726,18 @@ def _verdict_words(r, main_name) -> str:
     return VERDICT_WORDS[r["verdict"]]
 
 
+def _ratio(x) -> str:
+    """A ratio in the technical section's own rounding (report._times): 58, 4.8, 0.46."""
+    return indian(x) if x >= 10 else f"{x:.1f}" if x >= 1 else f"{x:.2f}"
+
+
 def _one_gap(v, gap_unit=None, unit=None) -> str:
     sign = "+" if v > 0 else "−" if v < 0 else ""
     if gap_unit == "%":
-        return f"{1 + v / 100:.1f}×" if v >= 100 else f"{sign}{abs(v):.0f}%"   # one form: 4.7×, never +370%
+        return f"{_ratio(1 + v / 100)}×" if v >= 100 else f"{sign}{abs(v):.1f}%"   # the card's own form and rounding
     if gap_unit == "units":
         return sign + _fmt(abs(v), unit)
-    return f"{sign}{abs(v):.0f} points"
+    return f"{sign}{abs(v):.1f} points"
 
 
 def _real_finding(R, real) -> dict:
@@ -806,7 +811,7 @@ def _evidence(R, D, groups) -> None:
                 else f", comparing {g['name'].lower()} {_num_word(r['level'])} with {_num_word(r['reference'])}"
                 if r.get("level") is not None and r.get("reference") is not None else f", comparing {g['name'].lower()} {_num_word(r['to'])} with {_num_word(r['from'])}"
                 if r.get("from") is not None else "")
-        ev["pair_words"], ev["first"] = what[2:], r.get("raw")
+        ev["pair_words"], ev["first"], ev["point"] = what[2:], r.get("raw"), r.get("fair")
         word = {"strong": "Strong evidence", "suggestive": "Suggestive evidence", "weak": "Weak evidence"}[level]
         raw = r.get("raw")
         flips = (r["raw"] * r["fair"] < 0 and abs(r["raw"]) >= 1) if r.get("pair") else r.get("verdict") == "flips"
@@ -1329,11 +1334,10 @@ def _words(R):
                       "text": f"Use the typical {t} {B['per']} for that {B['main'].lower()} (under 'What to use it "
                               f"for'), not the overall typical value: one figure for all of them hides how far they differ."})
         if sure:
-            gaps = "; ".join(f"{g['name'].lower()}: " + re.sub(r"^.*?compared like for like, (the gap is still )?", "",
-                                                                g["evidence"]["text"]).rstrip(".") for g in sure)
-            A.append({"title": f"Compare like with like on {_num_and([g['name'].lower() for g in sure])}.",
-                      "text": f"To judge whether one {t} figure is high or low, set it against {n_} that match on {_num_and([g['name'].lower() for g in sure])} first. "
-                              f"They make the biggest like-for-like gaps ({gaps})."})
+            A.append({"title": f"Compare similar cases on {_num_and([g['name'].lower() for g in sure])}.",
+                      "text": f"To judge whether one {t} figure is high or low, set it against {n_} that are similar on "
+                              f"{_num_and([g['name'].lower() for g in sure])} first: these make the biggest gaps among "
+                              "similar cases (their findings above give the figures)."})
     if R.get("leaks"):
         L = [x["name"] for x in R["leaks"]]
         it = "it" if len(L) == 1 else "they"

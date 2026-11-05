@@ -127,17 +127,36 @@ def check(rep) -> dict:
     # one finding, one number: outside its own card (and the summary that quotes it), no other like-for-like figure
     # for the same column in the main part
     O_ = rep.records.get("outcome") if rep.records.get("pick") == "outcome" else None
-    nums_of = lambda x: {n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", x)}
+    def nums_of(x):                                      # 1.40 and 1.4 are one number; group counts aren't results
+        x = re.sub(r"among \d+ [a-z ]+? groups of \d+ rows or more", "", x)
+        return {float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", x)}
     for c in (O_ or {}).get("cards") or []:
         own = nums_of(" ".join(str(c.get(k, "")) for k in ("shows", "fair", "sure", "matters")))
         name = c["title"].lower()
+        pair = [str(x).lower() for x in c.get("pair") or []]
         for sec in rep.sections:
-            if sec["title"] in TECHNICAL or sec["title"] in ("Summary", "What we found"):
+            if sec["title"] in ("Summary", "What we found"):
+                continue
+            if sec["title"] in TECHNICAL:
+                # the technical half too: the same two groups compared must carry the card's own numbers
+                for it in sec["items"]:
+                    low = it["text"].lower()
+                    if pair and name in low and re.search(r"held equal|95% range|alike|similar", low) and \
+                            all(re.search(rf"\b{re.escape(p)}\b", low) for p in pair):
+                        # only the clauses about the card's own level: other levels of the column are other pairs
+                        parts = re.split(r";|\) and ", it["text"])
+                        lead = re.match(r"compared with (.+?)(?: at the same [^,]+)?,", low)
+                        base = lead.group(1) if lead else None    # the item's own reference group
+                        mine = " ".join(x for x in parts if re.search(rf"\b{re.escape(pair[0])}\b", x.lower())
+                                        and (base is None or base == pair[1] or pair[1] in x.lower()))
+                        extra = nums_of(mine) - own - {1.0, 5.0, 10.0, 2.0, 95.0}
+                        if extra:
+                            out["competing"].append(f"{c['title']} (technical): {sorted(extra)[:4]} besides its card in: {it['text'][:160]}")
                 continue
             for it in sec["items"]:
                 for sent in re.split(r"(?<=[.;])\s+", it["text"]):
                     if name in sent.lower() and re.search(r"like for like|alike in every", sent, re.I):
-                        extra = nums_of(sent) - own - {"1", "5", "10", "2"}
+                        extra = nums_of(sent) - own - {1.0, 5.0, 10.0, 2.0}
                         if extra:
                             out["competing"].append(f"{c['title']}: '{sent[:90]}' has {sorted(extra)[:4]} besides its card")
     # units: a gap between two percentages is in points; a price gap never is
