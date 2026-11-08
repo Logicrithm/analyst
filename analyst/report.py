@@ -266,7 +266,7 @@ def _group_line(R, kind="finding") -> list[dict]:
         ends = [i for i in (0, len(rows) - 1) if i != ref]
         for k, i in enumerate(ends):
             st.say(" and " if k else "").fact("drivers", f"groups.rows.{i}.fair", fmt).say(" in ") \
-                .name("drivers", f"groups.rows.{i}.group").say(" (95% range ").fact("drivers", f"groups.rows.{i}.low", fmt) \
+                .name("drivers", f"groups.rows.{i}.group").say(" (95% confidence interval ").fact("drivers", f"groups.rows.{i}.low", fmt) \
                 .say(" to ").fact("drivers", f"groups.rows.{i}.high", fmt) \
                 .say(": not a clear difference)" if round(rows[i]["low"], 1) <= 0 <= round(rows[i]["high"], 1) else ")")
         return [st.say(", among ").length("drivers", "groups.rows").say(" ").name("drivers", "groups.column").say(" groups of 30 rows or more.").done()]
@@ -287,7 +287,7 @@ def _effect_line(R, i, kind) -> dict:
     st = Statement(R, kind).say("With ").say(_held_equal(D)).say(", ").name("drivers", f"effects.{i}.column").say(" ") \
         .name("drivers", f"effects.{i}.level").say(" goes with ").fact("drivers", f"effects.{i}.fair", fmt) \
         .say(" in ").name("drivers", "target").say(" compared with ").name("drivers", f"effects.{i}.reference") \
-        .say(" (95% range ").fact("drivers", f"effects.{i}.low", fmt).say(" to ").fact("drivers", f"effects.{i}.high", fmt).say(")")
+        .say(" (95% confidence interval ").fact("drivers", f"effects.{i}.low", fmt).say(" to ").fact("drivers", f"effects.{i}.high", fmt).say(")")
     if not e["clear"]:
         st.say(": not a clear difference")
     if e.get("raw") is not None:
@@ -480,7 +480,12 @@ def _what_matters(R) -> list[dict]:
         return []
     out = [Statement(R).say("How much smaller the error gets when ").name("drivers", "target")
            .say(" is guessed from one column instead of the overall average (squared error, on rows not used to "
-                "make the guess). These shares overlap, so they don't add up:").done()]
+                "make the guess). The exact measure is an out-of-sample R squared: one minus the sum of squared errors "
+                "when each row gets the average of its group, worked out on the other 4 of 5 random parts of the file, "
+                "divided by the sum of squared differences from the overall average. A number is split into 20 "
+                "equal-sized bands first.").say(" Worked on the log of " if (R.get("drivers") or {}).get("scale") == "log" else " Worked on ")
+           .name("drivers", "target").say(" itself." if (R.get("drivers") or {}).get("scale") != "log" else ".")
+           .say(" These shares overlap, so they don't add up:").done()]
     for i, e in enumerate(D["explained"][:MAX_EXPLAINED]):
         out.append(Statement(R, "detail").name("drivers", f"explained.{i}.column").say(": ")
                    .fact("drivers", f"explained.{i}.share", "pct").done())
@@ -546,7 +551,7 @@ def _fair(R) -> list[dict]:
         if e["kind"] == "size":
             out.append(Statement(R, "finding").say("Doubling ").name("drivers", f"effects.{i}.column").say(" goes with ")
                        .fact("drivers", f"effects.{i}.double", "times2").say(" the ").name("drivers", "target")
-                       .say(" (95% range ").fact("drivers", f"effects.{i}.low", "times2").say(" to ")
+                       .say(" (95% confidence interval ").fact("drivers", f"effects.{i}.low", "times2").say(" to ")
                        .fact("drivers", f"effects.{i}.high", "times2").say(")")
                        .say(", with every other column held equal").say(".").done())
     for i in _shown_effects(D)[:MAX_EFFECTS]:
@@ -558,7 +563,7 @@ def _fair(R) -> list[dict]:
             out.append(Statement(R, "finding").say("With " + _held_equal(D) + ", rows with ")
                        .name("drivers", f"effects.{i}.column").say(" at ").fact("drivers", f"effects.{i}.to", "val")
                        .say(" instead of ").fact("drivers", f"effects.{i}.from", "val").say(" have ")
-                       .fact("drivers", f"effects.{i}.fair", fmt).say(" in ").name("drivers", "target").say(" (95% range ")
+                       .fact("drivers", f"effects.{i}.fair", fmt).say(" in ").name("drivers", "target").say(" (95% confidence interval ")
                        .fact("drivers", f"effects.{i}.low", fmt).say(" to ").fact("drivers", f"effects.{i}.high", fmt)
                        .say(").").done())
     return out
@@ -1130,7 +1135,7 @@ def _method(R) -> list[dict]:
              "log": f"a straight-line regression on the logarithm of {O['target_name'].lower()}, so gaps are in %",
              "units": f"a straight-line regression of {O['target_name'].lower()}"}.get(D.get("scale"), "a regression")
     text = ("rows, as counted. 'Like for like' comes from one model of every column at once (" + model + "), which "
-            "gives each column's gap with the others held equal, and its 95% range.")
+            "gives each column's gap with the others held equal, and its 95% confidence interval.")
     if O.get("segment"):
         text += " The combination is the pair of groups with the most extra cases beyond both on their own."
     if O.get("whatif"):
@@ -1219,9 +1224,11 @@ GLOSSARY = [
      "comparing rows as if they matched in every other column the file records (one model of all the columns at "
      "once), so the gap left is not just what usually comes with this column. It is still a link, not proof of "
      "cause: something the file doesn't record can be behind it."),
-    (r"95% range|probably between", "Probably between (95% range)", "how far the true figure could plausibly be "
-     "from the best estimate, given how much data there is: more rows give a narrower range. A range that reaches "
-     "zero means the data don't show a clear difference; it doesn't show there is none."),
+    (r"95% confidence interval", "95% confidence interval", "the range worked out around the best estimate. If "
+     "the data were collected again many times, ranges worked out this way would contain the true figure about 95 "
+     "times in 100; it is not a 95% chance for this one range. It assumes the comparison model fits the data. More "
+     "rows give a narrower range. A range that reaches zero means the data don't show a clear difference; it "
+     "doesn't show there is none."),
     (r"\bpoints\b", "Points", "percentage points: going from thirty percent to forty percent is ten points (not "
      "ten percent)."),
     (r"\btypical\b|middle value|middle one", "Typical (middle) value", "half the rows are above it and half below. "
@@ -1497,7 +1504,7 @@ def _groups_html(R) -> str:
             rows = rows[:14] + rows[-8:]
         return _dots(rows, FORMATS[_effect_format(D)], f"{_readable(D['target'])} by {_readable(g['column'])}, "
                      f"compared with {_readable(g['reference'])} at {_held_for_groups(D)}",
-                     '<div class="legend"><span><i style="background:var(--accent)"></i>With its 95% range</span>'
+                     '<div class="legend"><span><i style="background:var(--accent)"></i>With its 95% confidence interval</span>'
                      '<span><i style="background:var(--accent-soft)"></i>Range crosses zero: not clear</span></div>')
     key = "rate" if g["by"] == "rate" else "typical"
     fmt = FORMATS["money" if D.get("unit") == "INR" else "num"] if key == "rate" else FORMATS[_value_format(D)]
@@ -1540,7 +1547,7 @@ def _dots(rows, fmt, caption, legend) -> str:
 
 def _legend(held) -> str:
     return ('<div class="legend"><span><i style="background:var(--accent)"></i>With ' + _e(held)
-            + ', and its 95% range</span><span><i style="border:1.5px solid var(--muted)"></i>Simple comparison'
+            + ', and its 95% confidence interval</span><span><i style="border:1.5px solid var(--muted)"></i>Simple comparison'
             '</span><span><i style="background:var(--accent-soft)"></i>Range includes zero: no clear difference shown'
             '</span></div>')
 
@@ -1923,7 +1930,7 @@ def untraced(rep: Report) -> list[str]:
             text = it["text"]
             # numbers the report itself fixes (a 95% range, within 20%, a 30-row floor) are part of the wording;
             # taken out first, so a sourced '9' can't be matched inside '95%'
-            fixed = lambda t: re.sub(r"(95% range|within 20%|under 30 rows|R squared|at least 5 points|at least 10%|5% of the typical value|at least 10% more|1 in 5|30 rows or more|at least 30 rows)", " ", t)
+            fixed = lambda t: re.sub(r"(95% confidence interval|95% range|4 of 5 random parts|20 equal-sized bands|within 20%|under 30 rows|R squared|at least 5 points|at least 10%|5% of the typical value|at least 10% more|1 in 5|30 rows or more|at least 30 rows)", " ", t)
             text = fixed(text)
             for src in sorted(it["sources"], key=lambda x: -len(x["shown"])):     # '30' before '3'
                 expect = _expected(rep, src)

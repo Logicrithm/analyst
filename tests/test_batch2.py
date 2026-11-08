@@ -138,9 +138,9 @@ def test_columns_filled_after_the_outcome_are_named_and_can_be_kept(tmp_path):
 
 def test_the_report_explains_its_own_words():
     from analyst.report import _glossary
-    words = _glossary([{"items": [{"text": "At the same contract, fibre goes with +13 points (95% range +9 to +17)."}]}])
+    words = _glossary([{"items": [{"text": "At the same contract, fibre goes with +13 points (95% confidence interval +9 to +17)."}]}])
     names = [w["text"].split(":")[0] for w in words]
-    assert names[:3] == ["Otherwise similar (like for like)", "Probably between (95% range)", "Points"] and "Running total" not in names
+    assert names[:3] == ["Otherwise similar (like for like)", "95% confidence interval", "Points"] and "Running total" not in names
 
 
 def test_a_gap_is_real_partly_a_side_effect_or_flips():
