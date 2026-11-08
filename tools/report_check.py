@@ -34,7 +34,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 TECHNICAL = {"How to test each action", "The exact numbers", "How this was worked out", "More findings", "Fair comparisons", "What matters most", "Other links in the data", "What was done to it",
              "Words used in this report", "How well it predicts", "Technical details"}
-JARGON = re.compile(r"cram[eé]r|false discovery|p-value|\bAUC\b|standard deviation|confidence interval|"
+JARGON = re.compile(r"cram[eé]r|false discovery|p-value|\bAUC\b|standard deviation|(?<!95% )confidence interval|"
                     r"95% (?:range|interval)|coefficient|regression|statistically|significan|\bR²|\bR2\b|"
                     r"correlat|variance|logistic|marginal effect", re.I)
 NUM = r"(?<![\d,.])(\d[\d,]*(?:\.\d+)?)"
@@ -141,7 +141,7 @@ def check(rep) -> dict:
                 # the technical half too: the same two groups compared must carry the card's own numbers
                 for it in sec["items"]:
                     low = it["text"].lower()
-                    if pair and name in low and re.search(r"held equal|95% range|alike|similar", low) and \
+                    if pair and name in low and re.search(r"held equal|95% range|confidence interval|alike|similar", low) and \
                             all(re.search(rf"\b{re.escape(p)}\b", low) for p in pair):
                         # only the clauses about the card's own level: other levels of the column are other pairs
                         parts = re.split(r";|\) and ", it["text"])

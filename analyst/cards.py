@@ -39,7 +39,7 @@ def _pair(O, g, ev) -> str:
     if ev.get("from") is not None and ev.get("to") is not None:
         to, fr = ev["to"], ev["from"]
         show = lambda v: indian(v) if float(v).is_integer() or abs(v) >= 100 else f"{v:.3g}"
-        return (f"{name} {show(to)} against {show(fr)} (a typical high and a typical low value in the file)")
+        return (f"{name} {show(to)} against {show(fr)} (a typical high and low value)")
     return name
 
 
@@ -68,19 +68,19 @@ def _fair(O, g, ev, scale) -> str | None:
     if scale == "yes/no":
         rate = f"the share who {_happened(O)}" if O.get("did") else f"the {t} rate"
         est = f"{abs(point):.1f} percentage points {word}" if point is not None else f"{word}"
-        line = (f"{alike}, {pair}: {rate} is {est} (probably between {ev['low']:.1f} and {ev['high']:.1f})")
+        line = (f"{alike}, {pair}: {rate} is {est} (95% confidence interval {ev['low']:.1f} to {ev['high']:.1f})")
         if first is not None and abs(first) >= 1:
             line += f"; at first sight {abs(first):.1f} points {'higher' if first > 0 else 'lower'}"
         return line + "."
     if scale == "log":
         big = point is not None and point >= 100
         est = (f"{_ratio(1 + point / 100)} times as much" if big else f"{point:+.1f}%") if point is not None else ""
-        rng = (f"{_ratio(1 + ev['low'] / 100)} and {_ratio(1 + ev['high'] / 100)} times" if big else
-               f"{'+' if up else '−'}{ev['low']:.1f}% and {'+' if up else '−'}{ev['high']:.1f}%")
-        line = f"{alike}, {pair}: {t} {est} (probably between {rng})"
+        rng = (f"{_ratio(1 + ev['low'] / 100)} to {_ratio(1 + ev['high'] / 100)} times" if big else
+               f"{'+' if up else '−'}{ev['low']:.1f}% to {'+' if up else '−'}{ev['high']:.1f}%")
+        line = f"{alike}, {pair}: {t} {est} (95% confidence interval {rng})"
     else:
         est = f"{_fmt(abs(point), O.get('unit'))} {word}" if point is not None else word
-        line = (f"{alike}, {pair}: {t} {est} (probably between {_fmt(ev['low'], O.get('unit'))} and "
+        line = (f"{alike}, {pair}: {t} {est} (95% confidence interval {_fmt(ev['low'], O.get('unit'))} to "
                 f"{_fmt(ev['high'], O.get('unit'))})")
     if first is not None and abs(first) >= 1:
         seen = (_first_sight(first, scale, O.get("unit")) if scale == "log" else
