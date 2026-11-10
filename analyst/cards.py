@@ -150,8 +150,6 @@ def _shows(O, g, first_card: bool) -> str:
     t = O["target_name"].lower()
     line = (f"typical {t} {_fmt(hi['value'], unit)} for {hw} ({n(hi)}), against {_fmt(lo['value'], unit)} for "
             f"{lw} ({indian(lo['rows'])}).")
-    if first_card and not unit and O.get("kind") == "value":
-        line += f" The file doesn't give the unit of {t}."
     return line
 
 
@@ -194,9 +192,19 @@ def two_measures(R) -> list[str]:
         gap = (f"{r['fair']:+.1f}%" if scale == "log" and abs(r["fair"]) < 100 else
                f"{_ratio(1 + r['fair'] / 100)} times" if scale == "log" else
                f"{r['fair']:+.1f} percentage points" if scale == "yes/no" else f"{_fmt(r['fair'], O.get('unit'))}")
-        out.append(f"{r['name']} on its own barely helps predict {t} ({_pct(sh)}). But among otherwise similar "
-                   f"{noun}, {r['name'].lower()} {r['level']} goes with {t} {gap} against "
-                   f"{r['reference']}.")
+        raw = r.get("raw")
+        seen = (f"{raw:+.1f}%" if scale == "log" and abs(raw) < 100 else f"{_ratio(1 + raw / 100)} times"
+                if scale == "log" else f"{raw:+.1f} percentage points" if scale == "yes/no"
+                else _fmt(raw, O.get("unit"))) if raw is not None else None
+        why = ("" if raw is None else
+               " Other differences between the groups were hiding part of the gap." if raw * r["fair"] > 0 and
+               abs(r["fair"]) > abs(raw) else
+               " The gap turns the other way once other differences are taken out." if raw * r["fair"] < 0 else "")
+        out.append(f"{r['name']} on its own barely helps predict {t} ({_pct(sh)})"
+                   + (f": at first sight, {t} {'are' if t.endswith('s') else 'is'} {'only ' if abs(raw) < abs(r['fair']) else ''}{seen} for "
+                      f"{r['name'].lower()} {r['level']} against {r['reference']}."
+                      if seen else ".")
+                   + f" Among otherwise similar {noun}, the gap is {gap}.{why}")
     out = out[:2]                                        # the clearest two: more would crowd the main part
     if out:
         out[-1] += " These answer different questions; both are links, not proof of cause."
