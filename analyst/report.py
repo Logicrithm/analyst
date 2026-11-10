@@ -463,10 +463,9 @@ def _data(R) -> list[dict]:
         for i, b in enumerate(R.get("blanks") or []):
             # empty only where another column has one value: explained, not missing (new customers, not yet billed)
             out.append(Statement(R, "detail").fact("blanks", f"{i}.name", "text").say(" is empty in ")
-                       .fact("blanks", f"{i}.rows", "count").say(" rows, and all of them have ")
+                       .fact("blanks", f"{i}.rows", "count").say(" rows: exactly the rows with " if b["every"] else " rows, all with ")
                        .fact("blanks", f"{i}.other_name", "text").say(" = ").fact("blanks", f"{i}.value", "text")
-                       .say(" (every row with that value)." if b["every"] else ".")
-                       .say(" So the blanks belong to that one group, not to gaps spread across the file.").done())
+                       .say(", so these are not random gaps.").done())
         if c["open_questions"]:
             out.append(Statement(R, "open").fact("cleaning", "counts.not_confirmed", "count")
                        .say(" cleaning questions were left at their suggestion; they are listed under "
@@ -1001,12 +1000,29 @@ def _evidence_line(R, gi) -> dict | None:
     return st.say(".").done()
 
 
+def _how_to_read(R) -> dict:
+    """What 'at first sight' and 'among otherwise similar' mean, with the columns held the same named (a reader
+    could not tell what 'similar' covered)."""
+    O, D = R["outcome"], R.get("drivers") or {}
+    noun = O.get("noun") or "cases"
+    cols = list(dict.fromkeys(e["column"] for e in D.get("effects") or []))
+    held = ", ".join(_readable(c) for c in cols[:3]) + (" and the rest" if len(cols) > 3 else "")
+    it = Statement(R, "key").say(
+        f"How to read each finding: 'at first sight' is the plain gap between two groups in the file. 'Among "
+        f"otherwise similar {noun}' compares the same two groups as if alike in everything else the file records "
+        f"({held}). The 95% confidence interval shows how precise that figure is. Both are links, not proof of cause.").done()
+    it["finding"] = "key"
+    return it
+
+
 def _found_ranked(R) -> list[dict]:
     """The main findings, each once: its meaning, how strong it is, its exact numbers. The like-for-like verdicts
     have their own section."""
     O = R["outcome"]
     col_of = {g["column"]: i for i, g in enumerate(O["groups"])}
     out = []
+    if O.get("cards"):                                   # the two measures every card uses, said once, before the first
+        out.append(_how_to_read(R))
     for i, f, rank in _ranked(O["findings"]):
         if f["topic"] in ("real", "also") or not _main_finding(f, rank):
             continue
@@ -1700,6 +1716,7 @@ width:28px;height:28px;border-radius:50%;display:grid;place-items:center;margin-
 .o-ev.strong{color:var(--good);background:var(--good-bg)}.o-ev.suggestive{color:var(--warn);background:var(--warn-bg)}
 .o-ev.weak{color:var(--muted);background:var(--soft)}
 .o-fair{margin:0 0 10px;font-size:15px}
+.o-key{background:var(--warn-bg);border-left:3px solid var(--accent);padding:10px 14px;margin:0 0 14px;font-size:15px}
 dl.o-card{display:grid;grid-template-columns:150px 1fr;gap:6px 14px;margin:0 0 10px;font-size:14px}
 dl.o-card dt{color:var(--muted);font-weight:600}dl.o-card dd{margin:0}
 dl.o-card dd.o-ev{display:block;border-radius:8px;padding:2px 8px;font-weight:500}
@@ -1754,6 +1771,9 @@ def _outcome_html(rep) -> str:
         parts.append("<h2>About the data</h2><ul class='o-about'>" +
                      "".join(f"<li>{_e(_cap(it['text']))}</li>" for it in by["About the data"]) + "</ul>")
     found = by.get("What we found") or []
+    key = [it for it in found if it["kind"] == "key"]
+    found = [it for it in found if it["kind"] != "key"]
+    key_html = '<p class="o-key">' + _e(key[0]["text"]) + "</p>" if key else ""
     if found:
         groups, order = {}, []
         for it in found:
@@ -1787,7 +1807,7 @@ def _outcome_html(rep) -> str:
                         (f'<span class="o-im">{_e(im["text"])}</span>' if im else "") + "</div>" if ev or im else "") + chart +
                        "".join(f'<details class="o-num"><summary>The exact numbers</summary><p class="o-nums">'
                                f'{_e(i["text"])}</p></details>' for i in nums) + "</div></li>")
-        parts.append("<h2>What we found, most important first</h2><ol class='o-found'>" + "".join(lis) + "</ol>")
+        parts.append("<h2>What we found, most important first</h2>" + key_html + "<ol class='o-found'>" + "".join(lis) + "</ol>")
     if by.get("Like for like"):
         f = next((f for f in O["findings"] if f["topic"] == "real"), None)
         parts.append("<h2>Comparing similar cases: which links hold?</h2>" +

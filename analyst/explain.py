@@ -200,7 +200,7 @@ def _outcome_meanings(O) -> None:
 def _real_plain(real, main, t, noun="cases", gap_unit=None, sizes=()) -> str:
     """Which links stay when the other columns are held equal, and which mostly come along with something else.
     A link that holds like for like is still a link, not proof of cause."""
-    out = [f"Comparing otherwise similar {noun} (alike in their other recorded features):"]
+    out = [f"Each column's gap at first sight, against what is left among otherwise similar {noun}:"]
     names = lambda rs: ", ".join(r["name"].lower() for r in rs)
     real_ = [r for r in real if r["verdict"] == "real"]
     part = [r for r in real if r["verdict"] == "partly"]
@@ -224,16 +224,19 @@ def _real_plain(real, main, t, noun="cases", gap_unit=None, sizes=()) -> str:
         with_ = main if main and all(r.get("via_main") for r in side) else "other things in the file"
         left = max(round(abs(r["fair"])) for r in side)
         u = "%" if gap_unit == "%" else "" if gap_unit == "units" else " points"
-        out.append(f"Mostly explained by {with_}: {names(side)}; the chart below shows how little of each one's gap "
-                   f"is left among similar {noun}.")
+        out.append(f"Mostly explained by {with_}: {names(side)}. Their gaps shrink once {with_} is the same, so "
+                   f"most of each one's gap belongs to {with_} (the chart below shows how little is left).")
         ins = [r for r in side if r.get("inside")]
         if ins:
-            i0 = ins[0]["inside"]
-            gaps = ", ".join(f"{r['name'].lower()} {'−' if r['inside']['gap'] < 0 else '+'}{abs(round(r['inside']['gap']))}"
-                             for r in ins)
-            # a simple gap inside one group, not the adjusted figure: said as such (readers took −20 and −5 as rivals)
-            out.append(f"Among {noun} with {i0['main_name'].lower()} {i0['group']} only, the simple gaps are still "
-                       f"large: {gaps} percentage points (other features not held similar).")
+            # a simple gap inside one group, not the adjusted figure: said as such, with why both are true
+            # (readers took −20 and −5 as rival figures)
+            r0, i0 = ins[0], ins[0]["inside"]
+            pts = lambda v: f"{'−' if v < 0 else '+'}{abs(v):.1f}"
+            out.append(f"{r0['name']} is the clearest case: {pts(r0['raw'])} points at first sight, {pts(r0['fair'])} "
+                       f"among otherwise similar {noun}. Yet among {noun} with {i0['main_name'].lower()} "
+                       f"{i0['group']} only, it is still {pts(i0['gap'])} points. That is a simple comparison inside one "
+                       f"group, where {noun} still differ in other ways, so it is not the same measure as "
+                       f"{pts(r0['fair'])}.")
     flips = [r for r in real if r["verdict"] == "flips"]
     if flips:
         out.append(f"Turns the other way among similar {noun}: {names(flips)}. The first-sight gap misleads.")
@@ -259,8 +262,9 @@ def _outcome_summary(O) -> list[str]:
     out = [f"{indian(O['count'])} of {indian(O['known'])} {noun} {happened} ({_pct(O['overall'])})."]
     V = O.get("value")
     if V and V.get("share") is not None:
-        out[0] += (f" Together they have {V['name'].lower()} of {_fmt(V['yes'], V['unit'])}, "
-                   f"{_pct(V['share'])} of the total.")
+        cur = "" if V.get("unit") else " (the file doesn't give the currency)"
+        out[0] += (f" Their {V['name'].lower()} add up to {_fmt(V['yes'], V['unit'])}{cur}: "
+                   f"{_pct(V['share'])} of all {noun}' {V['name'].lower()}.")
     sg = O.get("segment")
     if sg and sg["yes"] >= 0.3 * O["count"]:
         who = f"{noun} with {sg['a_name'].lower()} {sg['a_group']} and {sg['b_name'].lower()} {sg['b_group']}"
@@ -317,9 +321,10 @@ def _value_summary(O) -> list[str]:
     way), which links hold like for like."""
     from .outcome import _fmt, _pct
     t, unit = O["target_name"].lower(), O.get("unit")
-    noun = O.get("noun") or "rows"
+    noun = O.get("noun") or "cases"                  # the same word as the cards use
     word = "average" if O.get("stat") == "average" else "typical"
-    out = [f"{word.capitalize()} {t}: {_fmt(O['overall'], unit)}. Half of the {indian(O['known'])} {noun} lie between "
+    cur = "" if unit else " (the file doesn't give the currency or unit)"
+    out = [f"{word.capitalize()} {t}: {_fmt(O['overall'], unit)}{cur}. Half of the {indian(O['known'])} {noun} lie between "
            f"{_fmt(O['q25'], unit)} and {_fmt(O['q75'], unit)}."]
     shares = {g["column"]: (g.get("importance") or {}).get("level") for g in O.get("groups", [])}
     shown = {f["topic"] for f in O.get("findings", [])}           # only what the findings show, so the two agree

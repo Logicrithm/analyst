@@ -9,7 +9,7 @@ itself? Run on the exam files; it fails a report on any of these, with the lines
   headline    the headline's "highest" group is not the highest in the chart under it
   jargon      a statistics word in the main part of the report (it belongs in the technical part, explained)
   repeats     the same sentence twice in the main part
-  long        the main part is over 900 words
+  long        the main part is over 1,000 words (raised from 900 for the how-to-read note real readers needed)
   method      an outcome report says 'at the same contract' while its model holds every column equal
   summary     a number in the summary that no finding or action has (the summary and the detail disagree)
   evidence    'strong evidence' without the two groups it compares
@@ -170,7 +170,7 @@ def check(rep) -> dict:
         if not re.search(r"not proof of cause|cause\b.{0,3}$", body_text[max(0, m.start() - 20):m.end() + 2]):
             out["overclaim"].append(f"'{m.group(0)}' in: {body_text[max(0, m.start() - 60):m.end() + 30]}")
     words = len(body_text.split())
-    if words > 900:
+    if words > 1000:
         out["long"].append(f"{words} words in the main part")
     out["_words"] = [words, len(all_text.split())]
     return out

@@ -755,12 +755,12 @@ def _real_finding(R, real) -> dict:
          + (main if main and all(r.get("via_main") for r in real if r["verdict"] == "side") else "other columns"))
         if side else "") if x)
     return {"topic": "real", "title": title,
-            "text": "At first sight → among rows alike in everything else: " + "; ".join(lines) + ".",
-            "chart": {"type": "pairs", "title": (f"Gap in {R['target_name'].lower()} rate, in points" if R["kind"] == "rate"
+            "text": f"At first sight → among otherwise similar {R.get('noun') or 'cases'}: " + "; ".join(lines) + ".",
+            "chart": {"type": "pairs", "title": (f"Gap in {R['target_name'].lower()} rate, in percentage points" if R["kind"] == "rate"
                                                  else f"Gap in {R['target_name'].lower()}, in %"
                                                  if R.get("gap_unit") == "%" else f"Gap in {R['target_name'].lower()}"),
                       "a": "At first sight",
-                      "b": "Among rows alike in everything else",
+                      "b": f"Among otherwise similar {R.get('noun') or 'cases'}",
                       "rows": [{"label": f"{r['name']}: {r['level']}" + (f" vs {r['reference']}" if r.get("reference") is not None else ""),
                                 "a": abs(r["raw"]), "b": abs(r["fair"]) if r["fair"] * r["raw"] > 0 else 0.0,
                                 "a_shown": pts(r["raw"]), "b_shown": pts(r["fair"])} for r in real]}}
