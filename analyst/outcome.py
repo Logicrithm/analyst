@@ -745,6 +745,13 @@ def _real_finding(R, real) -> dict:
     whole = R.get("gap_unit") == "units" and any(abs(r.get("raw") or 0) >= 100 for r in real)
     # one precision across the chart: −8,391 → −28, never −28.36 next to thousands
     pts = lambda v: _one_gap(round(v) if whole else v, R.get("gap_unit"), R.get("unit"))
+    # a column with a card shows the card's own pair, so one finding never shows two pairs (children 3 against 1,
+    # not 2 against 0: the same gap among alike rows, a different plain gap)
+    evs = {g["column"]: g.get("evidence") or {} for g in R.get("groups") or []}
+    real = [dict(r, level=evs[r["column"]]["level_name"], reference=evs[r["column"]]["reference"],
+                 raw=evs[r["column"]].get("first", r["raw"]))
+            if evs.get(r["column"], {}).get("level_name") is not None and evs[r["column"]].get("first") is not None
+            and abs((evs[r["column"]].get("point") or 0) - r["fair"]) < 0.05 else r for r in real]
     lines = [f"{r['name']} ({r['level']} against {r['reference']}): {pts(r['raw'])} → {pts(r['fair'])}, "
              f"{_verdict_words(r, main)}" for r in real]
     hold = [r["name"].lower() for r in real if r["verdict"] in ("real", "partly")]
@@ -755,12 +762,12 @@ def _real_finding(R, real) -> dict:
          + (main if main and all(r.get("via_main") for r in real if r["verdict"] == "side") else "other columns"))
         if side else "") if x)
     return {"topic": "real", "title": title,
-            "text": f"At first sight → among otherwise similar {R.get('noun') or 'cases'}: " + "; ".join(lines) + ".",
+            "text": "Plain figures → other columns taken into account: " + "; ".join(lines) + ".",
             "chart": {"type": "pairs", "title": (f"Gap in {R['target_name'].lower()} rate, in percentage points" if R["kind"] == "rate"
                                                  else f"Gap in {R['target_name'].lower()}, in %"
                                                  if R.get("gap_unit") == "%" else f"Gap in {R['target_name'].lower()}"),
-                      "a": "At first sight",
-                      "b": f"Among otherwise similar {R.get('noun') or 'cases'}",
+                      "a": "Plain figures",
+                      "b": "Other columns taken into account",
                       "rows": [{"label": f"{r['name']}: {r['level']}" + (f" vs {r['reference']}" if r.get("reference") is not None else ""),
                                 "a": abs(r["raw"]), "b": abs(r["fair"]) if r["fair"] * r["raw"] > 0 else 0.0,
                                 "a_shown": pts(r["raw"]), "b_shown": pts(r["fair"])} for r in real]}}
@@ -905,11 +912,13 @@ def _importance(R, groups, D=None) -> None:
     V = R.get("value")
     n_ = R.get("noun") or "rows"
     did = R.get("did")
-    who = f"{n_} who {did}" if did else f"{n_} with {R['target_name'].lower()} = {R['yes']}"
+    who = f"{n_} who {did}" if did else (f"{n_} marked {R['target_name'].lower()}" if str(R["yes"]).lower() in
+                                         ("yes", "true", "1") else f"{n_} with {R['target_name'].lower()} {R['yes']}")
     def label(share, yes, value=None):
         level = "high" if share >= 0.3 else "medium" if share >= 0.1 else "low"
-        text = (f"{IMPORTANCE[level]}: {_pct(share)} of all {who} ({indian(yes)})"
-                + (f", {V['name'].lower()} of {_fmt(value, V['unit'])}" if V and value is not None else "") + ".")
+        # 'of all customers with churn = yes (1,655)' read as a puzzle: say where they were
+        text = (f"{IMPORTANCE[level]}: {_pct(share)} of all {who} were in this group ({indian(yes)})"
+                + (f", with {V['name'].lower()} of {_fmt(value, V['unit'])}" if V and value is not None else "") + ".")
         return {"level": level, "text": text}
     for g in groups:
         imp = g.get("impact")
@@ -1291,11 +1300,11 @@ def _words(R):
         # one what-if per real factor that can be changed: who it reaches, and a range, never one confident number
         V = R.get("value")
         fewer = "fewer" if R.get("tone") == "bad" else "more"
-        happen = f"have {did}" if did else f"have {t.lower()} = {R['yes']}"
+        happen = f"have {did}" if did else f"be marked {t.lower()}"
         flag = str(w["from"]).lower() in ("yes", "no") and str(w["to"]).lower() in ("yes", "no")
         moved = (f"no longer had {w['name'].lower()}" if flag and str(w["from"]).lower() == "yes" else
                  f"had {w['name'].lower()}" if flag else f"moved to {w['to']}")
-        not_yet = f"have not {did}" if did and R.get("tone") == "bad" else f"don't have {t.lower()} = {R['yes']}"
+        not_yet = f"have not {did}" if did and R.get("tone") == "bad" else f"are not marked {t.lower()}"
         lead = "" if R.get("cant_change_said") else f"If {w['name'].lower()} is something you can change: "
         lo, hi = round(w["low"]), round(w["high"])
         span = f"about {indian(lo)}" if lo == hi else f"between about {indian(lo)} and {indian(hi)}"
@@ -1315,12 +1324,18 @@ def _words(R):
                          f"{_fmt(-w['value_moved'], V['unit'])} less in all, "
                          + (f"more than the gain. On {V['name'].lower()} alone this move loses; costs and "
                             "margins are not in the file" if net_hi < 0 else "which eats into the gain"))
-        text += ". The low end is the like-for-like gap, the high end the gap at first sight." if k == 0 else "."
+        text += (". The low end uses the gap once other columns are taken into account, the high end the plain gap."
+                 if k == 0 else ".")
         loses = w.get("value_moved", 0) + w.get("value_high", 0) < 0
         title = (f"Moving {n_} from {w['from']} to {w['to']} ({w['name'].lower()}): unattractive on "
                  f"{(V or {}).get('name', 'value').lower()} alone." if loses else
                  f"{w['name']}: fewer {n_} {who}." if flag else f"{w['name']}: move {n_} from {w['from']} to {w['to']}.")
-        A.append({"title": title, "text": text,
+        # what to do, in a line; the scenario's arithmetic goes under 'Details' (readers stumbled on it)
+        short = (f"Fewer {n_} would {happen}, but the ones who move would bring in less, so on "
+                 f"{(V or {}).get('name', 'value').lower()} alone this loses (see Details)." if loses else
+                 f"The link holds once other columns are taken into account (see {w['name']} above). Try it first "
+                 f"on a random half of the {n_} {who} and compare the two halves.")
+        A.append({"title": title, "text": text, "short": short,
                   "lever": w["column"]})
     if R.get("kind") == "value" and not R.get("whatif"):
         # a price or an amount: nothing to move, so the use is judging one value fairly
@@ -1334,10 +1349,10 @@ def _words(R):
                       "text": f"Use the typical {t} {B['per']} for that {B['main'].lower()} (under 'What to use it "
                               f"for'), not the overall typical value: one figure for all of them hides how far they differ."})
         if sure:
-            A.append({"title": f"Compare similar cases on {_num_and([g['name'].lower() for g in sure])}.",
-                      "text": f"To judge whether one {t} figure is high or low, set it against {n_} that are similar on "
-                              f"{_num_and([g['name'].lower() for g in sure])} first: these make the biggest gaps among "
-                              "similar cases (their findings above give the figures)."})
+            A.append({"title": f"Judge one {t} figure against cases with the same "
+                               f"{_num_and([g['name'].lower() for g in sure])}.",
+                      "text": "These make the biggest differences once other columns are taken into account (their "
+                              "findings above give the figures)."})
     if R.get("leaks"):
         L = [x["name"] for x in R["leaks"]]
         it = "it" if len(L) == 1 else "they"
