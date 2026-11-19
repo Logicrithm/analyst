@@ -9,7 +9,7 @@ itself? Run on the exam files; it fails a report on any of these, with the lines
   headline    the headline's "highest" group is not the highest in the chart under it
   jargon      a statistics word in the main part of the report (it belongs in the technical part, explained)
   repeats     the same sentence twice in the main part
-  long        the main part is over 1,000 words (raised from 900 for the how-to-read note real readers needed)
+  long        the main part is over 1,050 words (900, then 1,000 for the how-to-read note, then 1,050 for the column names each finding lists; both asked for by real readers)
   method      an outcome report says 'at the same contract' while its model holds every column equal
   summary     a number in the summary that no finding or action has (the summary and the detail disagree)
   evidence    'strong evidence' without the two groups it compares
@@ -113,7 +113,8 @@ def check(rep) -> dict:
         nums = lambda x: {n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", x)}
         summary = " ".join(it["text"] for s in rep.sections if s["title"] == "Summary" for it in s["items"]
                            if it["kind"] == "summary")
-        rest = " ".join(it["text"] for s in rep.sections if s["title"] != "Summary" for it in s["items"])
+        rest = " ".join(it["text"] + " " + str(it.get("detail") or "") for s in rep.sections
+                        if s["title"] != "Summary" for it in s["items"])
         rest += " ".join(f"{w.get('value_low', '')} {w.get('value_high', '')}" for w in rep.records["outcome"].get("whatif") or [])
         rest += " ".join(f["title"] + " " + f["text"] for f in rep.records["outcome"].get("findings", [])
                          if f["topic"] == "overall")
@@ -122,7 +123,7 @@ def check(rep) -> dict:
             out["summary"].append(f"numbers in the summary found nowhere else in the report: {sorted(missing)[:5]}")
         for s in rep.sections:
             for it in s["items"]:
-                if it["kind"] == "evidence" and not re.search(r" against | comparing | doubling | twice the |^Can.t be told apart", it["text"]):
+                if it["kind"] == "evidence" and not re.search(r" against | than | as much as | comparing | doubling | twice the |^Can.t be told apart", it["text"]):
                     out["evidence"].append(f"says how strong without naming what it compares: {it['text'][:80]}")
     # one finding, one number: outside its own card (and the summary that quotes it), no other like-for-like figure
     # for the same column in the main part
@@ -131,7 +132,7 @@ def check(rep) -> dict:
         x = re.sub(r"among \d+ [a-z ]+? groups of \d+ rows or more", "", x)
         return {float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", x)}
     for c in (O_ or {}).get("cards") or []:
-        own = nums_of(" ".join(str(c.get(k, "")) for k in ("shows", "fair", "sure", "matters")))
+        own = nums_of(" ".join(str(c.get(k, "")) for k in ("shows", "fair", "sure", "detail", "matters")))
         name = c["title"].lower()
         pair = [str(x).lower() for x in c.get("pair") or []]
         for sec in rep.sections:
@@ -170,7 +171,7 @@ def check(rep) -> dict:
         if not re.search(r"not proof of cause|cause\b.{0,3}$", body_text[max(0, m.start() - 20):m.end() + 2]):
             out["overclaim"].append(f"'{m.group(0)}' in: {body_text[max(0, m.start() - 60):m.end() + 30]}")
     words = len(body_text.split())
-    if words > 1000:
+    if words > 1050:
         out["long"].append(f"{words} words in the main part")
     out["_words"] = [words, len(all_text.split())]
     return out

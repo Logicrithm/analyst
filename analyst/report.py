@@ -1007,10 +1007,13 @@ def _how_to_read(R) -> dict:
     noun = O.get("noun") or "cases"
     cols = list(dict.fromkeys(e["column"] for e in D.get("effects") or []))
     held = ", ".join(_readable(c) for c in cols[:3]) + (" and the rest" if len(cols) > 3 else "")
+    first = (O.get("cards") or [{}])[0].get("title", "")
     it = Statement(R, "key").say(
-        f"How to read each finding: 'at first sight' is the plain gap between two groups in the file. 'Among "
-        f"otherwise similar {noun}' compares the same two groups as if alike in everything else the file records "
-        f"({held}). The 95% confidence interval shows how precise that figure is. Both are links, not proof of cause.").done()
+        "How to read each finding: first the plain figures. A plain gap can come partly from other differences "
+        "between the groups, so each finding then compares them as if alike in every other column (each finding names "
+        "them). "
+        "'Details' gives the exact figures. These are patterns, not proof of cause: they don't show that changing "
+        f"{first.lower()} would change {O['target_name'].lower()}.").done()
     it["finding"] = "key"
     return it
 
@@ -1034,7 +1037,8 @@ def _found_ranked(R) -> list[dict]:
             c = O["cards"][k]
             items.append(Statement(R, "finding").fact("outcome", f"cards.{k}.title", "text").say(": ")
                          .fact("outcome", f"cards.{k}.shows", "text").done())
-            for part, kind_ in (("fair", "evidence"), ("sure", "sure"), ("matters", "importance")):
+            for part, kind_ in (("fair", "evidence"), ("sure", "sure"), ("cause", "cause"), ("detail", "detail"),
+                                ("matters", "importance")):
                 if c.get(part):
                     items.append(Statement(R, kind_).fact("outcome", f"cards.{k}.{part}", "text").done())
             for it in items:
@@ -1099,8 +1103,11 @@ def _todo(R) -> list[dict]:
         return (1 if loses else 0, -w["low"])
     out = []
     for k in sorted(range(len(acts)), key=key):
+        part = "short" if acts[k].get("short") else "text"
         it = Statement(R, "action").fact("outcome", f"actions.{k}.title", "text").say(" ") \
-            .fact("outcome", f"actions.{k}.text", "text").done()
+            .fact("outcome", f"actions.{k}.{part}", "text").done()
+        if part == "short":
+            it["detail"] = Statement(R, "action").fact("outcome", f"actions.{k}.text", "text").done()["text"]
         w = W.get(acts[k].get("lever"))
         it["loses"] = bool(w and w.get("value_moved", 0) + w.get("value_high", 0) < 0)
         out.append(it)
@@ -1134,7 +1141,7 @@ def _limits_conf(R) -> list[dict]:
     out = _review_limits(R)[1:]                          # 'not proof of cause': said under what it can't tell
     bar = {"%": "10%", "units": "5% of the typical value"}.get(O.get("gap_unit"), "5 points")
     size = any("doubling" in (g.get("evidence") or {}).get("text", "") for g in O.get("groups", []))
-    out.append(Statement(R).say(f"How sure: 'strong' means even the cautious end of the like-for-like range is "
+    out.append(Statement(R).say(f"How sure: 'strong' means even the smallest likely gap is "
                                 f"at least {bar}" + (" (for a size: doubling it goes with at least 10% more)" if size else "")
                                 + "; 'weak' means there may be no gap at all.").done())
     if O.get("whatif"):
@@ -1235,8 +1242,8 @@ def build_report(records: dict) -> Report:
 # Words the report uses, in plain terms. Only the ones that appear in a report are listed at its end.
 GLOSSARY_TITLE = "Words used in this report"
 GLOSSARY = [
-    (r"otherwise similar|like for like|held equal|with the same|at the same|fair comparison",
-     "Otherwise similar (like for like)",
+    (r"alike in|taken into account|otherwise similar|like for like|held equal|with the same|at the same",
+     "Alike in every other column (taken into account)",
      "comparing rows as if they matched in every other column the file records (one model of all the columns at "
      "once), so the gap left is not just what usually comes with this column. It is still a link, not proof of "
      "cause: something the file doesn't record can be behind it."),
@@ -1711,11 +1718,14 @@ ol.o-found>li{counter-increment:f;display:grid;grid-template-columns:34px 1fr;ga
 border-bottom:1px solid var(--line)}
 ol.o-found>li::before{content:counter(f);font-size:15px;font-weight:700;color:var(--accent);background:var(--accent-soft);
 width:28px;height:28px;border-radius:50%;display:grid;place-items:center;margin-top:2px}
-.o-head{font-weight:600;font-size:16.5px;line-height:1.45;margin:0 0 8px}
+.o-head{font-weight:400;font-size:15px;line-height:1.5;margin:0 0 8px}
+.o-title{font-weight:700;font-size:18px;margin:0 0 6px;color:var(--accent)}
+.o-sure{display:inline-block;border-radius:8px;padding:3px 10px;margin:0 0 8px;font-size:14.5px}
+.o-cause{color:var(--muted);font-size:13.5px;margin:0 0 8px}
 .o-ev{display:inline-block;font-size:13px;font-weight:600;padding:2px 10px;border-radius:999px;margin:0 0 8px}
 .o-ev.strong{color:var(--good);background:var(--good-bg)}.o-ev.suggestive{color:var(--warn);background:var(--warn-bg)}
 .o-ev.weak{color:var(--muted);background:var(--soft)}
-.o-fair{margin:0 0 10px;font-size:15px}
+.o-fair{margin:0 0 10px;font-size:15.5px;font-weight:600;line-height:1.5}
 .o-key{background:var(--warn-bg);border-left:3px solid var(--accent);padding:10px 14px;margin:0 0 14px;font-size:15px}
 dl.o-card{display:grid;grid-template-columns:150px 1fr;gap:6px 14px;margin:0 0 10px;font-size:14px}
 dl.o-card dt{color:var(--muted);font-weight:600}dl.o-card dd{margin:0}
@@ -1789,18 +1799,26 @@ def _outcome_html(rep) -> str:
             ev = next((i for i in items if i["kind"] == "evidence"), None)
             im = next((i for i in items if i["kind"] == "importance"), None)
             sure = next((i for i in items if i["kind"] == "sure"), None)
+            cause = next((i for i in items if i["kind"] == "cause"), None)
+            det = next((i for i in items if i["kind"] == "detail"), None)
             nums = [i for i in by.get("The exact numbers") or [] if i.get("finding") == k]
             f = O["findings"][k] if k is not None else {}
             level = (next((g.get("evidence") for g in O["groups"] if g["column"] == f.get("topic")), None) or {}).get("level")
             chart = _bars_ref(f["chart"]) if f.get("chart") and f["chart"].get("type") == "bars" else ""
             if sure:                                     # a card: what it shows, like for like, how sure, how much
                 title, _, shows = head["text"].partition(": ")
-                lis.append("<li><div>" + f'<p class="o-head"><b>{_e(title)}</b>: {_e(shows)}</p>' +
+                # main part: what the plain figures show, the comparison with other columns taken into account, how
+                # sure, and that it is a pattern; the figures behind it in one fold (real readers asked for this)
+                inner = ((f'<p>{_e(det["text"])}</p>' if det else "") +
+                         (f'<p><b>How much it matters on its own.</b> {_e(im["text"])}</p>' if im else "") + chart +
+                         "".join(f'<p class="o-nums">{_e(i["text"])}</p>' for i in nums))
+                lis.append("<li><div>" + f'<p class="o-title">{_e(title)}</p>' +
+                           f'<p class="o-head">{_e(shows[:1].upper() + shows[1:])}</p>' +
                            (f'<p class="o-fair">{_e(ev["text"])}</p>' if ev else "") +
-                           '<dl class="o-card">' + f'<dt>How sure</dt><dd class="o-ev {level}">{_e(sure["text"])}</dd>' +
-                           (f'<dt>How much it matters</dt><dd>{_e(im["text"])}</dd>' if im else "") + "</dl>" + chart +
-                           "".join(f'<details class="o-num"><summary>The exact numbers</summary><p class="o-nums">'
-                                   f'{_e(i["text"])}</p></details>' for i in nums) + "</div></li>")
+                           f'<p class="o-sure o-ev {level}"><b>How sure.</b> {_e(sure["text"])}</p>' +
+                           (f'<p class="o-cause">{_e(cause["text"])}</p>' if cause else "") +
+                           (f'<details class="o-num"><summary>Details: exact figures and how much it matters'
+                            f'</summary>{inner}</details>' if inner else "") + "</div></li>")
                 continue
             lis.append("<li><div>" + (f'<p class="o-head">{_e(head["text"])}</p>' if head else "") +
                        ('<div class="o-tags">' + (f'<span class="o-ev {level}">{_e(ev["text"])}</span> ' if ev else "") +
@@ -1810,7 +1828,7 @@ def _outcome_html(rep) -> str:
         parts.append("<h2>What we found, most important first</h2>" + key_html + "<ol class='o-found'>" + "".join(lis) + "</ol>")
     if by.get("Like for like"):
         f = next((f for f in O["findings"] if f["topic"] == "real"), None)
-        parts.append("<h2>Comparing similar cases: which links hold?</h2>" +
+        parts.append("<h2>Which gaps hold up when other columns are taken into account</h2>" +
                      "".join(f"<p>{_e(it['text'])}</p>" for it in by["Like for like"]) +
                      (_pairs(f["chart"]) if f and f.get("chart") else ""))
     if by.get("What to do"):
@@ -1822,8 +1840,10 @@ def _outcome_html(rep) -> str:
             plan = ("<details class='o-num'><summary>How to test it</summary><dl class='o-plan'>" + "".join(
                 f"<dt>{_e(p['text'].partition(': ')[0])}</dt><dd>{_e(p['text'].partition(': ')[2])}</dd>" for p in mine)
                 + "</dl></details>") if mine else ""
+            worth = (f"<details class='o-num'><summary>Details: what it might be worth</summary><p>{_e(it['detail'])}"
+                     "</p></details>") if it.get("detail") else ""
             cards.append(f'<div class="o-act{" no" if it.get("loses") else ""}"><h3>{_e(title)}</h3><p>{_e(rest)}</p>'
-                         f"{plan}</div>")
+                         f"{worth}{plan}</div>")
         parts.append("<h2>What to do</h2>" + "".join(cards) + (
                      '<p class="o-note">Scenarios, not promises. Only things that can be changed are listed (age, region '
                      "and the like are left out).</p>" if O.get("whatif") else ""))
