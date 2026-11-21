@@ -465,7 +465,12 @@ def _describe_meanings(D) -> None:
                             f"and {rows[-1]['label']} worst.")
         elif kind == "biggest":
             total = sum(r["value"] for r in rows) or 1
-            f["meaning"] = f"{rows[0]['label']} comes first, ahead of {rows[1]['label']}." if len(rows) > 1 else ""
+            from .describe import NOT_ONE
+            named = [r["label"] for r in rows if str(r["label"]).strip().lower() not in NOT_ONE]
+            odd = [r["label"] for r in rows[:1] if str(r["label"]).strip().lower() in NOT_ONE]
+            f["meaning"] = ((f"{named[0]} comes first, ahead of {named[1]}" if len(named) > 1 else "")
+                            + (f" ('{odd[0]}' rows add up to more, but they are not one name)" if odd and named else "")
+                            + ("." if len(named) > 1 else ""))
         elif kind == "parts":
             f["meaning"] = f"The biggest part is {rows[0]['label']}: {_in10(rows[0]['value'])} of the total."
         elif kind == "who":
