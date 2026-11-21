@@ -269,12 +269,14 @@ def _biggest(cleaned, frame, means, goal, F) -> set:
         top = tot.head(5)
         cname = display(cleaned, c).lower()
         text = f"{mname.capitalize()} added up by {cname}: " + "; ".join(
-            f"{k} {_fmt(v)} ({_pct(v / whole)})" for k, v in top.items()) + f", of {_fmt(whole)} in all ({indian(len(tot))} kinds)."
+            f"{k} {_fmt(v)} ({_pct(v / whole)})" for k, v in top.items()) + f", of {_fmt(whole)} in all ({indian(len(tot))} different values)."
         odd = [k for k in top.index if str(k).strip().lower() in NOT_ONE]
         if odd:
             text += (f" {odd[0]} is not one {cname}: it groups everything that could not be named, so the first "
                      "real name is " + next((str(k) for k in top.index if k not in odd), "–") + ".")
-        F.append({"topic": f"biggest:{c}", "title": f"Highest {mname} by {cname}: " + ", ".join(f"{k}" for k in top.index[:3]),
+        real3 = [str(k) for k in tot.index if str(k).strip().lower() not in NOT_ONE][:3]
+        F.append({"topic": f"biggest:{c}", "title": f"Highest {mname} by {cname}: " + ", ".join(real3)
+                  + (f" (not counting '{odd[0]}', which groups rows with no {cname})" if odd else ""),
                   "text": text,
                   "chart": {"type": "bars", "title": f"{mname.capitalize()} by {cname}, top 10", "sort": True,
                             "rows": [{"label": str(k), "value": float(v), "shown": _fmt(v)} for k, v in tot.head(10).items()]}})

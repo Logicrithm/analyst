@@ -898,6 +898,9 @@ def _review_found(key, more=False):
                 out.append(st.fact(key, f"findings.{i}.meaning", "text").done())
                 if f.get("text") and f["topic"] != "real":       # 'real': its chart shows these numbers, row by row
                     out.append(Statement(R, "detail").say("The numbers: ").fact(key, f"findings.{i}.text", "text").done())
+            elif i >= ANSWER_FINDINGS and f.get("text") and key != "outcome":
+                out.append(Statement(R, "finding").fact(key, f"findings.{i}.title", "text").say(".").done())
+                out.append(Statement(R, "detail").say("The numbers: ").fact(key, f"findings.{i}.text", "text").done())
             elif i >= ANSWER_FINDINGS or f.get("text"):
                 out.append(st.fact(key, f"findings.{i}.text", "text").done())
         return out
@@ -1702,6 +1705,10 @@ def _items_html(items) -> str:
         k = _slug(it["kind"])
         tag = MARK.get(it["kind"])
         badge = f'<span class="tag {k}">{tag}</span>' if tag and it["kind"] not in ("open",) else ""
+        if it["kind"] == "detail" and it["text"].startswith("The numbers: "):    # the figures, one click away
+            out.append(f'<li class="detail"><details class="o-num"><summary>Details: the numbers</summary>'
+                       f'{_e(_cap(it["text"][len("The numbers: "):]))}</details></li>')
+            continue
         out.append(f'<li class="{k}">{badge}{_e(_cap(it["text"]))}</li>')
     return "<ul>" + "".join(out) + "</ul>"
 

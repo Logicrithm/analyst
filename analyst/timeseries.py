@@ -207,8 +207,15 @@ def time_review(cleaned, target=None) -> dict | None:
         part = [y for y in R["years"] if y not in R["full_years"]]
         R["note"] = f"{', '.join(map(str, part))} {'is' if len(part) == 1 else 'are'} only partly covered, so left out of yearly comparisons."
     R["months"] = int(round((when.max() - when.min()).days / 30.4))
+    no_unit = [x["name"].lower() for x in R["series"] if not x.get("unit")]
+    if no_unit:                                      # a figure with no unit read as a puzzle to real readers
+        F.append({"topic": "units", "title": "The file doesn't give the units of " + _and_words(no_unit), "text": ""})
     R["findings"], R["actions"] = F, A
     return R
+
+
+def _and_words(xs):
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]
 
 
 def _years_chart(s):
@@ -257,9 +264,10 @@ def _series_words(s, grain, first=True):
             spread = np.std([y["value"] for y in s["yearly"] if y["full"]])
             verb = "rose" if d > 0.5 * spread and d > 0 else "fell" if d < -0.5 * spread and d < 0 else "held about steady"
             pace, times = "", f" ({'+' if d >= 0 else '−'}{_fmt(abs(d), unit)})"
-        few = (f" With {len(full)} years, that is too short to call a lasting trend."
-               if len(full) <= 5 and first else "")
-        F.append({"topic": f"trend:{s['column']}", "title": f"{name} {verb}: {_fmt(g['from'], unit)} → {_fmt(g['to'], unit)}",
+        short = len(full) <= 5
+        few = f" With only {len(full)} years, that is too short to call a lasting trend." if short and first else ""
+        F.append({"topic": f"trend:{s['column']}", "title": f"{name} {verb}" + (f" over only {len(full)} years" if short else "")
+                  + f": {_fmt(g['from'], unit)} → {_fmt(g['to'], unit)}",
                   "text": f"The yearly {what} of {name.lower()} {verb} from {_fmt(g['from'], unit)} in {g['from_year']} to "
                           f"{_fmt(g['to'], unit)} in {g['to_year']}{times}{pace}.{few}",
                   "chart": _years_chart(s)})

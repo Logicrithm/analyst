@@ -491,7 +491,7 @@ def _words_for(R, money):
         what = "the last 12 months against the 12 before" if cmp_["kind"] == "year" else f"{cmp_['b']} against {cmp_['a']}"
         d = ch.get("sales", 0)
         verb = "grew" if d > 0.02 else "fell" if d < -0.02 else "held steady"
-        s = f"Sales {verb}: {money(R['a']['sales'])} → {money(R['b']['sales'])} ({_signed(d)}), comparing {what}."
+        s = f"{money(R['a']['sales'])} → {money(R['b']['sales'])}, comparing {what}."
         if "orders" in ch and "order_value" in ch:
             s += (f" There were {abs(ch['orders']) * 100:.1f}% {'more' if ch['orders'] > 0 else 'fewer'} orders, and the "
                   f"average order {'rose' if ch['order_value'] > 0 else 'fell'} from {money(R['a']['order_value'])} to "
@@ -536,8 +536,9 @@ def _words_for(R, money):
     if c:
         s = f"Out of {indian(c['n'])} customers, a small group carries the business."
         if "kept" in c:
-            s = (f"Out of {indian(c['n'])} customers, {_pct(c['kept'])} of the earlier period's customers bought again, and "
-                 f"they brought {_pct(c['kept_sales_share'])} of the later period's sales.")
+            s = (f"Of the customers who bought in the earlier 12 months, {_pct(c['kept'])} bought again in the last 12, "
+                 f"and they brought {_pct(c['kept_sales_share'])} of the last 12 months' sales ({indian(c['n'])} "
+                 "customers in the file in all).")
         if c.get("no_id_share", 0) > 0.05:
             s += f" ({_pct(c['no_id_share'])} of sales lines have no customer, so they are not in these numbers.)"
         F.append({"topic": "customers", "title": f"The top 10% of customers bring {_pct(c['top10_share'])} of sales", "text": s})
@@ -550,7 +551,8 @@ def _words_for(R, money):
     if pr:
         top = pr["top"][0]
         F.append({"topic": "products", "title": f"{indian(pr['for_80'])} of {indian(pr['n'])} products make 80% of sales",
-                  "text": f"That is {_pct(pr['for_80'] / pr['n'])} of the range. The best seller is {top['name']} "
+                  "text": f"Those {indian(pr['for_80'])} products are {_pct(pr['for_80'] / pr['n'])} of all products sold. "
+                          f"The best seller is {top['name']} "
                           f"({money(top['sales'])})."})
     rg = R.get("regions")
     if rg and rg["n"] > 1:
@@ -576,7 +578,7 @@ def _words_for(R, money):
                       f"({_signed(lo[0])}).")
             if lo[0] < -0.05 and ch.get("sales", 0) > 0:
                 Act.append({"title": f"Find out why {lo[2]} fell while sales grew.",
-                            "text": f"{lo[2]} ({lo[1].replace('_', ' ')}) sold {_signed(lo[0])} against the year before, while total "
+                            "text": f"Sales of {lo[2]} ({lo[1].replace('_', ' ')}) changed by {_signed(lo[0])} against the 12 months before, while total "
                                     f"sales grew {_signed(ch['sales'])}. Check its prices, stock and the customers who stopped buying it."})
         F.append({"topic": "groups", "title": title, "text": s})
     rt = R.get("returns")
