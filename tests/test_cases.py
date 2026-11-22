@@ -263,11 +263,26 @@ def test_excel_sheets_and_lookup_join():
 
 
 def _content(path: Path) -> bytes | dict:
-    # .xlsx is a zip whose entries carry the write time, and openpyxl stamps the
-    # save time into docProps/core.xml, so compare everything else inside.
+    # .xlsx: compare what the workbook holds, not how its XML is spelled. Its zip entries carry the write
+    # time, openpyxl stamps the save time into docProps/core.xml, and openpyxl/lxml versions spell the same XML
+    # differently ("/>" or " />"), so byte equality failed on another machine with identical content.
     if path.suffix == ".xlsx":
-        with zipfile.ZipFile(path) as z:
-            return {n: z.read(n) for n in z.namelist() if n != "docProps/core.xml"}
+        from openpyxl import load_workbook
+        wb = load_workbook(path)
+        return {ws.title: ([[(c.value, c.number_format) for c in row] for row in ws.iter_rows()],
+                           sorted(str(m) for m in ws.merged_cells.ranges)) for ws in wb.worksheets}
+    if path.suffix == ".parquet":                  # the writer stamps its own version into the file
+        import pyarrow.parquet as pq
+        t = pq.read_table(path)
+        # the kind of each column, not its storage width: pyarrow versions write string or large_string,
+        # timestamp[ns] or timestamp[ms] for the same values
+        kind = lambda ty: "string" if "string" in str(ty) else "timestamp" if str(ty).startswith("timestamp") else str(ty)
+        return {"schema": [(f.name, kind(f.type)) for f in t.schema], "rows": t.to_pydict()}
+    if path.suffix == ".gz":                       # the gzip header records the writing OS (byte 9)
+        import gzip
+        return gzip.decompress(path.read_bytes())
+    if path.suffix == ".json":                     # answer keys: git may check them out with CRLF on Windows
+        return path.read_bytes().replace(b"\r\n", b"\n")
     return path.read_bytes()
 
 
