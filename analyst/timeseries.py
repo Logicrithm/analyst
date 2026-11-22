@@ -208,8 +208,9 @@ def time_review(cleaned, target=None) -> dict | None:
         R["note"] = f"{', '.join(map(str, part))} {'is' if len(part) == 1 else 'are'} only partly covered, so left out of yearly comparisons."
     R["months"] = int(round((when.max() - when.min()).days / 30.4))
     no_unit = [x["name"].lower() for x in R["series"] if not x.get("unit")]
-    if no_unit:                                      # a figure with no unit read as a puzzle to real readers
-        F.append({"topic": "units", "title": "The file doesn't give the units of " + _and_words(no_unit), "text": ""})
+    if no_unit and F:                                # a figure with no unit read as a puzzle to real readers;
+        # said inside the first finding, never as one of its own: a finding count decides the report type
+        F[0]["text"] = (F[0].get("text") or "") + " The file doesn't give the units of " + _and_words(no_unit) + "."
     R["findings"], R["actions"] = F, A
     return R
 
